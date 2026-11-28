@@ -295,7 +295,12 @@ export function useLoad(loader, deps) {
     run();
     return () => { ++request.current; };
   }, [run]);
-  return { ...state, reload: run };
+  const setData = useCallback((next) => setState((s) => ({
+    ...s,
+    data: typeof next === 'function' ? next(s.data) : next,
+    error: null,
+  })), []);
+  return { ...state, reload: run, setData };
 }
 
 export const Spinner = ({ text = 'Yükleniyor…' }) => (
@@ -318,7 +323,7 @@ export function ErrorAlert({ error }) {
     <div className="alert alert-danger" role="alert">
       <div className="fw-semibold"><i className="bi bi-exclamation-octagon me-1" />{error.message}</div>
       {error.code && <div className="small text-body-secondary">Kod: {error.code}</div>}
-      {error.details?.length > 0 && <ul className="mb-0 mt-2 small">{error.details.map((d) => <li key={d}>{d}</li>)}</ul>}
+      {error.details?.length > 0 && <ul className="mb-0 mt-2 small">{error.details.map((d, idx) => <li key={`${idx}-${d}`}>{d}</li>)}</ul>}
     </div>
   );
 }

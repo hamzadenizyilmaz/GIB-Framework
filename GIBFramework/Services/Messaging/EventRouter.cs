@@ -47,7 +47,7 @@ public sealed partial class EventRouter(
         return count;
     }
 
-    public static Dictionary<string, string?> InvoiceValues(Invoice invoice, string publicLink, string panelLink) => new(StringComparer.Ordinal)
+    public static Dictionary<string, string?> InvoiceValues(Invoice invoice, string publicLink, string panelLink, string? accessCode = null) => new(StringComparer.Ordinal)
     {
         ["fatura.no"] = InvoiceDocumentService.FileBaseName(invoice),
         ["fatura.tur"] = InvoiceDocumentService.DocumentTypeLabel(invoice),
@@ -55,6 +55,7 @@ public sealed partial class EventRouter(
         ["fatura.tutar"] = InvoiceDocumentService.Money(invoice.Totals.PayableAmount, invoice.Currency),
         ["fatura.ettn"] = invoice.Uuid.ToString(),
         ["fatura.link"] = publicLink,
+        ["fatura.erisim_kodu"] = accessCode ?? invoice.AccessCode ?? string.Empty,
         ["fatura.panel_link"] = panelLink,
         ["musteri.unvan"] = invoice.Customer.Title,
         ["musteri.vkn"] = invoice.Customer.TaxId,
@@ -77,7 +78,7 @@ public sealed partial class EventRouter(
         var payload = JsonDefaults.Deserialize<InvoiceEventPayload>(evt.PayloadJson);
         var publicLink = await documents.HasShareableEvidenceAsync(invoice, ct) ? documents.PublicLink(tenantId, invoice.Id) : string.Empty;
         var panelLink = documents.PanelLink(invoice.Id);
-        var values = InvoiceValues(invoice, publicLink, panelLink);
+        var values = InvoiceValues(invoice, publicLink, panelLink, documents.ResolveAccessCode(invoice));
         values["neden"] = payload.Note ?? invoice.LastError;
         values["islem_yapan"] = payload.Actor;
 
@@ -108,7 +109,6 @@ public sealed partial class EventRouter(
         await integrations.RouteAsync(new OutboxEventContext(evt.Id, evt.EventType, invoice, payload.Note, publicLink, panelLink), ct);
     }
 
-    /// <summary>Firmanın bu olay için oluşturduğu özel bildirim şablonlarını gönderir. Bir şablonun hatası diğerlerini durdurmaz.</summary>
     private async Task CustomTemplatesAsync(Guid tenantId, OutboxEvent evt, Invoice invoice, Dictionary<string, string?> values, string publicLink, CancellationToken ct)
     {
         var config = await messaging.GetAsync(tenantId, ct);

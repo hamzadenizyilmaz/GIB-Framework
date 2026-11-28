@@ -79,6 +79,8 @@ public sealed record InvoiceLineDto
 
     public decimal VatRate { get; init; }
 
+    public bool VatIncluded { get; init; }
+
     [StringLength(10)]
     public string? VatExemptionCode { get; init; }
 
@@ -94,7 +96,7 @@ public sealed record CreateInvoiceRequest
 
     public InvoiceTypeCode TypeCode { get; init; } = InvoiceTypeCode.SATIS;
 
-    [StringLength(3, MinimumLength = 3)]
+    [StringLength(3, MinimumLength = 3), RegularExpression("^[A-Za-z]{3}$")]
     public string Currency { get; init; } = "TRY";
 
     public decimal? ExchangeRate { get; init; }
@@ -116,6 +118,27 @@ public sealed record CreateInvoiceRequest
 
     [StringLength(50)]
     public string? OrderNumber { get; init; }
+
+    public Guid? OrderId { get; init; }
+
+    public Guid? CargoShipmentId { get; init; }
+
+    [StringLength(30)]
+    public string? DeliveryMode { get; init; }
+
+    [StringLength(50)]
+    public string? CargoCarrierCode { get; init; }
+
+    [StringLength(200)]
+    public string? CargoCarrierName { get; init; }
+
+    [StringLength(11)]
+    public string? CargoCarrierTaxId { get; init; }
+
+    [StringLength(120)]
+    public string? CargoTrackingNumber { get; init; }
+
+    public bool CreateCargoShipment { get; init; }
 
     [RegularExpression("^(ELEKTRONIK|KAGIT)$")]
     public string SendingType { get; init; } = "ELEKTRONIK";
@@ -182,6 +205,8 @@ public sealed record InvoiceView
 
     public IReadOnlyList<string> Notes { get; init; } = [];
 
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
     public InvoiceTotals Totals { get; init; } = new();
 
     public DecisionView? Decision { get; init; }
@@ -211,6 +236,22 @@ public sealed record InvoiceView
     public string? DespatchNumber { get; init; }
 
     public string? OrderNumber { get; init; }
+
+    public Guid? OrderId { get; init; }
+
+    public Guid? CargoShipmentId { get; init; }
+
+    public string? DeliveryMode { get; init; }
+
+    public string? CargoCarrierCode { get; init; }
+
+    public string? CargoCarrierName { get; init; }
+
+    public string? CargoCarrierTaxId { get; init; }
+
+    public string? CargoTrackingNumber { get; init; }
+
+    public string? AccessCode { get; init; }
 
     public DateTimeOffset UpdatedAt { get; init; }
 }

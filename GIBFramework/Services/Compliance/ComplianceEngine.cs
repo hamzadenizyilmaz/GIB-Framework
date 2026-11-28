@@ -116,7 +116,6 @@ public sealed class ComplianceEngine(RuleSet ruleSet, RuleEvaluatorRegistry regi
         return (decision, trace);
     }
 
-    /// <summary>Kural uygulanamadığında tarafların e-Fatura / e-Arşiv kayıt durumuna göre belge türü.</summary>
     private static (EDocumentType Type, string Reason)? AccountTypeRoute(ComplianceContext context)
     {
         var buyer = context.Buyer;
@@ -126,7 +125,6 @@ public sealed class ComplianceEngine(RuleSet ruleSet, RuleEvaluatorRegistry regi
             return (EDocumentType.EFatura, "Onaylı belge türü kuralı uygulanamadı; alıcı ve satıcı e-Fatura kayıtlı kullanıcı olduğundan belge hesap türüne göre e-Fatura olarak belirlendi.");
         }
 
-        // Hesap türü VKN/TCKN'den: 11 hane TCKN → şahıs, 10 hane VKN → şirket.
         var taxId = buyer.TaxId ?? string.Empty;
         var who = taxId.Length == 11 ? "şahıs (TCKN) alıcı" : taxId.Length == 10 ? "şirket (VKN) alıcı" : "alıcı";
         var reason = buyer.IsEFaturaRegistered

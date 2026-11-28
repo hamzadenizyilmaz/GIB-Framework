@@ -22,14 +22,16 @@ public sealed class TaxOfficeImportService(ITaxOfficeRepository repository, IAud
         string parserVersion;
         if (isPdf)
         {
-            var parsed = TaxOfficePdfParser.Parse(new MemoryStream(content));
+            using var pdfStream = new MemoryStream(content);
+            var parsed = TaxOfficePdfParser.Parse(pdfStream);
             records = parsed.Records;
             warnings.AddRange(parsed.Warnings);
             parserVersion = TaxOfficePdfParser.ParserVersion;
         }
         else
         {
-            using var reader = new StreamReader(new MemoryStream(content));
+            using var csvStream = new MemoryStream(content);
+            using var reader = new StreamReader(csvStream);
             records = TaxOfficeCsvParser.Parse(reader);
             parserVersion = TaxOfficeCsvParser.ParserVersion;
         }

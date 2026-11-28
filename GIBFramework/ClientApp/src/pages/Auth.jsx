@@ -18,7 +18,7 @@ function ForgotPassword({ onClose }) {
       return;
     }
     try {
-      const r = await api.post('/api/v1/auth/password-reset-requests', { userCode: userCode.trim() });
+      const r = await api.post('/v3/api/auth/password-reset-requests', { userCode: userCode.trim() });
       setDone(r.message);
     } catch (err) {
       setError(err);
@@ -150,7 +150,7 @@ function PasswordForm({ onDone, fullWidth = false }) {
     }
 
     try {
-      await api.post('/api/v1/auth/change-password', { currentPassword: values.currentPassword, newPassword: values.newPassword });
+      await api.post('/v3/api/auth/change-password', { currentPassword: values.currentPassword, newPassword: values.newPassword });
       await onDone();
     } catch (err) {
       setError(err);
@@ -224,7 +224,13 @@ export function Account() {
   const [error, setError] = useState(null);
   const p = session.permissions;
 
-  useEffect(() => { api.get('/api/v1/auth/me').then(setMe).catch(() => setMe(null)); }, []);
+  useEffect(() => {
+    let active = true;
+    api.get('/v3/api/auth/me')
+      .then((res) => { if (active) setMe(res); })
+      .catch(() => { if (active) setMe(null); });
+    return () => { active = false; };
+  }, []);
 
   return (
     <>
@@ -258,7 +264,7 @@ export function Account() {
         <div className="col-lg-4">
           <Card title="İki adımlı doğrulama" icon="shield-lock" className="h-100">
             {me && !me.totpEnabled && !setup && (
-              <BusyButton className="btn btn-outline-primary" onClick={async () => setSetup(await api.post('/api/v1/auth/totp/setup'))}>
+              <BusyButton className="btn btn-outline-primary" onClick={async () => setSetup(await api.post('/v3/api/auth/totp/setup'))}>
                 <i className="bi bi-qr-code me-1" />Kurulumu başlat
               </BusyButton>
             )}
@@ -273,7 +279,7 @@ export function Account() {
                 <form className="input-group" onSubmit={async (e) => {
                   e.preventDefault();
                   try {
-                    await api.post('/api/v1/auth/totp/enable', { code });
+                    await api.post('/v3/api/auth/totp/enable', { code });
                     await relogin('İki adımlı doğrulama etkinleştirildi; tekrar giriş yapın.');
                   } catch (err) {
                     setError(err);
@@ -287,7 +293,7 @@ export function Account() {
             {me?.totpEnabled && <p className="small mb-2"><i className="bi bi-shield-check text-success me-1" />Girişlerde doğrulama kodu istenir.</p>}
             <hr />
             <BusyButton className="btn btn-outline-danger btn-sm" onClick={async () => {
-              await api.post('/api/v1/auth/logout');
+              await api.post('/v3/api/auth/logout');
               await relogin('Tüm oturumlar kapatıldı.');
             }}><i className="bi bi-power me-1" />Tüm oturumları kapat</BusyButton>
           </Card>

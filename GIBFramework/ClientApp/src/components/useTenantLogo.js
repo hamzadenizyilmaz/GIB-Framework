@@ -12,7 +12,7 @@ export function useTenantLogo(tenantId) {
       const request = new AbortController();
       controller = request;
       try {
-        const { blob } = await api.blob(`/api/v1/tenants/${tenantId}/logo`, { signal: request.signal });
+        const { blob } = await api.blob(`/v3/api/tenants/${tenantId}/logo`, { signal: request.signal });
         if (request.signal.aborted) return;
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = URL.createObjectURL(blob);

@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { ANNOUNCEMENT_AUDIENCES, ANNOUNCEMENT_LEVELS, fmtDate, fromLocalInput, toLocalInput } from '../format.js';
-import { BusyButton, Card, Empty, PageHeader, Spinner, useDialogs, useLoad, useToast } from '../components/ui.jsx';
+import { BusyButton, Card, Empty, ErrorAlert, PageHeader, Spinner, useDialogs, useLoad, useToast } from '../components/ui.jsx';
 
 function State({ a }) {
   const now = Date.now();
@@ -13,12 +13,14 @@ function State({ a }) {
 export function Announcements() {
   const dialogs = useDialogs();
   const toast = useToast();
-  const { data, loading, reload } = useLoad(async () => {
-    const [rows, tenants] = await Promise.all([api.get('/api/v1/announcements'), api.get('/api/v1/tenants').catch(() => [])]);
+  const { data, loading, error, reload } = useLoad(async () => {
+    const [rows, tenants] = await Promise.all([api.get('/v3/api/announcements'), api.get('/v3/api/tenants').catch(() => [])]);
     return { rows, tenants };
   }, []);
 
   if (loading && !data) return <Spinner />;
+  if (error) return <Card title="Duyurular yüklenemedi"><ErrorAlert error={error} /><BusyButton onClick={reload}>Tekrar dene</BusyButton></Card>;
+  if (!data) return null;
   const tenantName = Object.fromEntries(data.tenants.map((t) => [t.id, t.name]));
 
   const ask = async (a) => {
@@ -55,7 +57,7 @@ export function Announcements() {
           <BusyButton onClick={async () => {
             const body = await ask(null);
             if (!body) return;
-            await api.post('/api/v1/announcements', body);
+            await api.post('/v3/api/announcements', body);
             toast('Duyuru yayınlandı.');
             await reload();
           }}><i className="bi bi-plus-lg me-1" />Yeni duyuru</BusyButton>
@@ -80,13 +82,13 @@ export function Announcements() {
                           <BusyButton className="btn btn-outline-primary" title="Düzenle" onClick={async () => {
                             const body = await ask(a);
                             if (!body) return;
-                            await api.put(`/api/v1/announcements/${a.id}`, body);
+                            await api.put(`/v3/api/announcements/${a.id}`, body);
                             toast('Duyuru güncellendi.');
                             await reload();
                           }}><i className="bi bi-pencil" /></BusyButton>
                           <BusyButton className="btn btn-outline-danger" title="Sil" onClick={async () => {
                             if (!await dialogs.confirm('Duyuruyu sil', `"${a.title}" silinsin mi?`, 'Sil', 'danger')) return;
-                            await api.del(`/api/v1/announcements/${a.id}`);
+                            await api.del(`/v3/api/announcements/${a.id}`);
                             toast('Duyuru silindi.');
                             await reload();
                           }}><i className="bi bi-trash" /></BusyButton>

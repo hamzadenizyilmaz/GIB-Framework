@@ -24,7 +24,7 @@ public static class Roles
     public static IReadOnlyList<RoleDefinition> Catalog { get; } =
     [
         new(PlatformSuperAdmin, "Platform yöneticisi", "Platform", 100, "Tüm firmalar, firma sahipleri ve duyurular."),
-        new(TenantOwner, "Genel Müdür / CEO", "Yönetim", 90, "Firmadaki en üst yetki: rol atama, API anahtarları, tüm fatura işlemleri."),
+        new(TenantOwner, "Genel Müdür / CEO", "Yönetim", 90, "Tüm firma, fatura, entegrasyon, mevzuat ve sistem ayarları yetkileri."),
         new(CompanyAdmin, "Firma yöneticisi", "Yönetim", 80, "Kullanıcılar, firma profili ve ayarlar."),
         new(AccountingManager, "Muhasebe müdürü", "Muhasebe", 70, "Fatura oluşturma ve onay (kendi faturası dahil), iptal, GİB portalı."),
         new(SecurityOfficer, "Güvenlik sorumlusu", "Denetim", 60, "Denetim izi ve güvenlik kayıtları."),
@@ -50,6 +50,9 @@ public static class Policies
 {
     public const string ApiKeyManage = nameof(ApiKeyManage);
     public const string AuditRead = nameof(AuditRead);
+    public const string BackupManage = nameof(BackupManage);
+    public const string CargoManage = nameof(CargoManage);
+    public const string CargoRead = nameof(CargoRead);
     public const string CatalogManage = nameof(CatalogManage);
     public const string CompanyManage = nameof(CompanyManage);
     public const string ComplianceManage = nameof(ComplianceManage);
@@ -66,7 +69,11 @@ public static class Policies
     public const string InvoiceSign = nameof(InvoiceSign);
     public const string InvoiceTransmit = nameof(InvoiceTransmit);
     public const string MessagingManage = nameof(MessagingManage);
+    public const string OrderManage = nameof(OrderManage);
+    public const string OrderRead = nameof(OrderRead);
     public const string PlatformAdmin = nameof(PlatformAdmin);
+    public const string ReportExport = nameof(ReportExport);
+    public const string ReportRead = nameof(ReportRead);
     public const string SecurityManage = nameof(SecurityManage);
     public const string SettingsManage = nameof(SettingsManage);
     public const string SystemRead = nameof(SystemRead);
@@ -83,6 +90,12 @@ public static class Policies
         new(InvoiceTransmit, "Gönderim ve durum sorgulama", "Fatura"),
         new(InvoiceCancel, "İptal ve itiraz", "Fatura"),
         new(IncomingManage, "Gelen faturalar", "Fatura"),
+        new(OrderRead, "Siparişleri görüntüleme", "Sipariş"),
+        new(OrderManage, "Sipariş oluşturma, düzenleme, fatura ve iade işlemleri", "Sipariş"),
+        new(CargoRead, "Kargo gönderilerini ve hareketlerini görüntüleme", "Kargo"),
+        new(CargoManage, "Kargo oluşturma, etiket, iade kodu ve entegrasyon ayarları", "Kargo"),
+        new(ReportRead, "Satış, finans, stok, kargo ve fatura raporlarını görüntüleme", "Rapor"),
+        new(ReportExport, "Raporları Excel ve PDF olarak dışa aktarma", "Rapor"),
         new(GibPortal, "GİB e-Arşiv Portal", "GİB"),
         new(CatalogManage, "Cari ve ürün kayıtları", "Kayıtlar"),
         new(SettingsManage, "Fatura ayarları", "Ayarlar"),
@@ -91,8 +104,9 @@ public static class Policies
         new(ApiKeyManage, "API anahtarları", "Ayarlar"),
         new(IntegrationManage, "Entegrasyonlar (e-ticaret, WHMCS, WiseCP, webhook)", "Ayarlar"),
         new(MessagingManage, "E-posta / SMS ayarları ve şablonları", "Ayarlar"),
-        new(SecurityManage, "Güvenlik politikası", "Ayarlar"),
+        new(SecurityManage, "Güvenlik politikası ve IP yasakları", "Ayarlar"),
         new(IpAccessManage, "IP erişim kuralları", "Ayarlar"),
+        new(BackupManage, "Sistem yedekleme ve geri yükleme", "Ayarlar"),
         new(SystemRead, "Sistem durumu", "Ayarlar"),
         new(AuditRead, "Denetim izi", "Denetim"),
         new(ComplianceManage, "Mevzuat kaynak izleme", "Denetim"),
@@ -105,13 +119,16 @@ public static class Policies
     {
         [ApiKeyManage] = [Roles.TenantOwner],
         [AuditRead] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.SecurityOfficer, Roles.ComplianceOfficer, Roles.ArchiveAuditor, Roles.ReadOnlyAuditor],
-        [CatalogManage] = [Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.InvoiceCreator, Roles.ApiClient],
-        [CompanyManage] = [Roles.TenantOwner, Roles.CompanyAdmin],
+        [BackupManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner],
+        [CargoManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.IntegratorManager, Roles.AccountingManager, Roles.InvoiceCreator],
+        [CargoRead] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.IntegratorManager, Roles.AccountingManager, Roles.Accountant, Roles.InvoiceCreator, Roles.ReadOnlyAuditor],
+        [CatalogManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.InvoiceCreator, Roles.ApiClient],
+        [CompanyManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin],
         [ComplianceManage] = [Roles.TenantOwner, Roles.ComplianceOfficer],
-        [RuleApprove] = [Roles.PlatformSuperAdmin, Roles.ComplianceOfficer],
+        [RuleApprove] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.ComplianceOfficer],
         [GibPortal] = [Roles.TenantOwner, Roles.AccountingManager, Roles.InvoiceSigner],
         [IncomingManage] = [Roles.TenantOwner, Roles.AccountingManager, Roles.Accountant, Roles.ApiClient],
-        [IntegrationManage] = [Roles.TenantOwner, Roles.CompanyAdmin, Roles.IntegratorManager],
+        [IntegrationManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.IntegratorManager],
         [IpAccessManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner],
         [InvoiceApprove] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.AccountingManager, Roles.InvoiceApprover],
         [InvoiceCancel] = [Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager],
@@ -128,12 +145,16 @@ public static class Policies
         ],
         [InvoiceSign] = [Roles.TenantOwner, Roles.InvoiceSigner],
         [InvoiceTransmit] = [Roles.TenantOwner, Roles.InvoiceSigner, Roles.IntegratorManager],
-        [MessagingManage] = [Roles.TenantOwner, Roles.CompanyAdmin],
-        [PlatformAdmin] = [Roles.PlatformSuperAdmin],
+        [MessagingManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin],
+        [OrderManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.InvoiceCreator, Roles.IntegratorManager, Roles.ApiClient],
+        [OrderRead] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.InvoiceCreator, Roles.IntegratorManager, Roles.ArchiveAuditor, Roles.ReadOnlyAuditor, Roles.ApiClient],
+        [PlatformAdmin] = [Roles.PlatformSuperAdmin, Roles.TenantOwner],
+        [ReportExport] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.SecurityOfficer, Roles.ArchiveAuditor],
+        [ReportRead] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.SecurityOfficer, Roles.ComplianceOfficer, Roles.ArchiveAuditor, Roles.ReadOnlyAuditor],
         [SecurityManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.SecurityOfficer],
-        [SettingsManage] = [Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager],
+        [SettingsManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager],
         [SystemRead] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.SecurityOfficer],
-        [TaxOfficeManage] = [Roles.PlatformSuperAdmin, Roles.ComplianceOfficer],
+        [TaxOfficeManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.ComplianceOfficer],
         [UserManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin],
     };
 }

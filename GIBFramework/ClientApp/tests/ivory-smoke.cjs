@@ -174,7 +174,7 @@ function data(path, method, body) {
     ];
   if (path.endsWith('/compliance/rules'))
     return [200, { rules: [], ruleSetHash: 'fixture' }];
-  if (path === '/api/v1/settings')
+  if (path === '/v3/api/settings')
     return [
       200,
       method === 'PUT'
@@ -231,7 +231,7 @@ function data(path, method, body) {
   if (path.endsWith('/settings/security'))
     return [200, { policy: {}, platform: { passwordRules: [] } }];
   if (path.endsWith('/settings/ip-access')) return [200, method === 'PUT' ? body : { enabled: false, allow: [], deny: [], scope: 'Tenant', clientIp: '127.0.0.1' }];
-  if (path === '/api/v1/taxpayers/1234567890') return [200, { inSystem: true, isEFaturaRegistered: true }];
+  if (path === '/v3/api/taxpayers/1234567890') return [200, { inSystem: true, isEFaturaRegistered: true }];
   if (path.endsWith('/system/status'))
     return [
       200,
@@ -281,7 +281,7 @@ async function configure(page, loggedIn) {
     await page.addInitScript(() => {
       if (window.top === window) sessionStorage.setItem('gibframework.token', 'offline-fixture');
     });
-  await page.route('**/api/**', (r) => {
+  await page.route('**/v3/api/**', (r) => {
     const q = r.request(),
       p = new URL(q.url()).pathname;
     let body;
@@ -468,7 +468,7 @@ async function configure(page, loggedIn) {
     await app.locator('input[id^="pr-"]').first().fill('100');
     const draftRequest = app.waitForRequest(
       (r) =>
-        new URL(r.url()).pathname === '/api/v1/invoices' &&
+        new URL(r.url()).pathname === '/v3/api/invoices' &&
         r.method() === 'POST',
     );
     await app
@@ -523,7 +523,7 @@ async function configure(page, loggedIn) {
       app.waitForRequest(
         (request) =>
           request.method() === 'PUT' &&
-          request.url().endsWith('/api/v1/settings'),
+          request.url().endsWith('/v3/api/settings'),
       ),
       app.getByRole('button', { name: 'Kaydet', exact: true }).click(),
     ]);
@@ -540,7 +540,7 @@ async function configure(page, loggedIn) {
       app.waitForRequest(
         (request) =>
           request.method() === 'PUT' &&
-          request.url().endsWith('/api/v1/settings'),
+          request.url().endsWith('/v3/api/settings'),
       ),
       app.getByRole('button', { name: 'Kaydet', exact: true }).click(),
     ]);

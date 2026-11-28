@@ -9,7 +9,7 @@ using GIBFramework.Models.Catalog;
 namespace GIBFramework.Controllers;
 
 [ApiController]
-[Route("api/v1/customers")]
+[Route("v3/api/customers")]
 [Authorize(Policy = Policies.InvoiceRead)]
 public sealed class CustomersController(ICustomerRepository customers, ITenantContext context, IClock clock) : ControllerBase
 {
@@ -109,7 +109,7 @@ public sealed class CustomersController(ICustomerRepository customers, ITenantCo
 }
 
 [ApiController]
-[Route("api/v1/products")]
+[Route("v3/api/products")]
 [Authorize(Policy = Policies.InvoiceRead)]
 public sealed class ProductsController(IProductRepository products, ITenantContext context, IClock clock) : ControllerBase
 {
@@ -181,7 +181,7 @@ public sealed class ProductsController(IProductRepository products, ITenantConte
 }
 
 [ApiController]
-[Route("api/v1/settings")]
+[Route("v3/api/settings")]
 [Authorize(Policy = Policies.InvoiceRead)]
 public sealed class SettingsController(ITenantSettingsRepository settings, ITenantContext context, IClock clock) : ControllerBase
 {
@@ -204,14 +204,14 @@ public sealed class SettingsController(ITenantSettingsRepository settings, ITena
         var value = new TenantSettings
         {
             Defaults = request.Defaults,
-            NoteTemplates = [.. request.NoteTemplates.Where(n => !string.IsNullOrWhiteSpace(n.Text)).Select(n => new NoteTemplate
+            NoteTemplates = [.. (request.NoteTemplates ?? []).Where(n => !string.IsNullOrWhiteSpace(n.Text)).Select(n => new NoteTemplate
             {
                 Id = n.Id == Guid.Empty ? Guid.NewGuid() : n.Id,
                 Title = string.IsNullOrWhiteSpace(n.Title) ? n.Text.Trim()[..Math.Min(40, n.Text.Trim().Length)] : n.Title.Trim(),
                 Text = n.Text.Trim(),
                 AutoAdd = n.AutoAdd,
             })],
-            BankAccounts = [.. request.BankAccounts.Select(b => new BankAccount
+            BankAccounts = [.. (request.BankAccounts ?? []).Select(b => new BankAccount
             {
                 Id = b.Id == Guid.Empty ? Guid.NewGuid() : b.Id,
                 BankName = b.BankName.Trim(),
@@ -251,11 +251,18 @@ public sealed class SettingsController(ITenantSettingsRepository settings, ITena
             throw new ValidationFailedException("SETTINGS_INVALID", "Ayarlar kaydedilemedi.", errors);
         }
 
-        var existing = await settings.GetAsync(context.RequireTenant(), ct);
-        value.Security = existing.Security;
-        value.Messaging = existing.Messaging;
-        await settings.SaveAsync(context.RequireTenant(), value, context.RequireUser(), clock.UtcNow, ct);
-        return Public(await settings.GetAsync(context.RequireTenant(), ct));
+        var updated = await settings.UpdateAsync(
+            context.RequireTenant(),
+            existing =>
+            {
+                value.Security = existing.Security;
+                value.Messaging = existing.Messaging;
+                return value;
+            },
+            context.RequireUser(),
+            clock.UtcNow,
+            ct);
+        return Public(updated);
     }
 
     internal static bool IsValidIban(string iban)

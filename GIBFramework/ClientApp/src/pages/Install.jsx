@@ -12,7 +12,7 @@ export function Install() {
 
   useEffect(() => {
     let active = true;
-    api.get('/api/v1/install').then(() => { if (active) setAvailable(true); }).catch((failure) => {
+    api.get('/v3/api/install').then(() => { if (active) setAvailable(true); }).catch((failure) => {
       if (!active) return;
       if (failure.status === 404) setAvailable(false);
       else setError(failure);
@@ -27,7 +27,7 @@ export function Install() {
     const form = event.currentTarget;
     const { companyName, taxId, taxOffice, city, street, eFaturaPrefix, eArsivPrefix, ...credentials } = Object.fromEntries(new FormData(form));
     try {
-      await api.post('/api/v1/install', {
+      await api.post('/v3/api/install', {
         ...credentials,
         company: {
           name: companyName, eFaturaPrefix, eArsivPrefix,

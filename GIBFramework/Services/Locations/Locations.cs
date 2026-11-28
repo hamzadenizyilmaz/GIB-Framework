@@ -241,11 +241,14 @@ public sealed class LocationRepository(SqlConnectionFactory connections)
             }
         }
 
+        await using var tx = (SqlTransaction)await c.BeginTransactionAsync(ct);
         foreach (var (id, name) in changes)
         {
-            await using var update = c.Command($"UPDATE dbo.{table} SET Name = @n WHERE Id = @id");
+            await using var update = c.Command($"UPDATE dbo.{table} SET Name = @n WHERE Id = @id", tx);
             await update.With("@n", name).With("@id", id).ExecuteNonQueryAsync(ct);
         }
+
+        await tx.CommitAsync(ct);
 
         return changes.Count;
     }
@@ -426,6 +429,7 @@ public sealed partial class LocationService(LocationRepository repository, TkgmC
 public sealed class LocationSyncState(LocationOptions options, IClock clock)
 {
     private long _limitUntilTicks;
+    private TurkishNameFixer? _fixer;
 
     public DateTimeOffset? LimitUntil
     {
@@ -438,7 +442,11 @@ public sealed class LocationSyncState(LocationOptions options, IClock clock)
 
     public bool IsLimited => LimitUntil is not null;
 
-    public TurkishNameFixer? Fixer { get; set; }
+    public TurkishNameFixer? Fixer
+    {
+        get => Volatile.Read(ref _fixer);
+        set => Volatile.Write(ref _fixer, value);
+    }
 
     public void MarkLimited() =>
         Interlocked.Exchange(ref _limitUntilTicks, clock.UtcNow.AddHours(Math.Max(1, options.RetryAfterLimitHours)).UtcTicks);
@@ -449,6 +457,13 @@ public sealed partial class LocationSyncWorker(IServiceScopeFactory scopes, Loca
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await using (var startup = scopes.CreateAsyncScope())
+        {
+            var database = startup.ServiceProvider.GetRequiredService<GIBFramework.DAL.DatabaseInitialization>();
+            if (!database.Configured) return;
+            await database.WaitAsync(stoppingToken);
+        }
+
         await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);
         try
         {
@@ -467,6 +482,10 @@ public sealed partial class LocationSyncWorker(IServiceScopeFactory scopes, Loca
             if (state.LimitUntil is { } until)
             {
                 delay = until - DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1);
+                if (delay < TimeSpan.FromSeconds(1))
+                {
+                    delay = TimeSpan.FromSeconds(1);
+                }
             }
             else
             {

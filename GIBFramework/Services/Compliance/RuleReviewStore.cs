@@ -5,7 +5,6 @@ using GIBFramework.Models.Compliance;
 
 namespace GIBFramework.Services.Compliance;
 
-/// <summary>Panelden yapılan kural incelemesi / onayı. Kuralın içerik parmak izine bağlıdır.</summary>
 public sealed record RuleApproval(
     string VersionTag,
     string Fingerprint,
@@ -17,7 +16,6 @@ public sealed record RuleApproval(
     DateTimeOffset? ApprovedAt,
     string? ApprovalNote);
 
-/// <summary>Kuralın panelde görünen geçerli inceleme durumu.</summary>
 public sealed record EffectiveRuleReview(
     RuleReviewStatus Status,
     string Source,
@@ -29,11 +27,6 @@ public sealed record EffectiveRuleReview(
     string? ApprovalNote,
     bool Stale);
 
-/// <summary>
-/// İki kişili kural onayı (dört göz ilkesi). Kural dosyaları değişmez; panelden verilen inceleme ve onaylar
-/// App_Data/rule-reviews.json dosyasında saklanır. Onay, kuralın içeriğinden (tür, dönem, parametreler,
-/// hukuki dayanak…) hesaplanan parmak izine bağlıdır: kural güncellenirse onay kendiliğinden geçersiz olur.
-/// </summary>
 public sealed class RuleReviewStore
 {
     public const string Reviewed = "Reviewed";
@@ -41,8 +34,8 @@ public sealed class RuleReviewStore
 
     private readonly string path;
     private readonly object gate = new();
-    private Dictionary<string, RuleApproval> current = new(StringComparer.Ordinal);
-    private DateTime loadedAt = DateTime.MinValue;
+    private volatile Dictionary<string, RuleApproval> current = new(StringComparer.Ordinal);
+    private long loadedAtTicks;
 
     public RuleReviewStore(IHostEnvironment environment)
     {
@@ -73,7 +66,6 @@ public sealed class RuleReviewStore
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
     }
 
-    /// <summary>Kural, dosyada veya panelde geçerli (içeriği değişmemiş) iki kişili onaya sahip mi?</summary>
     public bool IsApproved(LegalRule rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
@@ -96,7 +88,7 @@ public sealed class RuleReviewStore
 
         if (a.Fingerprint != Fingerprint(rule))
         {
-            // Kural içeriği inceleme/onaydan sonra değişti: kayıt yalnızca bilgi amaçlı gösterilir.
+
             return new(rule.Review.Status, "Panel", a.ReviewedBy, a.ReviewedAt, a.ReviewNote, a.ApprovedBy, a.ApprovedAt, a.ApprovalNote, true);
         }
 
@@ -104,7 +96,6 @@ public sealed class RuleReviewStore
         return new(status, "Panel", a.ReviewedBy, a.ReviewedAt, a.ReviewNote, a.ApprovedBy, a.ApprovedAt, a.ApprovalNote, false);
     }
 
-    /// <summary>1. adım: kuralı hukuki dayanağıyla karşılaştırıp incelendi olarak işaretler.</summary>
     public RuleApproval Review(LegalRule rule, string user, string? note, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(rule);
@@ -119,7 +110,6 @@ public sealed class RuleReviewStore
         });
     }
 
-    /// <summary>2. adım: incelemeyi yapan kişiden FARKLI bir kullanıcı onaylar.</summary>
     public RuleApproval Approve(LegalRule rule, string user, string? note, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(rule);
@@ -138,7 +128,6 @@ public sealed class RuleReviewStore
         });
     }
 
-    /// <summary>İnceleme veya onayı geri alır; kural yeniden "İncelemede" durumuna döner.</summary>
     public void Revoke(LegalRule rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
@@ -166,10 +155,16 @@ public sealed class RuleReviewStore
 
     private Dictionary<string, RuleApproval> Snapshot()
     {
-        // Birden fazla uygulama süreci aynı dosyayı paylaşabilir; değişiklik diğer süreçlere de yansısın.
-        if (File.Exists(path) && File.GetLastWriteTimeUtc(path) > loadedAt)
+
+        if (File.Exists(path) && File.GetLastWriteTimeUtc(path).Ticks > Volatile.Read(ref loadedAtTicks))
         {
-            lock (gate) Reload();
+            lock (gate)
+            {
+                if (File.Exists(path) && File.GetLastWriteTimeUtc(path).Ticks > Volatile.Read(ref loadedAtTicks))
+                {
+                    Reload();
+                }
+            }
         }
         return current;
     }
@@ -179,7 +174,7 @@ public sealed class RuleReviewStore
         if (!File.Exists(path)) return;
         var list = JsonSerializer.Deserialize<List<RuleApproval>>(File.ReadAllText(path)) ?? [];
         current = list.ToDictionary(a => a.VersionTag, StringComparer.Ordinal);
-        loadedAt = File.GetLastWriteTimeUtc(path);
+        Volatile.Write(ref loadedAtTicks, File.GetLastWriteTimeUtc(path).Ticks);
     }
 
     private T Mutate<T>(Func<Dictionary<string, RuleApproval>, T> change)
@@ -189,20 +184,10 @@ public sealed class RuleReviewStore
             Reload();
             var map = new Dictionary<string, RuleApproval>(current, StringComparer.Ordinal);
             var result = change(map);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var staging = path + ".tmp";
-            try
-            {
-                File.WriteAllText(staging, JsonSerializer.Serialize(map.Values.OrderBy(a => a.VersionTag, StringComparer.Ordinal).ToList(),
-                    new JsonSerializerOptions { WriteIndented = true }));
-                File.Move(staging, path, overwrite: true);
-                current = map;
-                loadedAt = File.GetLastWriteTimeUtc(path);
-            }
-            finally
-            {
-                File.Delete(staging);
-            }
+            AtomicFile.WriteJson(path, map.Values.OrderBy(a => a.VersionTag, StringComparer.Ordinal).ToList(),
+                new JsonSerializerOptions { WriteIndented = true });
+            current = map;
+            Volatile.Write(ref loadedAtTicks, File.GetLastWriteTimeUtc(path).Ticks);
             return result;
         }
     }

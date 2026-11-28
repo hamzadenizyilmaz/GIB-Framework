@@ -30,6 +30,7 @@ public sealed partial class NotificationService(
     ITenantRepository tenants,
     TenantLogoRepository logos,
     MessageRepository messages,
+    Infrastructure.Background.WorkerWakeup wakeup,
     AppOptions app,
     IClock clock,
     ILogger<NotificationService> logger)
@@ -157,6 +158,11 @@ public sealed partial class NotificationService(
                     queued++;
                 }
             }
+        }
+
+        if (!request.Hold && queued > 0)
+        {
+            wakeup.PulseMessaging();
         }
 
         return new NotificationResult(queued, skipped) { MessageIds = ids };

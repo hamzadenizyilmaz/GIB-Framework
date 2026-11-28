@@ -39,6 +39,7 @@ public sealed partial class InvoiceService(
     ICustomerRepository customers,
     DAL.Messaging.OutboxEventRepository events,
     DAL.Messaging.IntegrationRepository integrationOrders,
+    Infrastructure.Background.WorkerWakeup wakeup,
     ITenantContext context,
     IClock clock,
     WorkflowOptions workflow,
@@ -86,6 +87,7 @@ public sealed partial class InvoiceService(
         draft.Uuid = Guid.NewGuid();
         draft.Status = DocumentStatus.Draft;
         draft.IdempotencyKey = idempotencyKey;
+        draft.AccessCode ??= AccessCode.New();
         draft.CreatedBy = actor.UserId;
         draft.CreatedAt = now;
         draft.UpdatedAt = now;
@@ -129,7 +131,7 @@ public sealed partial class InvoiceService(
 
         try
         {
-            var scope = await connections.BeginAsync(conn, ct);
+            await using var scope = await connections.BeginAsync(conn, ct);
             await using var transaction = scope.Transaction;
             var draftNumber = await numbers.AllocateAsync(new DocumentSeriesKey(tenantId, DraftSeriesKind, DraftSeriesPrefix, draft.IssueDate.Year), conn, scope.Transaction, ct);
             draft.DraftNumber = draftNumber.Value;
@@ -140,6 +142,7 @@ public sealed partial class InvoiceService(
             await PublishAsync(scope, draft, InvoiceEvents.Created, null, actor, null, ct);
             await AuditAsync(scope, tenantId, actor, "INVOICE_CREATED", draft, new { draft.DocumentType, draft.Totals.PayableAmount, decision = draft.Decision!.DecisionId }, ct);
             await scope.Transaction.CommitAsync(ct);
+            wakeup.PulseMessaging();
             return (draft, true);
         }
         catch (ConflictException ex) when (ex.Code == "INVOICE_DUPLICATE")
@@ -157,10 +160,122 @@ public sealed partial class InvoiceService(
         }
     }
 
+    public async Task<Invoice> UpdateDraftAsync(
+        Guid id,
+        Invoice changes,
+        CancellationToken ct,
+        CustomerCardOptions? customerCard = null)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        var (tenantId, actor) = Who();
+
+        var tenant = await tenants.GetAsync(tenantId, ct) ?? throw new NotFoundException("Kiracı bulunamadı.");
+        if (!tenant.IsActive)
+        {
+            throw new ForbiddenOperationException("TENANT_INACTIVE", "Kiracı pasif durumda.");
+        }
+
+        if (!TaxIdentifier.TryParse(changes.Customer.TaxId, out _, out var idError))
+        {
+            throw new ValidationFailedException("CUSTOMER_TAX_ID", "Alıcı VKN/TCKN geçersiz.", [idError.Message]);
+        }
+
+        await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
+        var existing = await LoadForUpdateAsync(scope, tenantId, id, ct);
+        if (existing.Status != DocumentStatus.Draft)
+        {
+            throw new DomainException("INVOICE_EDIT_LOCKED", $"Yalnızca Taslak (Draft) durumundaki faturalar düzenlenebilir (mevcut: {existing.Status}).");
+        }
+
+        existing.Supplier = JsonDefaults.Deserialize<InvoiceParty>(JsonDefaults.Serialize(tenant.Profile));
+        existing.Customer = changes.Customer;
+        existing.DeliveryDate = changes.DeliveryDate;
+        existing.Profile = changes.Profile;
+        existing.TypeCode = changes.TypeCode;
+        existing.Currency = changes.Currency;
+        existing.ExchangeRate = changes.ExchangeRate;
+        existing.Lines = changes.Lines;
+        existing.Notes = changes.Notes;
+        existing.DespatchRequired = changes.DespatchRequired;
+        existing.DespatchNumber = changes.DespatchNumber;
+        existing.DespatchDate = changes.DespatchDate;
+        existing.OrderNumber = changes.OrderNumber;
+        existing.DeliveryMode = changes.DeliveryMode;
+        existing.CargoCarrierCode = changes.CargoCarrierCode;
+        existing.CargoCarrierName = changes.CargoCarrierName;
+        existing.CargoCarrierTaxId = changes.CargoCarrierTaxId;
+        existing.CargoTrackingNumber = changes.CargoTrackingNumber;
+        existing.SendingType = changes.SendingType;
+        existing.LastError = null;
+        existing.UpdatedAt = clock.UtcNow;
+
+        var taxIssues = taxes.Calculate(existing);
+        if (taxIssues.Count > 0)
+        {
+            throw new ValidationFailedException("INVOICE_TAX", "Vergi hesaplaması doğrulanamadı.", [.. taxIssues.Select(i => $"{i.Code}: {i.Message}")]);
+        }
+
+        var card = await customers.GetByTaxIdAsync(tenantId, existing.Customer.TaxId, ct);
+        if (customerCard is { Save: true } && existing.Customer.TaxId != TaxIdentifier.AnonymousConsumer)
+        {
+            card = await SaveCustomerCardAsync(tenantId, actor, existing.Customer, card, customerCard.IsEFaturaRegistered, ct);
+        }
+
+        existing.Customer.IsEFaturaRegistered = card is { IsActive: true, IsEFaturaRegistered: true }
+            || (customerCard?.IsEFaturaRegistered == true && existing.Customer.TaxId != TaxIdentifier.AnonymousConsumer);
+        existing.Customer.Alias ??= existing.Customer.IsEFaturaRegistered ? card?.EFaturaAlias : null;
+
+        ApplyDecision(existing, compliance.Evaluate(existing.ToComplianceContext()));
+        if (existing.DocumentType == EDocumentType.PaperInvoice)
+        {
+            throw new ValidationFailedException(
+                "INVOICE_PAPER",
+                "Bu işlem için elektronik belge zorunluluğu doğmuyor ve satıcı e-Arşiv kullanıcısı değil; GIB Framework yalnızca e-Belge düzenler.",
+                existing.Decision!.Explanation);
+        }
+
+        await invoices.UpdateAsync(existing, scope, ct);
+        await invoices.AddHistoryAsync(scope, existing, DocumentStatus.Draft, actor.UserId, "Taslak güncellendi", ct);
+        await AuditAsync(scope, tenantId, actor, "INVOICE_DRAFT_UPDATED", existing, new { existing.DocumentType, existing.TypeCode, existing.Totals.PayableAmount }, ct);
+        await scope.Transaction.CommitAsync(ct);
+        return existing;
+    }
+
+    public async Task<Invoice> AssignCargoMetadataAsync(
+        Guid invoiceId,
+        Guid? shipmentId,
+        string? carrierCode,
+        string? carrierName,
+        string? carrierTaxId,
+        string? trackingNumber,
+        CancellationToken ct)
+    {
+        var (tenantId, _) = Who();
+        await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
+        var invoice = await invoices.GetAsync(conn, tenantId, invoiceId, ct)
+            ?? throw new NotFoundException("Fatura bulunamadı.");
+        if (invoice.IsContentLocked)
+            return invoice;
+
+        invoice.DeliveryMode ??= "Cargo";
+        invoice.CargoShipmentId = shipmentId ?? invoice.CargoShipmentId;
+        invoice.CargoCarrierCode = carrierCode ?? invoice.CargoCarrierCode;
+        invoice.CargoCarrierName = carrierName ?? invoice.CargoCarrierName;
+        invoice.CargoCarrierTaxId = carrierTaxId ?? invoice.CargoCarrierTaxId;
+        invoice.CargoTrackingNumber = trackingNumber ?? invoice.CargoTrackingNumber;
+        invoice.UpdatedAt = clock.UtcNow;
+
+        await using var scope = await connections.BeginAsync(conn, ct);
+        await invoices.UpdateAsync(invoice, scope, ct);
+        await scope.Transaction.CommitAsync(ct);
+        return invoice;
+    }
+
     private async Task EnsureOrderLinkAsync(Microsoft.Data.SqlClient.SqlConnection conn, Invoice invoice, InvoiceOrderLink? order, CancellationToken ct)
     {
         if (order is null) return;
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         await using var transaction = scope.Transaction;
         await integrationOrders.LinkOrderAsync(scope, order.IntegrationId, order.ExternalId, invoice.TenantId, invoice.Id, clock.UtcNow, ct);
         await transaction.CommitAsync(ct);
@@ -170,7 +285,7 @@ public sealed partial class InvoiceService(
     {
         var (tenantId, actor) = Who();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         var invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         Require(invoice, DocumentStatus.Draft);
 
@@ -205,7 +320,7 @@ public sealed partial class InvoiceService(
     {
         var (tenantId, actor) = Who();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         var invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         Require(invoice, DocumentStatus.AwaitingApproval);
 
@@ -222,6 +337,7 @@ public sealed partial class InvoiceService(
         await AuditAsync(scope, tenantId, actor, "INVOICE_APPROVED", invoice,
             new { selfApproval = string.Equals(invoice.CreatedBy, actor.UserId, StringComparison.OrdinalIgnoreCase) }, ct);
         await scope.Transaction.CommitAsync(ct);
+        wakeup.PulseMessaging();
         return invoice;
     }
 
@@ -229,7 +345,7 @@ public sealed partial class InvoiceService(
     {
         var (tenantId, actor) = Who();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         var invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         Require(invoice, DocumentStatus.AwaitingApproval);
 
@@ -249,13 +365,14 @@ public sealed partial class InvoiceService(
 
         await using (var conn = await connections.OpenForTenantAsync(tenantId, ct))
         {
-            var scope = await connections.BeginAsync(conn, ct);
+            await using var scope = await connections.BeginAsync(conn, ct);
             invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
             if (invoice.Status == DocumentStatus.Signing && invoice.IssuanceChannel == IssuanceChannel.Integrator)
             {
                 await TransitionAsync(scope, invoice, DocumentStatus.Approved, actor, "Kesilen yerel imza işlemi yeniden başlatıldı.", ct);
             }
             Require(invoice, DocumentStatus.Approved);
+            invoice.AccessCode ??= AccessCode.New();
             if (invoice.DocumentNumber is null)
             {
                 var tenant = await tenants.GetAsync(tenantId, ct) ?? throw new NotFoundException("Kiracı bulunamadı.");
@@ -278,7 +395,8 @@ public sealed partial class InvoiceService(
             signer.Sign(ubl, UblInvoiceWriter.SignatureId(invoice.Uuid));
             var signedBytes = ToBytes(ubl);
 
-            var reloaded = UblInvoiceReader.LoadSecure(new MemoryStream(signedBytes));
+            using var signedStream = new MemoryStream(signedBytes);
+            var reloaded = UblInvoiceReader.LoadSecure(signedStream);
             var verification = signer.Verify(reloaded);
             var problems = ublValidator.Validate(reloaded, requireSignature: true)
                 .Where(i => i.Severity == FindingSeverity.Error)
@@ -311,7 +429,7 @@ public sealed partial class InvoiceService(
                 ct);
 
             await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-            var scope = await connections.BeginAsync(conn, ct);
+            await using var scope = await connections.BeginAsync(conn, ct);
             invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
             Require(invoice, DocumentStatus.Signing);
             invoice.SignedXmlSha256 = Hashing.Sha256Hex(signedBytes);
@@ -329,13 +447,15 @@ public sealed partial class InvoiceService(
                 qrStandard = QrCodeService.StandardVersion,
             }, ct);
             await scope.Transaction.CommitAsync(ct);
+            wakeup.PulseDispatcher();
+            wakeup.PulseMessaging();
             return invoice;
         }
         catch (Exception ex)
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             await using var conn = await connections.OpenForTenantAsync(tenantId, deadline.Token);
-            var scope = await connections.BeginAsync(conn, deadline.Token);
+            await using var scope = await connections.BeginAsync(conn, deadline.Token);
             var current = await LoadForUpdateAsync(scope, tenantId, id, deadline.Token);
             if (current.Status == DocumentStatus.Signing)
             {
@@ -363,7 +483,7 @@ public sealed partial class InvoiceService(
 
         await using (var conn = await connections.OpenForTenantAsync(tenantId, ct))
         {
-            var scope = await connections.BeginAsync(conn, ct);
+            await using var scope = await connections.BeginAsync(conn, ct);
             invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
             if (invoice.Status != DocumentStatus.Queued)
             {
@@ -419,7 +539,7 @@ public sealed partial class InvoiceService(
 
         await using (var conn = await connections.OpenForTenantAsync(tenantId, CancellationToken.None))
         {
-            var scope = await connections.BeginAsync(conn, CancellationToken.None);
+            await using var scope = await connections.BeginAsync(conn, CancellationToken.None);
             invoice = await LoadForUpdateAsync(scope, tenantId, id, CancellationToken.None);
             var target = result.Outcome switch
             {
@@ -498,7 +618,7 @@ public sealed partial class InvoiceService(
         var critical = invoice.Status == DocumentStatus.Failed && status.State != ProviderDocumentState.NotFound;
         await using (var conn = await connections.OpenForTenantAsync(tenantId, ct))
         {
-            var scope = await connections.BeginAsync(conn, ct);
+            await using var scope = await connections.BeginAsync(conn, ct);
             var current = await LoadForUpdateAsync(scope, tenantId, id, ct);
             if (current.Status != invoice.Status)
             {
@@ -539,7 +659,7 @@ public sealed partial class InvoiceService(
         Require(invoice, DocumentStatus.Failed);
 
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         Require(invoice, DocumentStatus.Failed);
         await TransitionAsync(scope, invoice, DocumentStatus.Queued, actor, "Yeniden gönderim (aynı ETTN/idempotency anahtarı)", ct);
@@ -552,7 +672,7 @@ public sealed partial class InvoiceService(
     {
         var (tenantId, actor) = Who();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         var invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         Require(invoice, DocumentStatus.Approved);
         invoice.IssuanceChannel = channel;
@@ -571,7 +691,7 @@ public sealed partial class InvoiceService(
     {
         var (tenantId, actor) = Who();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         var invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         Require(invoice, DocumentStatus.Signing);
         invoice.LastError = reason;
@@ -589,7 +709,7 @@ public sealed partial class InvoiceService(
     {
         var (tenantId, actor) = Who();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         var invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         Require(invoice, DocumentStatus.Signing);
         if (invoice.PortalApprovalPending)
@@ -610,7 +730,7 @@ public sealed partial class InvoiceService(
     {
         var (tenantId, actor) = Who();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         var invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         Require(invoice, DocumentStatus.Signing);
         invoice.PortalSignatureRequested = requested;
@@ -626,7 +746,7 @@ public sealed partial class InvoiceService(
     {
         var (tenantId, actor) = Who();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         var invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         Require(invoice, DocumentStatus.Signing);
         if (invoice.IssuanceChannel == IssuanceChannel.Integrator)
@@ -660,7 +780,7 @@ public sealed partial class InvoiceService(
         ArgumentNullException.ThrowIfNull(action);
         var (tenantId, actor) = Who();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         var invoice = await LoadForUpdateAsync(scope, tenantId, action.InvoiceId, ct);
         action.TenantId = tenantId;
         action.RequestedBy = actor.UserId;
@@ -699,7 +819,7 @@ public sealed partial class InvoiceService(
             RetentionClass.VukDocument, ct);
 
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         await invoices.InsertActionAsync(new InvoiceAction
         {
@@ -732,7 +852,7 @@ public sealed partial class InvoiceService(
     {
         var (tenantId, actor) = Who();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         var invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
         if (invoice.Status is not (DocumentStatus.Delivered or DocumentStatus.Accepted))
         {
@@ -918,6 +1038,23 @@ public sealed partial class InvoiceService(
     {
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
         return await invoices.GetAsync(conn, tenantId, id, ct);
+    }
+
+    public async Task<Invoice?> FindByIdSystemAsync(Guid id, CancellationToken ct)
+    {
+        await using var conn = await connections.OpenSystemAsync(ct);
+        return await invoices.GetByIdSystemAsync(conn, id, ct);
+    }
+
+    public async Task<(byte[] Bytes, bool IsSigned)> GetBestXmlAsync(Invoice invoice, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(invoice);
+        if (await TryGetSignedXmlAsync(invoice, ct) is { Length: > 0 } signed)
+        {
+            return (signed, true);
+        }
+
+        return (ToBytes(ublWriter.WritePreview(invoice)), false);
     }
 
     public async Task<byte[]?> TryGetSignedXmlAsync(Invoice invoice, CancellationToken ct)

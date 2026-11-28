@@ -1,5 +1,6 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api.js';
-import { fmtDate, fmtNumber } from '../../format.js';
+import { fmtDate, fmtNumber, istanbulNow } from '../../format.js';
 import { BusyButton, Card, ErrorAlert, Spinner, useLoad } from '../../components/ui.jsx';
 import { SettingsLayout } from './SettingsLayout.jsx';
 
@@ -22,10 +23,15 @@ const TOTAL_LABELS = [
 ];
 
 function uptime(seconds) {
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  return [d && `${d} gün`, h && `${h} sa`, `${m} dk`].filter(Boolean).join(' ');
+  const total = Math.max(0, Math.floor(Number(seconds || 0)));
+  const d = Math.floor(total / 86400);
+  const h = Math.floor((total % 86400) / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (d > 0) return [d && `${d} gün`, h && `${h} sa`, `${m} dk`].filter(Boolean).join(' ');
+  if (h > 0) return `${h} sa ${m} dk ${s} sn`;
+  if (m > 0) return `${m} dk ${s} sn`;
+  return `${s} sn`;
 }
 
 function Check({ ok, children }) {
@@ -65,7 +71,7 @@ function CertificateBody({ cert }) {
 }
 
 export function CertificateSettings() {
-  const { data: cert, loading, error } = useLoad(() => api.get('/api/v1/certificates/current'), []);
+  const { data: cert, loading, error } = useLoad(() => api.get('/v3/api/certificates/current'), []);
   return (
     <SettingsLayout icon="patch-check" title="İmza sertifikası" subtitle="UBL-TR belgelerini XAdES ile imzalayan mali mühür / e-imza sertifikası">
       <ErrorAlert error={error} />
@@ -79,11 +85,7 @@ export function CertificateSettings() {
                 <Check ok={cert.daysLeft > 30}>30 günden uzun geçerlilik</Check>
                 <Check ok>XAdES-BES imza ve imza doğrulama</Check>
               </ul>
-              <div className="small text-body-secondary mb-2">Sertifika kaynağı <span className="font-monospace">appsettings.json</span> dosyasındaki <span className="font-monospace">Signing</span> bölümünden seçilir:</div>
-              <pre className="code-block">{`"Signing": {
-  "Mode": "WindowsStore",
-  "Thumbprint": "${cert.mode === 'WindowsStore' ? cert.thumbprint : 'SERTIFIKA_PARMAK_IZI'}"
-}`}</pre>
+              <div className="small text-body-secondary">İmza sertifikası ayarlarını değiştirmek için <strong>Ayarlar &rarr; Sistem ayarları</strong> sayfasındaki <strong>İmza yöntemi</strong> bölümünü kullanabilirsiniz.</div>
             </Card>
           </div>
         </div>
@@ -93,20 +95,79 @@ export function CertificateSettings() {
 }
 
 export function SystemSettings() {
-  const { data, loading, error, reload } = useLoad(() => Promise.all([
-    api.get('/api/v1/system/status'),
-    api.get('/api/v1/locations/status').catch(() => null),
-    api.get('/api/v1/certificates/current').catch(() => null),
-  ]), []);
+  const [live, setLive] = useState(true);
+  const [state, setState] = useState({ loading: true, data: null, error: null });
+  const [tickMs, setTickMs] = useState(() => Date.now());
+  const clockOffsetRef = useRef(0);
+  const inFlightRef = useRef(false);
+
+  const fetchSnapshot = useCallback(async (signal) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    try {
+      const [status, tkgm, cert] = await Promise.all([
+        api.get('/v3/api/system/status', { signal }),
+        api.get('/v3/api/locations/status', { signal }).catch(() => null),
+        api.get('/v3/api/certificates/current', { signal }).catch(() => null),
+      ]);
+      if (status?.application?.serverTime) {
+        const srv = Date.parse(status.application.serverTime);
+        if (Number.isFinite(srv)) clockOffsetRef.current = srv - Date.now();
+      }
+      setState({ loading: false, data: [status, tkgm, cert], error: null });
+    } catch (err) {
+      if (err?.code !== 'ABORTED') {
+        setState((s) => ({ loading: false, data: s.data, error: err }));
+      }
+    } finally {
+      inFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    fetchSnapshot(ac.signal);
+    if (!live) return () => ac.abort();
+    const pollId = setInterval(() => {
+      if (!document.hidden) fetchSnapshot(ac.signal);
+    }, 2000);
+    return () => {
+      clearInterval(pollId);
+      ac.abort();
+    };
+  }, [live, fetchSnapshot]);
+
+  useEffect(() => {
+    if (!live) return undefined;
+    const id = setInterval(() => setTickMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [live]);
+
+  const { data, loading, error } = state;
   const [status, tkgm, cert] = data || [];
   const app = status?.application;
   const db = status?.database;
   const sec = status?.security;
   const [envLabel, envColor] = (app && ENVIRONMENTS[app.environment]) || [app?.environment, 'secondary'];
+  const liveServerDate = app ? new Date(tickMs + clockOffsetRef.current) : null;
+  const serverClock = liveServerDate ? istanbulNow(liveServerDate) : null;
+  const liveUptime = app?.startedAt
+    ? Math.max(0, Math.floor((tickMs + clockOffsetRef.current - Date.parse(app.startedAt)) / 1000))
+    : app?.uptimeSeconds;
 
   return (
-    <SettingsLayout icon="activity" title="Sistem durumu" subtitle={status ? (status.scope === 'platform' ? 'Platform geneli' : 'Seçili firma') : null}
-      actions={<BusyButton className="btn btn-outline-primary" onClick={reload}><i className="bi bi-arrow-clockwise" aria-hidden="true" />Kontrolleri yenile</BusyButton>}>
+    <SettingsLayout icon="activity" title="Sistem durumu" subtitle={status ? (status.scope === 'platform' ? 'Platform geneli · Anlık izleme' : 'Seçili firma · Anlık izleme') : null}
+      actions={(
+        <div className="d-flex align-items-center gap-2">
+          <button type="button" className={`btn btn-sm ${live ? 'btn-success' : 'btn-outline-secondary'}`} onClick={() => setLive((v) => !v)}>
+            <i className={`bi ${live ? 'bi-broadcast' : 'bi-pause-circle'} me-1`} aria-hidden="true" />
+            {live ? 'Canlı (2 sn)' : 'Duraklatıldı'}
+          </button>
+          <BusyButton className="btn btn-outline-primary btn-sm" onClick={() => fetchSnapshot()}>
+            <i className="bi bi-arrow-clockwise me-1" aria-hidden="true" />Yenile
+          </BusyButton>
+        </div>
+      )}>
       <ErrorAlert error={error} />
       {loading && !status ? <Spinner /> : status && (
         <>
@@ -126,7 +187,7 @@ export function SystemSettings() {
             <div className="col-sm-6 col-xl-3">
               <div className="card stat-card shadow-sm h-100"><div className="card-body">
                 <div className="small text-body-secondary">Çalışma süresi</div>
-                <div className="metric">{uptime(app.uptimeSeconds)}</div>
+                <div className="metric font-monospace">{uptime(liveUptime)}</div>
                 <div className="small text-body-secondary">Başlangıç {fmtDate(app.startedAt)}</div>
               </div></div>
             </div>
@@ -142,8 +203,8 @@ export function SystemSettings() {
             <div className="col-sm-6 col-xl-3">
               <div className="card stat-card shadow-sm h-100"><div className="card-body">
                 <div className="small text-body-secondary">Sunucu saati (İstanbul)</div>
-                <div className="metric">{fmtDate(app.serverTime).split(' ')[1] || fmtDate(app.serverTime)}</div>
-                <div className="small text-body-secondary">{fmtDate(app.serverTime).split(' ')[0]}</div>
+                <div className="metric font-monospace">{serverClock?.time || '—'}</div>
+                <div className="small text-body-secondary">{serverClock?.trDate || '—'}</div>
               </div></div>
             </div>
           </div>
@@ -166,7 +227,7 @@ export function SystemSettings() {
                   <dt>Çalışma ortamı</dt><dd>{app.runtime}</dd>
                   <dt>İşletim sistemi</dt><dd>{app.os}</dd>
                   <dt>Sunucu</dt><dd className="font-monospace">{app.machine}</dd>
-                  <dt>Bellek</dt><dd>{fmtNumber(app.memoryMb)} MB</dd>
+                  <dt>Bellek</dt><dd>{fmtNumber(app.memoryMb)} MB{app.gcMemoryMb != null ? ` (GC: ${fmtNumber(app.gcMemoryMb)} MB)` : ''}</dd>
                   <dt>Saat dilimi</dt><dd className="mb-0">{app.timeZone}</dd>
                 </dl>
               </Card>
@@ -198,7 +259,7 @@ export function SystemSettings() {
             </div>
             <div className="col-lg-6">
               <Card title="İmza sertifikası" icon="patch-check" className="h-100">
-                {cert ? <CertificateBody cert={cert} /> : <div className="small text-body-secondary">Sertifika bilgisi alınamadı.</div>}
+                {cert ? <CertificateBody cert={cert} /> : <div className="small text-body-secondary">Sertifika yapılandırılmamış veya alınamadı.</div>}
               </Card>
             </div>
             <div className="col-lg-6">

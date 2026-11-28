@@ -13,15 +13,6 @@ import { applyAppearance, watchSystemTheme } from './theme.js';
 applyAppearance();
 watchSystemTheme();
 
-document.addEventListener('copy', (event) => {
-  const target = event.target;
-  const selection = document.getSelection()?.anchorNode;
-  const selectedElement = selection instanceof Element ? selection : selection?.parentElement;
-  if (target instanceof Element && target.closest('input, textarea, [contenteditable]')) return;
-  if (selectedElement?.closest('.user-select-all, [data-copy-value]')) return;
-  event.preventDefault();
-});
-
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <HashRouter>

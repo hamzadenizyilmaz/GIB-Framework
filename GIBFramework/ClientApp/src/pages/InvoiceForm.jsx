@@ -1,11 +1,12 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, uuid } from '../api.js';
 import { fmtDate, fmtMoney, istanbulNow, round2, todayIso, UNITS } from '../format.js';
 import { validateTaxId, ANONYMOUS_TCKN } from '../taxid.js';
 import { useSession } from '../session.jsx';
 import { LocationPicker, TaxIdInput } from '../components/inputs.jsx';
 import { BusyButton, Card, ErrorAlert, PageHeader, Spinner, useDialogs, useLoad, useToast } from '../components/ui.jsx';
+import { TenantRequired } from './settings/SettingsLayout.jsx';
 
 const EMPTY_CUSTOMER = {
   taxId: '', title: '', firstName: '', familyName: '', regime: 'NotATaxpayer', taxOffice: '', neighborhood: '', street: '', buildingNumber: '',
@@ -30,8 +31,17 @@ const REGIMES = [
 
 const newLine = (defaults) => ({
   key: uuid(), productId: '', productCode: '', name: '', description: '', quantity: '1', unitCode: defaults?.unitCode || 'C62', unitPrice: '',
-  discountMode: 'amount', discount: '', vatRate: String(defaults?.vatRate ?? 20), vatExemptionCode: '', withholdingCode: '', advanced: false,
+  discountMode: 'amount', discount: '', vatRate: String(defaults?.vatRate ?? 20), vatIncluded: false, vatExemptionCode: '', withholdingCode: '', advanced: false,
 });
+
+const INVOICE_TYPE_CODES = [
+  ['SATIS', 'Satış Faturası'],
+  ['IADE', 'İade Faturası'],
+  ['TEVKIFAT', 'Tevkifatlı Fatura'],
+  ['ISTISNA', 'İstisna Faturası'],
+  ['OZELMATRAH', 'Özel Matrah'],
+  ['IHRACKAYITLI', 'İhraç Kayıtlı'],
+];
 
 const num = (v) => {
   const n = Number(String(v ?? '').replace(',', '.'));
@@ -41,8 +51,18 @@ const num = (v) => {
 function lineAmounts(l, ratios) {
   const gross = round2(num(l.quantity) * num(l.unitPrice));
   const discount = l.discountMode === 'percent' ? round2(gross * Math.min(100, num(l.discount)) / 100) : round2(num(l.discount));
-  const net = round2(gross - discount);
-  const vat = round2(net * num(l.vatRate) / 100);
+  const rate = num(l.vatRate);
+  let net;
+  let vat;
+  if (l.vatIncluded && rate > 0) {
+    const grossIncl = round2(gross - discount);
+    const divisor = 1 + (rate / 100);
+    net = round2(grossIncl / divisor);
+    vat = round2(grossIncl - net);
+  } else {
+    net = round2(gross - discount);
+    vat = round2(net * rate / 100);
+  }
   let withholding = 0;
   if (l.withholdingCode && ratios[l.withholdingCode]) {
     const [a, b] = ratios[l.withholdingCode].split('/').map(Number);
@@ -60,29 +80,39 @@ function Clock() {
   return <span className="font-monospace">{fmtDate(now.date)} {now.time}</span>;
 }
 
-export function InvoiceForm() {
+export const InvoiceForm = () => <TenantRequired><InvoiceFormView /></TenantRequired>;
+
+function InvoiceFormView() {
+  const { id: editId } = useParams();
+  const isEdit = Boolean(editId);
   const dialogs = useDialogs();
   const lookupRequest = useRef(null);
   const session = useSession();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const toast = useToast();
   const formRef = useRef(null);
   const submission = useRef(false);
   const idempotencyKey = useMemo(() => uuid(), []);
 
   const { data: refs, error: referenceError, reload: reloadReferences } = useLoad(async () => {
-    const [defs, settings, products, customers] = await Promise.all([
-      api.get('/api/v1/compliance/tax-definitions'),
-      api.get('/api/v1/settings'),
-      api.get('/api/v1/products?activeOnly=true').catch(() => []),
-      api.get('/api/v1/customers?take=2000').catch(() => []),
+    const [defs, settings, products, customers, carriers, orders, shipments, existing] = await Promise.all([
+      api.get('/v3/api/compliance/tax-definitions'),
+      api.get('/v3/api/settings'),
+      api.get('/v3/api/products?activeOnly=true').catch(() => []),
+      api.get('/v3/api/customers?take=2000').catch(() => []),
+      api.get('/v3/api/cargo/carriers').catch(() => []),
+      api.get('/v3/api/orders').catch(() => []),
+      api.get('/v3/api/cargo/shipments').catch(() => []),
+      editId ? api.get(`/v3/api/invoices/${editId}`) : Promise.resolve(null),
     ]);
-    return { defs, settings, products, customers };
-  }, []);
+    return { defs, settings, products, customers, carriers, orders, shipments, existing };
+  }, [editId]);
 
   const [customer, setCustomer] = useState(EMPTY_CUSTOMER);
   const [card, setCard] = useState({ known: null, isEFatura: false, save: true });
-  const [doc, setDoc] = useState({ deliveryDate: todayIso(), profile: 'TEMELFATURA', currency: 'TRY', exchangeRate: '', orderNumber: '', despatchNumber: '', despatchRequired: false });
+  const [doc, setDoc] = useState({ deliveryDate: todayIso(), profile: 'TEMELFATURA', typeCode: searchParams.get('typeCode') || 'SATIS', currency: 'TRY', exchangeRate: '', orderNumber: '', despatchNumber: '', despatchRequired: false });
+  const [shipping, setShipping] = useState({ orderId: '', cargoShipmentId: '', deliveryMode: '', carrierCode: '', carrierName: '', carrierTaxId: '', trackingNumber: '', createShipment: false });
   const [lines, setLines] = useState(null);
   const [notes, setNotes] = useState({ selected: [], banks: [], free: '' });
   const [sale, setSale] = useState({});
@@ -105,6 +135,70 @@ export function InvoiceForm() {
 
   useEffect(() => {
     if (!refs) return;
+    if (refs.existing) {
+      const ex = refs.existing;
+      if (ex.status !== 'Draft') {
+        setError({ message: 'Yalnızca taslak (Draft) durumundaki faturalar düzenlenebilir.' });
+      }
+      const c = ex.customer || {};
+      setCustomer({
+        taxId: c.taxId || '',
+        title: c.title || '',
+        firstName: c.firstName || '',
+        familyName: c.familyName || '',
+        regime: c.regime || 'NotATaxpayer',
+        taxOffice: c.taxOffice || '',
+        neighborhood: c.neighborhood || '',
+        street: c.street || '',
+        buildingNumber: c.buildingNumber || '',
+        district: c.district || '',
+        city: c.city || '',
+        postalCode: c.postalCode || '',
+        email: c.email || '',
+        phone: c.phone || '',
+      });
+      setCard({ known: true, isEFatura: ex.documentType === 'EFatura', save: false });
+      setLookupInfo({ inSystem: true, isEFatura: ex.documentType === 'EFatura' });
+      setDoc({
+        deliveryDate: ex.deliveryDate || todayIso(),
+        profile: ex.profile || 'TEMELFATURA',
+        typeCode: ex.typeCode || 'SATIS',
+        currency: ex.currency || 'TRY',
+        exchangeRate: ex.exchangeRate != null ? String(ex.exchangeRate) : '',
+        orderNumber: ex.orderNumber || '',
+        despatchNumber: ex.despatchNumber || '',
+        despatchRequired: Boolean(ex.despatchNumber),
+      });
+      setShipping({
+        orderId: ex.orderId || '',
+        cargoShipmentId: ex.cargoShipmentId || '',
+        deliveryMode: ex.deliveryMode || '',
+        carrierCode: ex.cargoCarrierCode || '',
+        carrierName: ex.cargoCarrierName || '',
+        carrierTaxId: ex.cargoCarrierTaxId || '',
+        trackingNumber: ex.cargoTrackingNumber || '',
+        createShipment: false,
+      });
+      setLines((ex.lines || []).map((l) => ({
+        key: uuid(),
+        productId: '',
+        productCode: l.productCode || '',
+        name: l.name || '',
+        description: l.description || '',
+        quantity: String(l.quantity ?? 1),
+        unitCode: l.unitCode || 'C62',
+        unitPrice: String(l.unitPrice ?? 0),
+        discountMode: 'amount',
+        discount: l.discountAmount ? String(l.discountAmount) : '',
+        vatRate: String(Number(l.vatRate ?? 20)),
+        vatIncluded: false,
+        vatExemptionCode: l.vatExemptionCode || '',
+        withholdingCode: l.withholdingCode || '',
+        advanced: Boolean(l.vatExemptionCode || l.withholdingCode || l.description),
+      })));
+      setNotes({ selected: [], banks: [], free: (ex.notes || []).join('\n') });
+      return;
+    }
     const d = refs.settings.defaults || {};
     setDoc((x) => ({ ...x, profile: d.profile || 'TEMELFATURA', currency: d.currency || 'TRY' }));
     setLines([newLine(d)]);
@@ -122,11 +216,29 @@ export function InvoiceForm() {
       return undefined;
     }
     let cancelled = false;
-    api.get(`/api/v1/tax-offices?q=${encodeURIComponent(customer.city)}&take=100`)
+    api.get(`/v3/api/tax-offices?q=${encodeURIComponent(customer.city)}&take=100`)
       .then((rows) => !cancelled && setTaxOffices([...new Set(rows.map((r) => r.data.name.replace(/ Vergi Dairesi Müdürlüğü$/, '')))]))
       .catch(() => !cancelled && setTaxOffices([]));
     return () => { cancelled = true; };
   }, [customer.city]);
+
+  const cancelLookup = () => {
+    lookupRequest.current?.controller.abort();
+    lookupRequest.current = null;
+    setCheckingTaxId(false);
+  };
+
+  const applyPreOrder = useEffectEvent((orderId) => {
+    applyOrderSelection(orderId);
+  });
+
+  useEffect(() => {
+    const preOrderId = searchParams.get('orderId');
+    if (!ready || !preOrderId) return;
+    if ((refs?.orders || []).some((o) => o.id === preOrderId) && shipping.orderId !== preOrderId) {
+      applyPreOrder(preOrderId);
+    }
+  }, [ready, searchParams]);
 
   const ratios = useMemo(() => Object.fromEntries((refs?.defs.withholdings || []).map((w) => [w.code, w.ratio])), [refs]);
   const totals = useMemo(() => {
@@ -146,16 +258,114 @@ export function InvoiceForm() {
   </Card>;
   if (!refs || !lines) return <Spinner />;
 
-  const { defs, settings, products, customers } = refs;
+  const { defs, settings, products, customers, carriers = [], orders = [], shipments = [] } = refs;
+  const openOrders = orders.filter((o) => !o.invoiceId && o.status !== 'Cancelled' && o.status !== 'Returned');
+
+  const pickCarrier = (code) => {
+    const found = carriers.find((c) => c.code === code);
+    if (!found) {
+      setShipping((s) => ({ ...s, carrierCode: '', carrierName: '', carrierTaxId: '' }));
+      return;
+    }
+    setShipping((s) => ({
+      ...s,
+      deliveryMode: 'Cargo',
+      carrierCode: found.code,
+      carrierName: found.legalTitle || found.brandName,
+      carrierTaxId: found.taxId || '',
+    }));
+    setSale((prev) => ({
+      ...prev,
+      carrierName: found.legalTitle || found.brandName,
+      carrierTaxId: found.taxId || prev.carrierTaxId || '',
+      shippingDate: prev.shippingDate || todayIso(),
+    }));
+  };
+
+  function applyOrderSelection(orderId) {
+    const o = orders.find((x) => x.id === orderId);
+    if (!o) {
+      setShipping((s) => ({ ...s, orderId: '', cargoShipmentId: '' }));
+      return;
+    }
+    const addr = o.billingAddress || o.shippingAddress || {};
+    const taxId = (o.customerTaxId || '').trim() || ANONYMOUS_TCKN;
+    cancelLookup();
+    setCustomer({
+      taxId,
+      title: o.customerTitle || '',
+      firstName: '',
+      familyName: '',
+      regime: taxId.length === 10 ? 'Bilanco' : 'NotATaxpayer',
+      taxOffice: '',
+      neighborhood: '',
+      street: addr.address || '',
+      buildingNumber: '',
+      district: addr.district || '',
+      city: addr.city || 'İstanbul',
+      postalCode: addr.postalCode || '',
+      email: o.customerEmail || '',
+      phone: o.customerPhone || '',
+    });
+    if (taxId === ANONYMOUS_TCKN || taxId.length === 11) {
+      setCard((x) => ({ ...x, known: false, isEFatura: false }));
+      setLookupInfo({ inSystem: false, isEFatura: false });
+    } else {
+      setLookupInfo(null);
+    }
+    setDoc((d) => ({ ...d, orderNumber: o.orderNumber || d.orderNumber, currency: o.currency || 'TRY' }));
+
+    const orderLines = (o.items || []).map((it) => ({
+      ...newLine(settings.defaults),
+      productCode: it.productCode || '',
+      name: it.name || 'Sipariş Kalemi',
+      quantity: String(it.quantity || 1),
+      unitCode: it.unitCode || 'C62',
+      unitPrice: String(it.unitPrice || 0),
+      discountMode: 'amount',
+      discount: String(it.discountAmount || 0),
+      vatRate: String(Number(it.vatRate ?? 20)),
+    }));
+    if (Number(o.shippingCost) > 0) {
+      orderLines.push({
+        ...newLine(settings.defaults),
+        productCode: 'KARGO',
+        name: 'Kargo / Teslimat Hizmeti',
+        quantity: '1',
+        unitCode: 'C62',
+        unitPrice: String(o.shippingCost),
+        vatRate: '20',
+        vatIncluded: true,
+      });
+    }
+    if (orderLines.length > 0) setLines(orderLines);
+
+    const ship = o.cargoShipmentId ? shipments.find((s) => s.id === o.cargoShipmentId) : null;
+    const seedCarrier = ship ? carriers.find((c) => c.code === ship.carrierCode) : null;
+    setShipping((s) => ({
+      ...s,
+      orderId: o.id,
+      cargoShipmentId: ship?.id || '',
+      deliveryMode: ship ? 'Cargo' : (s.deliveryMode || 'Physical'),
+      carrierCode: ship?.carrierCode || s.carrierCode,
+      carrierName: ship?.carrierName || seedCarrier?.legalTitle || s.carrierName,
+      carrierTaxId: seedCarrier?.taxId || s.carrierTaxId,
+      trackingNumber: ship?.trackingNumber || '',
+      createShipment: ship ? false : s.createShipment,
+    }));
+    setSale((prev) => ({
+      ...prev,
+      referenceNumber: o.orderNumber || prev.referenceNumber || '',
+      storeName: o.storeName || prev.storeName || '',
+      paymentMethod: o.paymentMethod || prev.paymentMethod || '',
+      carrierName: ship?.carrierName || seedCarrier?.legalTitle || prev.carrierName || '',
+      carrierTaxId: seedCarrier?.taxId || prev.carrierTaxId || '',
+    }));
+  }
+
   const docType = card.isEFatura ? 'EFatura' : 'EArsiv';
   const cur = doc.currency;
   const dueDays = settings.defaults?.paymentDueDays;
-
-  const cancelLookup = () => {
-    lookupRequest.current?.controller.abort();
-    lookupRequest.current = null;
-    setCheckingTaxId(false);
-  };
   const applyCustomer = (c, fromLookup = false) => {
     if (!fromLookup) {
       cancelLookup();
@@ -209,7 +419,7 @@ export function InvoiceForm() {
     lookupRequest.current = request;
     setCheckingTaxId(true);
     try {
-      const info = await api.get(`/api/v1/taxpayers/${taxId}`, options);
+      const info = await api.get(`/v3/api/taxpayers/${taxId}`, options);
       if (lookupRequest.current !== request) return;
       if (info.customer) {
         applyCustomer(info.customer, true);
@@ -218,10 +428,10 @@ export function InvoiceForm() {
       }
       const result = { inSystem: info.inSystem, isEFatura: info.isEFaturaRegistered };
       if (session.can('GibPortal')) {
-        const status = await api.get('/api/v1/gib-portal/status', options).catch(() => null);
+        const status = await api.get('/v3/api/gib-portal/status', options).catch(() => null);
         if (lookupRequest.current !== request) return;
         if (status?.connected) {
-          const r = await api.get(`/api/v1/gib-portal/recipients/${taxId}`, options).catch(() => null);
+          const r = await api.get(`/v3/api/gib-portal/recipients/${taxId}`, options).catch(() => null);
           if (lookupRequest.current !== request) return;
           if (r?.found) {
             setCustomer((c) => ({
@@ -259,6 +469,14 @@ export function InvoiceForm() {
         if (sale[key]?.trim()) list.push(`${label}: ${sale[key].trim()}`);
       });
       if (sale.website?.trim()) list.push('Bu satış internet üzerinden yapılmıştır.');
+    }
+    if (shipping.deliveryMode === 'Cargo') {
+      if (shipping.carrierName && !(docType === 'EArsiv' && sale.carrierName?.trim())) {
+        list.push(`Kargo firması: ${shipping.carrierName}${shipping.carrierTaxId ? ` (VKN: ${shipping.carrierTaxId})` : ''}`);
+      }
+      if (shipping.trackingNumber?.trim()) list.push(`Kargo takip no: ${shipping.trackingNumber.trim()}`);
+    } else if (shipping.deliveryMode === 'Physical') {
+      list.push('Teslimat şekli: Fiziksel / Elden teslimat');
     }
     settings.noteTemplates.filter((n) => notes.selected.includes(n.id)).forEach((n) => list.push(n.text));
     settings.bankAccounts.filter((b) => notes.banks.includes(b.id)).forEach((b) => {
@@ -299,6 +517,7 @@ export function InvoiceForm() {
     const body = {
       deliveryDate: doc.deliveryDate || null,
       profile: docType === 'EFatura' ? doc.profile : 'EARSIVFATURA',
+      typeCode: doc.typeCode || 'SATIS',
       currency: doc.currency,
       exchangeRate: doc.currency === 'TRY' ? null : num(doc.exchangeRate),
       customer: {
@@ -327,11 +546,20 @@ export function InvoiceForm() {
         unitPrice: num(l.unitPrice),
         discountAmount: totals.perLine[l.key].discount,
         vatRate: num(l.vatRate),
+        vatIncluded: Boolean(l.vatIncluded),
         vatExemptionCode: l.vatExemptionCode || null,
         withholdingCode: l.withholdingCode || null,
       })),
       notes: notesList,
       orderNumber: trim(doc.orderNumber),
+      orderId: shipping.orderId || null,
+      cargoShipmentId: shipping.cargoShipmentId || null,
+      deliveryMode: trim(shipping.deliveryMode),
+      cargoCarrierCode: shipping.deliveryMode === 'Cargo' ? trim(shipping.carrierCode) : null,
+      cargoCarrierName: shipping.deliveryMode === 'Cargo' ? trim(shipping.carrierName) : null,
+      cargoCarrierTaxId: shipping.deliveryMode === 'Cargo' ? trim(shipping.carrierTaxId) : null,
+      cargoTrackingNumber: shipping.deliveryMode === 'Cargo' ? trim(shipping.trackingNumber) : null,
+      createCargoShipment: !isEdit && shipping.deliveryMode === 'Cargo' && Boolean(shipping.createShipment) && !shipping.cargoShipmentId,
       despatchNumber: trim(doc.despatchNumber),
       despatchRequired: doc.despatchRequired,
       saveCustomer: card.save && !anonymousBuyer,
@@ -341,9 +569,13 @@ export function InvoiceForm() {
     if (submission.current) return;
     submission.current = true;
     try {
-      const created = await api.post('/api/v1/invoices', body, { headers: { 'Idempotency-Key': idempotencyKey } });
-      toast(`${created.draftNumber || 'Taslak'} oluşturuldu (${created.documentType === 'EFatura' ? 'e-Fatura' : 'e-Arşiv'}).`);
-      navigate(`/invoices/${created.id}`);
+      const saved = isEdit
+        ? await api.put(`/v3/api/invoices/${editId}`, body)
+        : await api.post('/v3/api/invoices', body, { headers: { 'Idempotency-Key': idempotencyKey } });
+      toast(isEdit
+        ? `${saved.draftNumber || 'Taslak'} güncellendi.`
+        : `${saved.draftNumber || 'Taslak'} oluşturuldu (${saved.documentType === 'EFatura' ? 'e-Fatura' : 'e-Arşiv'}).`);
+      navigate(`/invoices/${saved.id}`);
     } catch (err) {
       setError(err);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -358,13 +590,19 @@ export function InvoiceForm() {
 
   return (
     <>
-      <PageHeader breadcrumb={[['Faturalar', '/invoices'], ['Yeni fatura']]} icon="plus-circle" title="Yeni fatura" subtitle="Alıcı bilgilerini, belge kalemlerini ve vergileri düzenleyin."
+      <PageHeader
+        breadcrumb={isEdit ? [['Faturalar', '/invoices'], [refs.existing?.draftNumber || 'Taslak', `/invoices/${editId}`], ['Düzenle']] : [['Faturalar', '/invoices'], ['Yeni fatura']]}
+        icon={isEdit ? 'pencil-square' : 'plus-circle'}
+        title={isEdit ? `Taslak faturayı düzenle (${refs.existing?.draftNumber || ''})` : 'Yeni fatura'}
+        subtitle="Alıcı bilgilerini, belge kalemlerini ve vergileri düzenleyin."
         actions={(
           <>
             <span className={`badge align-self-center text-bg-${docType === 'EFatura' ? 'primary' : 'info'}`}>
               <i className="bi bi-file-earmark-text me-1" aria-hidden="true" />{docType === 'EFatura' ? 'e-Fatura' : 'e-Arşiv Fatura'}
             </span>
-            <BusyButton className="btn btn-primary" onClick={submit}><i className="bi bi-plus-lg" aria-hidden="true" />Taslak oluştur</BusyButton>
+            <BusyButton className="btn btn-primary" onClick={submit}>
+              <i className={`bi bi-${isEdit ? 'save' : 'plus-lg'}`} aria-hidden="true" />{isEdit ? 'Taslağı kaydet' : 'Taslak oluştur'}
+            </BusyButton>
           </>
         )} />
       <ErrorAlert error={error} />
@@ -488,7 +726,13 @@ export function InvoiceForm() {
                       </div>
                       <div className="col-12 col-sm-6 col-lg-2">
                         <label className="form-label" htmlFor={`pr-${l.key}`}>Birim fiyat ({cur})</label>
-                        <input className="form-control form-control-sm text-end" id={`pr-${l.key}`} type="number" step="0.01" min="0" required placeholder="0,00" value={l.unitPrice} onChange={(e) => setL(l.key, { unitPrice: e.target.value })} />
+                        <div className="input-group input-group-sm">
+                          <input className="form-control text-end" id={`pr-${l.key}`} type="number" step="0.01" min="0" required placeholder="0,00" value={l.unitPrice} onChange={(e) => setL(l.key, { unitPrice: e.target.value })} />
+                          <button type="button" className={`btn ${l.vatIncluded ? 'btn-primary' : 'btn-outline-secondary'}`} title="KDV Dahil / KDV Hariç fiyat girişi"
+                            onClick={() => setL(l.key, { vatIncluded: !l.vatIncluded })}>
+                            {l.vatIncluded ? 'Dahil' : 'Hariç'}
+                          </button>
+                        </div>
                       </div>
                       <div className="col-12 col-sm-6 col-lg-2">
                         <label className="form-label" htmlFor={`d-${l.key}`}>İskonto</label>
@@ -596,6 +840,12 @@ export function InvoiceForm() {
                 <dt className="col-5">Belge no</dt><dd className="col-7">Sistem atar</dd>
               </dl>
               <div className="mb-3"><label className="form-label" htmlFor="deliveryDate">Teslim / hizmet tarihi</label><input className="form-control" type="date" id="deliveryDate" max={todayIso()} value={doc.deliveryDate} onChange={setD('deliveryDate')} /></div>
+              <div className="mb-3">
+                <label className="form-label" htmlFor="typeCode">Fatura tipi</label>
+                <select className="form-select" id="typeCode" value={doc.typeCode} onChange={setD('typeCode')}>
+                  {INVOICE_TYPE_CODES.map(([code, label]) => <option key={code} value={code}>{label} ({code})</option>)}
+                </select>
+              </div>
               {docType === 'EFatura' && (
                 <div className="mb-3">
                   <label className="form-label" htmlFor="profile">Senaryo</label>
@@ -627,8 +877,64 @@ export function InvoiceForm() {
               </div>
             </Card>
 
+            <Card title="Sipariş & Kargo Çıkışı" icon="truck">
+              <div className="mb-3">
+                <label className="form-label" htmlFor="assignOrder">Atanacak sipariş (isteğe bağlı)</label>
+                <select className="form-select" id="assignOrder" value={shipping.orderId} onChange={(e) => applyOrderSelection(e.target.value)}>
+                  <option value="">— Doğrudan fatura (sipariş yok) —</option>
+                  {openOrders.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.orderNumber} · {o.customerTitle} ({fmtMoney(o.payableAmount, o.currency)}){o.cargoShipmentId ? ' · Kargolu' : ''}
+                    </option>
+                  ))}
+                </select>
+                <div className="form-text">Sipariş seçildiğinde kalemler, alıcı ve kargo bilgisi otomatik yüklenir; taslak siparişe atanır.</div>
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label" htmlFor="deliveryMode">Teslimat / gönderim şekli</label>
+                <select className="form-select" id="deliveryMode" value={shipping.deliveryMode}
+                  onChange={(e) => setShipping((s) => ({ ...s, deliveryMode: e.target.value, createShipment: e.target.value === 'Cargo' ? s.createShipment : false }))}>
+                  <option value="">Belirtilmedi</option>
+                  <option value="Cargo">Kargo firması ile çıkış</option>
+                  <option value="Physical">Fiziksel / elden teslimat</option>
+                  <option value="Digital">Dijital / kargosuz hizmet</option>
+                </select>
+              </div>
+
+              {shipping.deliveryMode === 'Cargo' && (
+                <div className="d-grid gap-3 border rounded p-3 bg-body-tertiary">
+                  <div>
+                    <label className="form-label" htmlFor="inv-carrier">Kargo firması</label>
+                    <select className="form-select" id="inv-carrier" value={shipping.carrierCode} onChange={(e) => pickCarrier(e.target.value)}>
+                      <option value="">— Kargo firması seçin —</option>
+                      {carriers.filter((c) => c.isEnabled !== false).map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.brandName} ({c.taxId ? `VKN ${c.taxId}` : c.legalTitle})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="form-label" htmlFor="inv-trk">Kargo takip / gönderi no</label>
+                    <input className="form-control font-monospace" id="inv-trk" maxLength={120} placeholder="Opsiyonel veya otomatik oluşturulur"
+                      value={shipping.trackingNumber} onChange={(e) => setShipping((s) => ({ ...s, trackingNumber: e.target.value }))} />
+                  </div>
+                  {!shipping.cargoShipmentId && (
+                    <div className="form-check">
+                      <input className="form-check-input" type="checkbox" id="createCargoShipment" checked={shipping.createShipment}
+                        onChange={(e) => setShipping((s) => ({ ...s, createShipment: e.target.checked }))} />
+                      <label className="form-check-label small" htmlFor="createCargoShipment">
+                        Taslakla birlikte kargo gönderi kaydı ve PDF etiketi de oluştur
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+
             <Card title="Toplamlar" icon="calculator" className="invoice-totals" bodyClass="card-body"
-              footer={<BusyButton className="btn btn-primary btn-lg w-100" onClick={submit}><i className="bi bi-save me-1" />Taslak oluştur</BusyButton>}>
+              footer={<BusyButton className="btn btn-primary btn-lg w-100" onClick={submit}><i className="bi bi-save me-1" />{isEdit ? 'Taslağı kaydet' : 'Taslak oluştur'}</BusyButton>}>
               <table className="table table-sm mb-0">
                 <tbody>
                   <tr><th>Mal/hizmet (net)</th><td className="num">{fmtMoney(totals.net, cur)}</td></tr>

@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Caching.Memory;
+using GIBFramework.DAL.Messaging;
 using GIBFramework.Models.Integrations;
 using GIBFramework.Models.Audit;
 using GIBFramework.Models.Messaging;
@@ -17,13 +19,16 @@ namespace GIBFramework.Controllers;
 public sealed record SendInvoiceRequest(IReadOnlyList<MessageChannel> Channels, [StringLength(200)] string? Email, [StringLength(30)] string? Phone);
 
 [ApiController]
-[Route("api/v1/invoices")]
+[Route("v3/api/invoices")]
 [Authorize(Policy = Policies.InvoiceRead)]
 public sealed class InvoiceDeliveryController(
     InvoiceDocumentService documents,
     NotificationService notifications,
+    MessageDeliveryService delivery,
+    MessageRepository messages,
     IAuthorizationService authorization,
     ITenantContext context,
+    IClock clock,
     IAuditTrail audit) : ControllerBase
 {
     [HttpGet("{id:guid}/pdf")]
@@ -60,7 +65,8 @@ public sealed class InvoiceDeliveryController(
         await RequireShareableAsync(invoice, ct);
         await audit.AppendAsync(new AuditEntry("INVOICE_LINK_CREATED", "Invoice", id.ToString()), null, ct);
         var url = documents.PublicLink(tenantId, id);
-        return Ok(new { url, pdfUrl = $"{url}/fatura.pdf", expiresInDays = InvoiceDocumentService.LinkLifetime.TotalDays });
+        var accessCode = documents.ResolveAccessCode(invoice);
+        return Ok(new { url, pdfUrl = $"{url}/fatura.pdf", accessCode, expiresInDays = InvoiceDocumentService.LinkLifetime.TotalDays });
     }
 
     [HttpPost("{id:guid}/send")]
@@ -83,7 +89,9 @@ public sealed class InvoiceDeliveryController(
 
         var email = string.IsNullOrWhiteSpace(request.Email) ? invoice.Customer.Email : request.Email.Trim();
         var phone = string.IsNullOrWhiteSpace(request.Phone) ? invoice.Customer.Phone : request.Phone.Trim();
-        var values = EventRouter.InvoiceValues(invoice, documents.PublicLink(tenantId, id), documents.PanelLink(id));
+        var accessCode = documents.ResolveAccessCode(invoice);
+        var publicUrl = documents.PublicLink(tenantId, id);
+        var values = EventRouter.InvoiceValues(invoice, publicUrl, documents.PanelLink(id), accessCode);
         values["kullanici.ad"] = invoice.Customer.Title;
         var result = await notifications.NotifyAsync(new NotificationRequest(
             tenantId,
@@ -95,8 +103,40 @@ public sealed class InvoiceDeliveryController(
             id.ToString(),
             [new MessageAttachmentRef("InvoicePdf", id), new MessageAttachmentRef("InvoiceHtml", id), new MessageAttachmentRef("InvoiceXml", id)],
             Channels: request.Channels,
-            Force: true), ct);
-        return Ok(result);
+            Force: true,
+            Hold: true), ct);
+
+        var deliveries = new List<MessageView>(result.MessageIds.Count);
+        foreach (var messageId in result.MessageIds)
+        {
+            var claimed = await messages.ClaimByIdAsync(tenantId, messageId, clock.UtcNow, TimeSpan.FromMinutes(5), ct);
+            if (claimed is not null)
+            {
+                claimed.Attempts = int.MaxValue;
+                await delivery.DeliverAsync(claimed, ct);
+            }
+
+            if (await messages.GetAsync(tenantId, messageId, ct) is { } final)
+            {
+                deliveries.Add(MessageView.From(final));
+            }
+        }
+
+        if (deliveries.Count > 0)
+        {
+            await audit.AppendAsync(new AuditEntry("INVOICE_DELIVERED_DIRECT", "Invoice", id.ToString()), null, ct);
+        }
+
+        return Ok(new
+        {
+            queued = result.Queued,
+            sent = deliveries.Count(m => m.Status == MessageStatus.Sent),
+            failed = deliveries.Count(m => m.Status == MessageStatus.Failed),
+            skipped = result.Skipped,
+            accessCode,
+            publicUrl,
+            deliveries,
+        });
     }
 
     private async Task<bool> CanShareAsync() =>
@@ -113,7 +153,7 @@ public sealed class InvoiceDeliveryController(
 }
 
 [ApiController]
-[Route("api/v1/integrations")]
+[Route("v3/api/integrations")]
 [Authorize(Policy = Policies.IntegrationManage)]
 public sealed class IntegrationsController(IntegrationService integrations) : ControllerBase
 {
@@ -168,7 +208,7 @@ public sealed class IntegrationsController(IntegrationService integrations) : Co
 }
 
 [ApiController]
-[Route("api/v1/hooks")]
+[Route("v3/api/hooks")]
 [AllowAnonymous]
 public sealed class HooksController(IntegrationService integrations) : ControllerBase
 {
@@ -189,35 +229,107 @@ public sealed class HooksController(IntegrationService integrations) : Controlle
 [Route("f")]
 [AllowAnonymous]
 [ApiExplorerSettings(IgnoreApi = true)]
-public sealed class PublicInvoiceController(InvoiceDocumentService documents, IAuditTrail audit) : ControllerBase
+public sealed class PublicInvoiceController(InvoiceDocumentService documents, IAuditTrail audit, IMemoryCache cache) : ControllerBase
 {
     public const string RateLimitPolicy = "public";
+    private const int MaxUnlockFailures = 5;
+    private static readonly TimeSpan UnlockLockoutWindow = TimeSpan.FromMinutes(15);
 
     [HttpGet("{token}")]
     [EnableRateLimiting(RateLimitPolicy)]
     public async Task<IActionResult> View(string token, CancellationToken ct)
     {
         Response.Headers.CacheControl = "private, no-store";
+        Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
+        var resolved = await ResolveAsync(token, ct);
+        if (resolved is not var (invoice, directDownload))
+        {
+            Response.Headers.ContentSecurityPolicy = InvoiceDocumentService.PreviewPolicy + "; frame-ancestors 'none'";
+            return new ContentResult { Content = NotFoundPage, ContentType = "text/html; charset=utf-8", StatusCode = StatusCodes.Status404NotFound };
+        }
+
+        if (!IsAuthorized(invoice, directDownload, token))
+        {
+            Response.Headers.ContentSecurityPolicy = InvoiceDocumentService.GatePolicy + "; frame-ancestors 'none'";
+            return Content(InvoiceDocumentService.RenderCodeGateHtml(invoice, $"/f/{Uri.EscapeDataString(token)}", null), "text/html; charset=utf-8", Encoding.UTF8);
+        }
+
         Response.Headers.ContentSecurityPolicy = InvoiceDocumentService.PreviewPolicy + "; frame-ancestors 'none'";
-        var invoice = await ResolveAsync(token, ct);
-        if (invoice is null)
+        await audit.AppendSystemAsync(invoice.TenantId, new AuditEntry("INVOICE_LINK_VIEWED", "Invoice", invoice.Id.ToString()), null, ct);
+        return Content(await documents.RenderDeliveryHtmlAsync(invoice, publicView: true, token, ct), "text/html; charset=utf-8", Encoding.UTF8);
+    }
+
+    [HttpPost("{token}")]
+    [EnableRateLimiting(AuthController.LoginRateLimitPolicy)]
+    public async Task<IActionResult> Unlock(string token, [FromForm] string? code, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
+        Response.Headers.ContentSecurityPolicy = InvoiceDocumentService.GatePolicy + "; frame-ancestors 'none'";
+        var resolved = await ResolveAsync(token, ct);
+        if (resolved is not var (invoice, _))
         {
             return new ContentResult { Content = NotFoundPage, ContentType = "text/html; charset=utf-8", StatusCode = StatusCodes.Status404NotFound };
         }
 
-        Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
-        await audit.AppendSystemAsync(invoice.TenantId, new AuditEntry("INVOICE_LINK_VIEWED", "Invoice", invoice.Id.ToString()), null, ct);
-        return Content(await documents.RenderHtmlAsync(invoice, publicView: true, token, ct), "text/html; charset=utf-8", Encoding.UTF8);
+        var clientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var failKey = $"gf:unlock-fail:{invoice.Id:N}:{clientIp}";
+        if (cache.TryGetValue<int>(failKey, out var failures) && failures >= MaxUnlockFailures)
+        {
+            await audit.AppendSystemAsync(invoice.TenantId, new AuditEntry("INVOICE_LINK_CODE_LOCKED", "Invoice", invoice.Id.ToString(), "Failure"), null, ct);
+            return new ContentResult
+            {
+                Content = InvoiceDocumentService.RenderCodeGateHtml(invoice, $"/f/{Uri.EscapeDataString(token)}", "Çok fazla hatalı kod denemesi yapıldı. Güvenlik nedeniyle erişim geçici olarak kısıtlandı; lütfen 15 dakika sonra tekrar deneyin."),
+                ContentType = "text/html; charset=utf-8",
+                StatusCode = StatusCodes.Status429TooManyRequests,
+            };
+        }
+
+        if (!AccessCode.Matches(documents.ResolveAccessCode(invoice), code))
+        {
+            cache.Set(failKey, failures + 1, UnlockLockoutWindow);
+            await audit.AppendSystemAsync(invoice.TenantId, new AuditEntry("INVOICE_LINK_CODE_FAILED", "Invoice", invoice.Id.ToString(), "Failure"), null, ct);
+            return new ContentResult
+            {
+                Content = InvoiceDocumentService.RenderCodeGateHtml(invoice, $"/f/{Uri.EscapeDataString(token)}", "Girdiğiniz 8 haneli erişim kodu hatalı. Lütfen SMS veya e-posta mesajınızdaki kodu kontrol edin."),
+                ContentType = "text/html; charset=utf-8",
+                StatusCode = StatusCodes.Status401Unauthorized,
+            };
+        }
+
+        cache.Remove(failKey);
+
+        Response.Cookies.Append(CookieName(invoice.Id), documents.BuildUnlockToken(invoice.Id), new CookieOptions
+        {
+            HttpOnly = true,
+            IsEssential = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = Request.IsHttps,
+            Path = $"{Request.PathBase}/f/{Uri.EscapeDataString(token)}",
+            MaxAge = InvoiceDocumentService.UnlockLifetime,
+        });
+        await audit.AppendSystemAsync(invoice.TenantId, new AuditEntry("INVOICE_LINK_UNLOCKED", "Invoice", invoice.Id.ToString()), null, ct);
+        return Redirect($"/f/{Uri.EscapeDataString(token)}");
     }
 
     [HttpGet("{token}/fatura.pdf")]
     [EnableRateLimiting(RateLimitPolicy)]
     public async Task<IActionResult> Pdf(string token, CancellationToken ct)
     {
-        var invoice = await ResolveAsync(token, ct);
-        if (invoice is null)
+        var resolved = await ResolveAsync(token, ct);
+        if (resolved is not var (invoice, directDownload))
         {
             return NotFound();
+        }
+
+        if (!IsAuthorized(invoice, directDownload, token))
+        {
+            if (!string.IsNullOrEmpty(Request.Headers["X-Invoice-Code"]))
+            {
+                return Unauthorized();
+            }
+
+            return Redirect($"/f/{Uri.EscapeDataString(token)}");
         }
 
         Response.Headers.CacheControl = "private, no-store";
@@ -226,12 +338,54 @@ public sealed class PublicInvoiceController(InvoiceDocumentService documents, IA
         return File(await documents.RenderPdfAsync(invoice, ct), "application/pdf");
     }
 
+    [HttpGet("{token}/fatura.html")]
+    [EnableRateLimiting(RateLimitPolicy)]
+    public async Task<IActionResult> Html(string token, CancellationToken ct)
+    {
+        var resolved = await ResolveAsync(token, ct);
+        if (resolved is not var (invoice, directDownload))
+        {
+            return NotFound();
+        }
+
+        if (!IsAuthorized(invoice, directDownload, token))
+        {
+            if (!string.IsNullOrEmpty(Request.Headers["X-Invoice-Code"]))
+            {
+                return Unauthorized();
+            }
+
+            return Redirect($"/f/{Uri.EscapeDataString(token)}");
+        }
+
+        Response.Headers.CacheControl = "private, no-store";
+        await audit.AppendSystemAsync(invoice.TenantId, new AuditEntry("INVOICE_LINK_HTML", "Invoice", invoice.Id.ToString()), null, ct);
+        var html = await documents.RenderDeliveryHtmlAsync(invoice, publicView: false, token: null, ct);
+        return File(Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", InvoiceDocumentService.FileBaseName(invoice) + ".html");
+    }
+
     [HttpGet("{token}/xml")]
     [EnableRateLimiting(RateLimitPolicy)]
     public async Task<IActionResult> Xml(string token, CancellationToken ct)
     {
-        var invoice = await ResolveAsync(token, ct);
-        if (invoice is null || await documents.SignedXmlAsync(invoice, ct) is not { } xml)
+        var resolved = await ResolveAsync(token, ct);
+        if (resolved is not var (invoice, directDownload))
+        {
+            return NotFound();
+        }
+
+        if (!IsAuthorized(invoice, directDownload, token))
+        {
+            if (!string.IsNullOrEmpty(Request.Headers["X-Invoice-Code"]))
+            {
+                return Unauthorized();
+            }
+
+            return Redirect($"/f/{Uri.EscapeDataString(token)}");
+        }
+
+        var xml = await documents.BestXmlAsync(invoice, ct);
+        if (xml is not { Length: > 0 })
         {
             return NotFound();
         }
@@ -241,13 +395,21 @@ public sealed class PublicInvoiceController(InvoiceDocumentService documents, IA
         return File(xml, "application/xml", InvoiceDocumentService.FileBaseName(invoice) + ".xml");
     }
 
-    private async Task<Invoice?> ResolveAsync(string token, CancellationToken ct)
+    private bool IsAuthorized(Invoice invoice, bool directDownload, string token) =>
+        directDownload || documents.IsUnlocked(
+            invoice,
+            Request.Cookies[CookieName(invoice.Id)],
+            Request.Headers["X-Invoice-Code"].FirstOrDefault());
+
+    private static string CookieName(Guid invoiceId) => "__gf_inv_" + invoiceId.ToString("N")[..12];
+
+    private async Task<(Invoice Invoice, bool DirectDownload)?> ResolveAsync(string token, CancellationToken ct)
     {
         if (documents.ReadToken(token) is { } ids
             && await documents.LoadAsync(ids.TenantId, ids.InvoiceId, ct) is { } invoice
             && await documents.HasShareableEvidenceAsync(invoice, ct))
         {
-            return invoice;
+            return (invoice, ids.DirectDownload);
         }
 
         return null;

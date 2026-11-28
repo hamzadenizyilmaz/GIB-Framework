@@ -74,9 +74,11 @@ public sealed class UserNotifier(NotificationService notifications, IUserReposit
     };
 }
 
-public sealed class MessagingWorker(IServiceScopeFactory scopes, MessagingOptions options, ILogger<MessagingWorker> logger) : PeriodicWorker(scopes, logger)
+public sealed class MessagingWorker(IServiceScopeFactory scopes, MessagingOptions options, WorkerWakeup wakeup, ILogger<MessagingWorker> logger) : PeriodicWorker(scopes, logger)
 {
     protected override TimeSpan Interval => TimeSpan.FromSeconds(Math.Clamp(options.WorkerIntervalSeconds, 2, 300));
+
+    protected override SemaphoreSlim? WakeupSignal => wakeup.Messaging;
 
     protected override async Task RunOnceAsync(IServiceProvider services, CancellationToken ct)
     {

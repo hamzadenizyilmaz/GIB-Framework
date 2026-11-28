@@ -8,7 +8,7 @@ using GIBFramework.Models.Announcements;
 namespace GIBFramework.Controllers;
 
 [ApiController]
-[Route("api/v1/announcements")]
+[Route("v3/api/announcements")]
 [Authorize(Policy = Policies.PlatformAdmin)]
 public sealed class AnnouncementsController(
     IAnnouncementRepository announcements,

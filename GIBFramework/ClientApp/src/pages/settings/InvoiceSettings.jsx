@@ -24,7 +24,7 @@ const updatedText = (s) => (s?.updatedAt ? `Son güncelleme: ${fmtDate(s.updated
 function DefaultsPage() {
   const toast = useToast();
   const settings = useTenantSettings();
-  const { data: defs } = useLoad(() => api.get('/api/v1/compliance/tax-definitions').catch(() => ({ vatRates: [20, 10, 1, 0] })), []);
+  const { data: defs } = useLoad(() => api.get('/v3/api/compliance/tax-definitions').catch(() => ({ vatRates: [20, 10, 1, 0] })), []);
   const [d, setD] = useEditable(settings.data?.defaults);
   const [error, setError] = useState(null);
   const set = (name, value) => setD((x) => ({ ...x, [name]: value }));
@@ -279,7 +279,7 @@ const KINDS = { EFatura: 'e-Fatura', EArsiv: 'e-Arşiv', Draft: 'Taslak' };
 
 function NumberingPage() {
   const session = useSession();
-  const { data, loading, error, reload } = useLoad(() => api.get('/api/v1/tenants/current/sequences'), [session.tenant?.id]);
+  const { data, loading, error, reload } = useLoad(() => api.get('/v3/api/tenants/current/sequences'), [session.tenant?.id]);
   const t = session.tenant;
   const series = [
     ['e-Fatura', t.eFaturaPrefix],

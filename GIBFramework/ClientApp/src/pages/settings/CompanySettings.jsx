@@ -15,7 +15,7 @@ function LogoCard({ canEdit }) {
   const logoUrl = useTenantLogo(session.tenant?.id);
   const fileRef = useRef(null);
   const [error, setError] = useState(null);
-  const { data: info, reload } = useLoad(() => api.get('/api/v1/tenants/current/logo-info'), []);
+  const { data: info, reload } = useLoad(() => api.get('/v3/api/tenants/current/logo-info'), []);
   const changed = async () => {
     await reload();
     window.dispatchEvent(new Event(LOGO_EVENT));
@@ -38,7 +38,7 @@ function LogoCard({ canEdit }) {
                 const data = new FormData();
                 data.append('file', file);
                 try {
-                  await api.putUpload('/api/v1/tenants/current/logo', data);
+                  await api.putUpload('/v3/api/tenants/current/logo', data);
                   toast('Logo yüklendi.');
                   await changed();
                 } catch (err) {
@@ -49,7 +49,7 @@ function LogoCard({ canEdit }) {
               {info?.hasLogo && (
                 <BusyButton className="btn btn-outline-danger btn-pill px-3" onClick={async () => {
                   if (!await dialogs.confirm('Logoyu kaldır', 'Firma logosu silinsin mi?', 'Kaldır', 'danger')) return;
-                  await api.del('/api/v1/tenants/current/logo');
+                  await api.del('/v3/api/tenants/current/logo');
                   toast('Logo kaldırıldı.', 'warning');
                   await changed();
                 }}><i className="bi bi-trash me-1" />Kaldır</BusyButton>
@@ -97,7 +97,7 @@ function CompanyForm() {
       return;
     }
     try {
-      await api.put('/api/v1/tenants/current', { ...form, email: form.email || null, firstName: form.kind === 'NaturalPerson' ? form.firstName : '', familyName: form.kind === 'NaturalPerson' ? form.familyName : '' });
+      await api.put('/v3/api/tenants/current', { ...form, email: form.email || null, firstName: form.kind === 'NaturalPerson' ? form.firstName : '', familyName: form.kind === 'NaturalPerson' ? form.familyName : '' });
       await session.reload();
       setError(null);
       toast('Firma profili kaydedildi.');

@@ -5,8 +5,15 @@ internal static class InvoicePrintDetails
     internal static readonly string[] ReturnColumns = ["Adı", "Soyadı", "Malın cinsi", "Miktar", "Birim fiyat", "Tutar", "Adres", "İmza"];
 
     public static bool HasReturnSection(Invoice invoice) =>
-        invoice.DocumentType == EDocumentType.EArsiv && invoice.TypeCode == InvoiceTypeCode.SATIS
-        && invoice.Notes.Any(note => note.StartsWith("Satış yapılan web adresi:", StringComparison.OrdinalIgnoreCase));
+        invoice.DocumentType == EDocumentType.EArsiv && invoice.TypeCode == InvoiceTypeCode.SATIS;
+
+    public static bool IsDespatchSubstitute(Invoice invoice) =>
+        invoice.DocumentType == EDocumentType.EArsiv
+        && (invoice.DespatchRequired
+            || !string.IsNullOrWhiteSpace(invoice.DespatchNumber)
+            || invoice.Notes.Any(note =>
+                note.StartsWith("Satış yapılan web adresi:", StringComparison.OrdinalIgnoreCase)
+                || note.Contains("İrsaliye yerine", StringComparison.OrdinalIgnoreCase)));
 
     public static IReadOnlyList<string> BankColumns { get; } = ["Banka adı", "Şube adı", "IBAN", "Para birimi"];
 

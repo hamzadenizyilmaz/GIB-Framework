@@ -18,7 +18,7 @@ const SAMPLE_INVOICE = {
 function samples(origin) {
   const body = JSON.stringify(SAMPLE_INVOICE, null, 2);
   return {
-    curl: `curl -X POST "${origin}/api/v1/invoices" \\
+    curl: `curl -X POST "${origin}/v3/api/invoices" \\
   -H "X-Api-Key: gfk_xxxxxxxxxxxx_xxxxxxxx" \\
   -H "Idempotency-Key: 5f0c6a8e-1d2b-4c3d-9e8f-0a1b2c3d4e5f" \\
   -H "Content-Type: application/json" \\
@@ -28,7 +28,7 @@ function samples(origin) {
 var http = new HttpClient { BaseAddress = new Uri("${origin}/") };
 http.DefaultRequestHeaders.Add("X-Api-Key", Environment.GetEnvironmentVariable("GIBFRAMEWORK_API_KEY"));
 
-using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/invoices")
+using var request = new HttpRequestMessage(HttpMethod.Post, "v3/api/invoices")
 {
     Content = JsonContent.Create(new
     {
@@ -41,7 +41,7 @@ request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
 var response = await http.SendAsync(request);
 response.EnsureSuccessStatusCode();
 var invoice = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();`,
-    javascript: `const response = await fetch('${origin}/api/v1/invoices', {
+    javascript: `const response = await fetch('${origin}/v3/api/invoices', {
   method: 'POST',
   headers: {
     'X-Api-Key': process.env.GIBFRAMEWORK_API_KEY,
@@ -55,7 +55,7 @@ const invoice = await response.json();`,
     python: `import os, uuid, requests
 
 response = requests.post(
-    "${origin}/api/v1/invoices",
+    "${origin}/v3/api/invoices",
     headers={
         "X-Api-Key": os.environ["GIBFRAMEWORK_API_KEY"],
         "Idempotency-Key": str(uuid.uuid4()),
@@ -161,6 +161,9 @@ const ORDER_SCHEMA = `{
   "orderNumber": "1001",
   "currency": "TRY",
   "pricesIncludeTax": false,
+  "scenario": "TEMELFATURA",
+  "formalize": false,
+  "tags": ["web"],
   "customer": {
     "taxId": "11111111111",
     "name": "Ayşe Yılmaz",
@@ -190,6 +193,7 @@ X-GibFramework-Signature: sha256=<HMAC_SHA256(imza_anahtari, timestamp + "." + g
 {
   "id": "…",
   "event": "invoice.issued",
+  "sequence": 42,
   "createdAt": "2026-10-08T11:30:00Z",
   "tenantId": "…",
   "data": {
@@ -203,8 +207,9 @@ X-GibFramework-Signature: sha256=<HMAC_SHA256(imza_anahtari, timestamp + "." + g
     "ettn": "…",
     "orderNumber": "1001",
     "externalOrderId": "SIPARIS-1001",
+    "accessCode": "A8R6-H9B0",
     "customer": { "taxId": "11111111111", "title": "Ayşe Yılmaz", "email": "ayse@example.com" },
-    "links": { "view": "https://…/f/…", "panel": "https://…/#/invoices/…" }
+    "links": { "view": "https://…/f/…", "archive": "https://…/f/…", "panel": "https://…/#/invoices/…" }
   }
 }`;
 
@@ -249,7 +254,7 @@ function Integrations() {
         <h2 className="h6 fw-semibold">Gelen sipariş (otomatik faturalama)</h2>
         <table className="table table-sm small">
           <tbody>
-            <tr><th className="w-25">Adres</th><td className="font-monospace">POST /api/v1/hooks/{'{entegrasyonId}'}</td></tr>
+            <tr><th className="w-25">Adres</th><td className="font-monospace">POST /v3/api/hooks/{'{entegrasyonId}'}</td></tr>
             <tr><th>İmza</th><td><code>X-GibFramework-Signature: sha256=HMAC_SHA256(imza anahtarı, gövde)</code></td></tr>
             <tr><th>Mükerrer koruma</th><td>Aynı <code>externalId</code> ikinci kez fatura oluşturmaz.</td></tr>
             <tr><th>TCKN / VKN</th><td>Geçersiz veya boşsa <code>11111111111</code> (nihai tüketici) kullanılır.</td></tr>
@@ -306,7 +311,7 @@ export function Developers() {
                 <h2 className="h6 fw-semibold">Bağlantı</h2>
                 <table className="table table-sm small">
                   <tbody>
-                    <tr><th className="w-25">Temel adres</th><td className="font-monospace">{origin}/api/v1</td></tr>
+                    <tr><th className="w-25">Temel adres</th><td className="font-monospace">{origin}/v3/api</td></tr>
                     <tr><th>Biçim</th><td>JSON (UTF-8), tarih: ISO 8601, saat dilimi: Europe/Istanbul</td></tr>
                     <tr><th>Kimlik</th><td><code>X-Api-Key: gfk_…</code> veya <code>Authorization: Bearer …</code></td></tr>
                     <tr><th>Mükerrer koruma</th><td><code>Idempotency-Key: &lt;uuid&gt;</code> (fatura oluşturma)</td></tr>

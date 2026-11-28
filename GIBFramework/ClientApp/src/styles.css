@@ -221,7 +221,6 @@ html.layout-boxed .app-content { max-width: 1320px; }
   }
 }
 
-/* Görünüm tercihleri */
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 html.high-contrast { --app-muted: #3d3a44; --app-line: #b9ab9c; --ivory-input-border: #8a7766; }
 html.high-contrast[data-bs-theme="dark"] { --app-muted: #e4d9d2; --app-line: #7d6a60; --ivory-input-border: #b39d90; }
@@ -281,7 +280,6 @@ html.no-stripes .table > tbody tr:nth-child(even) { --bs-table-bg: var(--app-sur
 .preview-surface .pv-bar .pill { margin-inline-start: auto; padding: 4px 10px; border-radius: 8px; background: var(--ivory-rose); color: var(--ivory-active); font-size: .8rem; font-weight: 650; }
 .preview-surface .pv-body { display: grid; gap: 12px; padding: 14px; }
 
-/* Mevzuat kuralı iki kişili onay */
 .rule-review { padding: 14px 16px; border: 1px solid var(--app-line); border-radius: var(--ivory-control-radius); background: var(--app-bg); }
 .rule-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0 0 12px; padding: 0; list-style: none; }
 .rule-step { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--app-line); border-radius: 10px; background: var(--app-surface); }

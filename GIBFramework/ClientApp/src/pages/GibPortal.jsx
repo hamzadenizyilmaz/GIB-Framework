@@ -20,7 +20,7 @@ function ConnectForm({ status, onConnected }) {
       return;
     }
     try {
-      await api.post('/api/v1/gib-portal/connect', { environment, userCode: userCode.trim(), password });
+      await api.post('/v3/api/gib-portal/connect', { environment, userCode: userCode.trim(), password });
       setPassword('');
       toast(`GİB e-Arşiv Portal'a bağlanıldı (${environment === 'Production' ? 'canlı' : 'test'}).`);
       await onConnected();
@@ -32,7 +32,7 @@ function ConnectForm({ status, onConnected }) {
 
   const testUser = async () => {
     setError(null);
-    const r = await api.post('/api/v1/gib-portal/test-user');
+    const r = await api.post('/v3/api/gib-portal/test-user');
     setEnvironment('Test');
     setUserCode(r.userCode);
     setPassword(r.password);
@@ -84,7 +84,7 @@ function RecipientLookup() {
       setResult({ error: problem });
       return;
     }
-    setResult(await api.get(`/api/v1/gib-portal/recipients/${taxId}`));
+    setResult(await api.get(`/v3/api/gib-portal/recipients/${taxId}`));
   };
   return (
     <>
@@ -105,7 +105,7 @@ function RecipientLookup() {
 
 export function GibPortal() {
   const toast = useToast();
-  const { data: status, loading, error, reload } = useLoad(() => api.get('/api/v1/gib-portal/status'), []);
+  const { data: status, loading, error, reload } = useLoad(() => api.get('/v3/api/gib-portal/status'), []);
 
   if (loading && !status) return <Spinner />;
 
@@ -126,7 +126,7 @@ export function GibPortal() {
                 <dt className="col-5">Bağlantı zamanı</dt><dd className="col-7">{fmtDate(status.connectedAt)}</dd>
               </dl>
               <BusyButton className="btn btn-outline-danger" onClick={async () => {
-                await api.post('/api/v1/gib-portal/disconnect');
+                await api.post('/v3/api/gib-portal/disconnect');
                 toast('GİB bağlantısı kapatıldı.', 'info');
                 await reload();
               }}><i className="bi bi-plug me-1" />Bağlantıyı kes</BusyButton>

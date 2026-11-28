@@ -11,10 +11,15 @@ public sealed class PdfPage
     public const double Width = 595.28;
     public const double Height = 841.89;
 
+    public double PageWidth { get; }
+    public double PageHeight { get; }
+
     private readonly StringBuilder _content = new();
 
-    internal PdfPage()
+    internal PdfPage(bool landscape = false)
     {
+        PageWidth = landscape ? Height : Width;
+        PageHeight = landscape ? Width : Height;
     }
 
     internal HashSet<string> Images { get; } = [];
@@ -29,7 +34,7 @@ public sealed class PdfPage
         }
 
         var (r, g, b) = color ?? (gray, gray, gray);
-        _content.Append(CultureInfo.InvariantCulture, $"BT /{(bold ? "F2" : "F1")} {N(size)} Tf {N(r)} {N(g)} {N(b)} rg {N(x)} {N(Height - top - size)} Td ")
+        _content.Append(CultureInfo.InvariantCulture, $"BT /{(bold ? "F2" : "F1")} {N(size)} Tf {N(r)} {N(g)} {N(b)} rg {N(x)} {N(PageHeight - top - size)} Td ")
             .Append(PdfText.Literal(text)).Append(" Tj ET\n");
     }
 
@@ -38,23 +43,23 @@ public sealed class PdfPage
 
     public void Line(double x1, double top1, double x2, double top2, double width = 0.6, double gray = 0.85)
     {
-        _content.Append(CultureInfo.InvariantCulture, $"{N(gray)} G {N(width)} w {N(x1)} {N(Height - top1)} m {N(x2)} {N(Height - top2)} l S\n");
+        _content.Append(CultureInfo.InvariantCulture, $"{N(gray)} G {N(width)} w {N(x1)} {N(PageHeight - top1)} m {N(x2)} {N(PageHeight - top2)} l S\n");
     }
 
     public void Rect(double x, double top, double w, double h, (double R, double G, double B) fill)
     {
-        _content.Append(CultureInfo.InvariantCulture, $"{N(fill.R)} {N(fill.G)} {N(fill.B)} rg {N(x)} {N(Height - top - h)} {N(w)} {N(h)} re f\n");
+        _content.Append(CultureInfo.InvariantCulture, $"{N(fill.R)} {N(fill.G)} {N(fill.B)} rg {N(x)} {N(PageHeight - top - h)} {N(w)} {N(h)} re f\n");
     }
 
     public void StrokeRect(double x, double top, double w, double h, double width = 0.6, double gray = 0.85)
     {
-        _content.Append(CultureInfo.InvariantCulture, $"{N(gray)} G {N(width)} w {N(x)} {N(Height - top - h)} {N(w)} {N(h)} re S\n");
+        _content.Append(CultureInfo.InvariantCulture, $"{N(gray)} G {N(width)} w {N(x)} {N(PageHeight - top - h)} {N(w)} {N(h)} re S\n");
     }
 
     public void Image(string name, double x, double top, double w, double h)
     {
         Images.Add(name);
-        _content.Append(CultureInfo.InvariantCulture, $"q {N(w)} 0 0 {N(h)} {N(x)} {N(Height - top - h)} cm /{name} Do Q\n");
+        _content.Append(CultureInfo.InvariantCulture, $"q {N(w)} 0 0 {N(h)} {N(x)} {N(PageHeight - top - h)} cm /{name} Do Q\n");
     }
 
     public void Qr(IReadOnlyList<bool[]> modules, double x, double top, double size)
@@ -73,7 +78,7 @@ public sealed class PdfPage
             {
                 if (modules[row][col])
                 {
-                    _content.Append(CultureInfo.InvariantCulture, $"{N(x + (col * cell))} {N(Height - top - ((row + 1) * cell))} {N(cell + 0.02)} {N(cell + 0.02)} re ");
+                    _content.Append(CultureInfo.InvariantCulture, $"{N(x + (col * cell))} {N(PageHeight - top - ((row + 1) * cell))} {N(cell + 0.02)} {N(cell + 0.02)} re ");
                 }
             }
         }
@@ -95,9 +100,9 @@ public sealed class PdfBuilder
 
     public IReadOnlyList<PdfPage> Pages => _pages;
 
-    public PdfPage AddPage()
+    public PdfPage AddPage(bool landscape = false)
     {
-        var page = new PdfPage();
+        var page = new PdfPage(landscape);
         _pages.Add(page);
         return page;
     }
@@ -168,7 +173,7 @@ public sealed class PdfBuilder
             SetStream(contentId, "/Filter /FlateDecode", Deflate(Encoding.Latin1.GetBytes(page.Content)));
             var xobjects = page.Images.Count == 0 ? string.Empty
                 : " /XObject << " + string.Join(" ", page.Images.Select(n => $"/{n} {imageIds[n]} 0 R")) + " >>";
-            Set(pageId, $"<< /Type /Page /Parent {pagesId} 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 {font1} 0 R /F2 {font2} 0 R >>{xobjects} >> /Contents {contentId} 0 R >>");
+            Set(pageId, string.Create(CultureInfo.InvariantCulture, $"<< /Type /Page /Parent {pagesId} 0 R /MediaBox [0 0 {page.PageWidth:0.##} {page.PageHeight:0.##}] /Resources << /Font << /F1 {font1} 0 R /F2 {font2} 0 R >>{xobjects} >> /Contents {contentId} 0 R >>"));
             kids.Add(pageId);
         }
 

@@ -327,7 +327,8 @@ public sealed class GibPortalService(
             (xml, html) = ExtractZip(zip);
             if (xml is not null)
             {
-                var doc = UblInvoiceReader.LoadSecure(new MemoryStream(xml));
+                using var xmlStream = new MemoryStream(xml);
+                var doc = UblInvoiceReader.LoadSecure(xmlStream);
                 signature = signer.Verify(doc, requireTrustedCertificate: session.Environment == GibPortalEnvironment.Production);
                 ublIssues.AddRange(validator.Validate(doc, requireSignature: true));
                 var summary = UblInvoiceReader.Read(doc);
@@ -352,6 +353,21 @@ public sealed class GibPortalService(
         {
             signedSha = Hashing.Sha256Hex(xml);
             items.Add(new EvidenceItem(canComplete ? "signed.xml" : "unverified.xml", "application/xml", xml));
+        }
+        if (html is null && canComplete)
+        {
+            try
+            {
+                var portalHtml = await Call(session, () => client.GetHtmlAsync(session.Environment, token, ettn, approved: true, ct));
+                if (!string.IsNullOrWhiteSpace(portalHtml))
+                {
+                    html = Encoding.UTF8.GetBytes(portalHtml);
+                }
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+
+            }
         }
         if (html is not null && canComplete)
         {
@@ -380,14 +396,63 @@ public sealed class GibPortalService(
     {
         ValidateRange(from, to);
         var (session, token) = RequireSession();
-        return await Call(session, () => client.ListDraftsAsync(session.Environment, token, from, to, ct));
+        return await ListChunkedAsync(
+            from,
+            to,
+            (start, end, tokenCt) => Call(session, () => client.ListDraftsAsync(session.Environment, token, start, end, tokenCt)),
+            row => row.Ettn,
+            ct);
     }
 
     public async Task<IReadOnlyList<System.Text.Json.JsonElement>> ListIssuedToMeAsync(DateOnly from, DateOnly to, CancellationToken ct)
     {
         ValidateRange(from, to);
         var (session, token) = RequireSession();
-        return await Call(session, () => client.ListIssuedToMeAsync(session.Environment, token, from, to, ct));
+        return await ListChunkedAsync(
+            from,
+            to,
+            (start, end, tokenCt) => Call(session, () => client.ListIssuedToMeAsync(session.Environment, token, start, end, tokenCt)),
+            row => row.ValueKind == System.Text.Json.JsonValueKind.Object && row.TryGetProperty("ettn", out var prop)
+                ? prop.GetString()
+                : row.GetRawText(),
+            ct);
+    }
+
+    private static async Task<IReadOnlyList<T>> ListChunkedAsync<T>(
+        DateOnly from,
+        DateOnly to,
+        Func<DateOnly, DateOnly, CancellationToken, Task<IReadOnlyList<T>>> fetch,
+        Func<T, string?> keySelector,
+        CancellationToken ct)
+    {
+        const int maxChunkSpanDays = 13;
+        if (to.DayNumber - from.DayNumber <= maxChunkSpanDays)
+        {
+            return await fetch(from, to, ct);
+        }
+
+        var merged = new List<T>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var cursor = from; cursor <= to; cursor = cursor.AddDays(maxChunkSpanDays + 1))
+        {
+            var chunkEnd = cursor.AddDays(maxChunkSpanDays);
+            if (chunkEnd > to)
+            {
+                chunkEnd = to;
+            }
+
+            var batch = await fetch(cursor, chunkEnd, ct);
+            foreach (var item in batch)
+            {
+                var key = keySelector(item);
+                if (string.IsNullOrWhiteSpace(key) || seen.Add(key))
+                {
+                    merged.Add(item);
+                }
+            }
+        }
+
+        return merged;
     }
 
     public async Task<string> GetDocumentHtmlAsync(string ettn, bool approved, CancellationToken ct)
@@ -399,6 +464,36 @@ public sealed class GibPortalService(
 
         var (session, token) = RequireSession();
         return await Call(session, () => client.GetHtmlAsync(session.Environment, token, ettn, approved, ct));
+    }
+
+    public async Task<(byte[] Bytes, string ContentType, string Extension)> DownloadDocumentAsync(string ettn, string kind, bool approved, CancellationToken ct)
+    {
+        if (!Guid.TryParse(ettn, out _))
+        {
+            throw new ValidationFailedException("GIB_PORTAL_ETTN", "ETTN geçersiz.", []);
+        }
+
+        var normalized = (kind ?? "zip").Trim().ToLowerInvariant();
+        if (normalized == "html")
+        {
+            var html = await GetDocumentHtmlAsync(ettn, approved, ct);
+            return (Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", "html");
+        }
+
+        var (session, token) = RequireSession();
+        var zip = await Call(session, () => client.DownloadZipAsync(session.Environment, token, ettn, ct));
+        if (normalized == "xml")
+        {
+            var (xml, _) = ExtractZip(zip);
+            if (xml is not { Length: > 0 })
+            {
+                throw new NotFoundException("GİB belge arşivi içinde XML bulunamadı.");
+            }
+
+            return (xml, "application/xml", "xml");
+        }
+
+        return (zip, "application/zip", "zip");
     }
 
     public async Task<GibPortalUserInfo> GetUserInfoAsync(CancellationToken ct)

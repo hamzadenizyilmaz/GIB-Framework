@@ -12,7 +12,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:5097',
+      '/v3/api': 'http://localhost:5097',
       '/health': 'http://localhost:5097',
       '/preview': 'http://localhost:5097',
       '/swagger': 'http://localhost:5097',

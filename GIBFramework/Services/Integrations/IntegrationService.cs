@@ -65,7 +65,6 @@ public sealed partial class IntegrationService(
     public const string SignatureHeader = "X-GibFramework-Signature";
     public const string AnonymousConsumer = TaxIdentifier.AnonymousConsumer;
 
-    /// <summary>Panel tarafındaki yapılandırma hataları (ör. izinsiz hedef) kayıtlarda olduğu gibi gösterilir.</summary>
     private const string ConfigErrorPrefix = "Yapılandırma: ";
 
     private static readonly TimeSpan[] Backoff =
@@ -76,7 +75,7 @@ public sealed partial class IntegrationService(
     private readonly IDataProtector _protector = dataProtection.CreateProtector("GIBFramework.Integrations.v1");
     private readonly IDataProtector _deliveryProtector = dataProtection.CreateProtector("GIBFramework.IntegrationPayload.v1");
 
-    public string InboundUrl(Guid id) => $"{app.BaseUrl}/api/v1/hooks/{id}";
+    public string InboundUrl(Guid id) => $"{app.BaseUrl}/v3/api/hooks/{id}";
 
     public async Task<IReadOnlyList<IntegrationView>> ListAsync(CancellationToken ct) =>
         [.. (await repository.ListAsync(context.RequireTenant(), ct)).Select(View)];
@@ -217,8 +216,9 @@ public sealed partial class IntegrationService(
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(headers);
         const int pingLimit = 64;
-        var signed = headers.ContainsKey(SignatureHeader) || headers.ContainsKey("X-WC-Webhook-Signature")
-            || headers.ContainsKey("X-Shopify-Hmac-Sha256");
+        var signed = !string.IsNullOrWhiteSpace(headers[SignatureHeader])
+            || !string.IsNullOrWhiteSpace(headers["X-WC-Webhook-Signature"])
+            || !string.IsNullOrWhiteSpace(headers["X-Shopify-Hmac-Sha256"]);
         if (!signed && contentLength > pingLimit)
             return new InboundResult(StatusCodes.Status401Unauthorized, new { error = "İmza doğrulanamadı." });
 
@@ -254,10 +254,12 @@ public sealed partial class IntegrationService(
             return new InboundResult(code, response);
         }
 
-        var signature = headers[SignatureName(integration.Kind)];
-        if (signature.Count != 1 || !HasSignatureFormat(integration.Kind, signature[0]?.Trim()))
+        var isPluginSigned = integration.Kind == IntegrationKind.WooCommerce && headers.ContainsKey(SignatureHeader);
+        var signatureKind = isPluginSigned ? IntegrationKind.Webhook : integration.Kind;
+        var signature = headers[SignatureName(signatureKind)];
+        if (signature.Count != 1 || !HasSignatureFormat(signatureKind, signature[0]?.Trim()))
         {
-            // WooCommerce can send a small, unsigned activation ping.
+
             if (integration.Kind == IntegrationKind.WooCommerce && !signed && !(contentLength > pingLimit))
             {
                 var ping = new byte[pingLimit + 1];
@@ -281,7 +283,7 @@ public sealed partial class IntegrationService(
         using var buffer = new MemoryStream();
         await input.CopyToAsync(buffer, ct);
         var body = buffer.GetBuffer().AsMemory(0, checked((int)buffer.Length));
-        if (!VerifySignature(integration.Kind, secret, body.Span, headers))
+        if (!VerifySignature(signatureKind, secret, body.Span, headers))
             return new InboundResult(StatusCodes.Status401Unauthorized, new { error = "İmza doğrulanamadı." });
         if (integration.Kind == IntegrationKind.Shopify && integration.Setting("shopDomain") is { } shop
             && !string.Equals(shop, headers["X-Shopify-Shop-Domain"].ToString(), StringComparison.OrdinalIgnoreCase))
@@ -292,7 +294,7 @@ public sealed partial class IntegrationService(
         try
         {
             using var doc = JsonDocument.Parse(body);
-            mapped = InboundMappers.Map(integration, doc.RootElement, headers["X-Shopify-Topic"].FirstOrDefault());
+            mapped = InboundMappers.Map(integration, doc.RootElement, headers["X-Shopify-Topic"].FirstOrDefault(), preferGeneric: isPluginSigned);
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException)
         {
@@ -491,7 +493,7 @@ public sealed partial class IntegrationService(
                 var legacy = await legacyInvoices.GetByIdempotencyKeyAsync(connection, integration.TenantId, rawKey[..100], ct);
                 if (legacy is not null)
                 {
-                    // A pre-upgrade truncated key alone cannot prove which order owns the invoice.
+
                     if (order.OrderNumber is not { Length: > 0 and <= 50 } number || string.IsNullOrEmpty(legacy.OrderNumber))
                         throw new ConflictException("INTEGRATION_LEGACY_ORDER", "Eski sipariş eşleştirmesi doğrulanamadı.");
                     if (StringComparer.Ordinal.Equals(legacy.OrderNumber, number))
@@ -512,15 +514,34 @@ public sealed partial class IntegrationService(
                     order.Customer.EFaturaRegistered is true && draft.Customer.TaxId != AnonymousConsumer ? true : null),
                 new InvoiceOrderLink(integration.Id, externalId, order.ExpectedTotal));
             string? warning = null;
-            if (created && (integration.Flag(IntegrationCatalog.AutoSubmit) || integration.Setting(IntegrationCatalog.AutoSubmit) is null))
+            var autoSubmit = order.Formalize ?? (integration.Flag(IntegrationCatalog.AutoSubmit) || integration.Setting(IntegrationCatalog.AutoSubmit) is null);
+            if (created && autoSubmit)
             {
                 try
                 {
                     invoice = await invoices.SubmitAsync(invoice.Id, ct);
+                    if (order.Formalize == true)
+                    {
+                        requestContext.SetUser(
+                            integration.TenantId,
+                            $"entegrasyon:{integration.Name}:resmilestirme",
+                            prior.Ip,
+                            $"GIBFramework-{integration.Kind}",
+                            prior.CorrelationId,
+                            [Roles.ApiClient, Roles.TenantOwner]);
+                        if (invoice.Status == DocumentStatus.AwaitingApproval)
+                        {
+                            invoice = await invoices.ApproveAsync(invoice.Id, ct);
+                        }
+                        if (invoice.Status == DocumentStatus.Approved)
+                        {
+                            invoice = await invoices.SignAsync(invoice.Id, ct);
+                        }
+                    }
                 }
-                catch (ValidationFailedException ex)
+                catch (Exception ex) when (ex is ValidationFailedException or ForbiddenOperationException or DomainException or InvalidOperationException or ProviderUnavailableException)
                 {
-                    warning = string.Join(" | ", ex.Details.DefaultIfEmpty(ex.Message));
+                    warning = ex is ValidationFailedException v ? string.Join(" | ", v.Details.DefaultIfEmpty(v.Message)) : ex.Message;
                 }
             }
 
@@ -586,16 +607,18 @@ public sealed partial class IntegrationService(
                 await QueueAsync(integration, $"{integration.Kind.ToString().ToLowerInvariant()}.invoice_link", JsonDefaults.Serialize(new MarketplaceInvoiceLink(
                     orderId,
                     i.OrderNumber,
-                    documents.PdfLink(i.TenantId, i.Id, InvoiceDocumentService.ArchiveLinkLifetime),
+                    documents.PdfLink(i.TenantId, i.Id, InvoiceDocumentService.ArchiveLinkLifetime, directDownload: true),
                     i.DocumentNumber,
                     i.SignedAt ?? i.TransmittedAt ?? now)), i.Id, orderId, now, evt.Id, ct);
             }
 
             if (integration.Kind == IntegrationKind.WooCommerce && orderId is not null && evt.EventType == InvoiceEvents.Issued && evt.PublicLink.Length > 0
-                && (integration.Flag("addOrderNote") || integration.Setting("addOrderNote") is null))
+                && (integration.Flag("addOrderNote") || integration.Setting("addOrderNote") is null)
+                && !string.IsNullOrEmpty(Secrets(integration).GetValueOrDefault(IntegrationCatalog.ConsumerKey))
+                && !string.IsNullOrEmpty(Secrets(integration).GetValueOrDefault(IntegrationCatalog.ConsumerSecret)))
             {
                 var i = evt.Invoice;
-                var note = $"{InvoiceDocumentService.DocumentTypeLabel(i)} düzenlendi. Belge no: {i.DocumentNumber}, tutar: {InvoiceDocumentService.Money(i.Totals.PayableAmount, i.Currency)}. Faturayı görüntüleyin: {evt.PublicLink}";
+                var note = $"{InvoiceDocumentService.DocumentTypeLabel(i)} düzenlendi. Belge no: {i.DocumentNumber}, tutar: {InvoiceDocumentService.Money(i.Totals.PayableAmount, i.Currency)}. Erişim kodu: {documents.ResolveAccessCode(i)} · Faturayı görüntüleyin: {evt.PublicLink}";
                 await QueueAsync(integration, "woocommerce.order_note", JsonDefaults.Serialize(new { orderId, note, customer_note = true }), i.Id, orderId, now, evt.Id, ct);
             }
         }
@@ -616,7 +639,7 @@ public sealed partial class IntegrationService(
 
     public static bool IsAnonymousConsumer(string taxId) => taxId == AnonymousConsumer;
 
-    private static bool IsHosting(IntegrationKind kind) => kind is IntegrationKind.Whmcs or IntegrationKind.WiseCp;
+    private static bool IsHosting(IntegrationKind kind) => kind is IntegrationKind.Whmcs or IntegrationKind.WiseCp or IntegrationKind.WooCommerce;
 
     private async Task DeliverAsync(IntegrationDelivery delivery, CancellationToken ct)
     {
@@ -660,7 +683,7 @@ public sealed partial class IntegrationService(
                     retryAfter = header?.Date ?? (header?.Delta is { } delay ? clock.UtcNow.Add(delay) : null);
                     throw new HttpRequestException($"Karşı sistem HTTP {status} döndürdü.");
                 }
-                // Response bodies are irrelevant once the receiver acknowledges the delivery.
+
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or UriFormatException or MarketplaceException or CryptographicException or JsonException)
@@ -726,6 +749,10 @@ public sealed partial class IntegrationService(
 
         using var doc = JsonDocument.Parse(UnprotectPayload(integration, delivery.RequestBody) ?? "{}");
         var orderId = doc.RootElement.GetProperty("orderId").GetString();
+        if (orderId is not null && orderId.StartsWith("woo-", StringComparison.OrdinalIgnoreCase))
+        {
+            orderId = orderId[4..];
+        }
         var store = (integration.Setting("storeUrl") ?? throw new InvalidOperationException("Mağaza adresi tanımlı değil.")).TrimEnd('/');
         var url = SafeUri($"{store}/wp-json/wc/v3/orders/{Uri.EscapeDataString(orderId ?? string.Empty)}/notes");
         var request = new HttpRequestMessage(HttpMethod.Post, url)
@@ -782,9 +809,10 @@ public sealed partial class IntegrationService(
             ? _deliveryProtector.CreateProtector(integration.TenantId.ToString("N"), integration.Id.ToString("N")).Unprotect(body["protected:".Length..])
             : body;
 
-    private static object Payload(OutboxEventContext evt, string? orderId, string? archiveLink)
+    private object Payload(OutboxEventContext evt, string? orderId, string? archiveLink)
     {
         var i = evt.Invoice;
+        var accessCode = documents.ResolveAccessCode(i);
         return new
         {
             invoiceId = i.Id,
@@ -800,6 +828,7 @@ public sealed partial class IntegrationService(
             ettn = i.Uuid,
             orderNumber = i.OrderNumber,
             externalOrderId = orderId,
+            accessCode,
             customer = new { taxId = i.Customer.TaxId, title = i.Customer.Title, email = i.Customer.Email, phone = i.Customer.Phone },
             note = evt.Note,
             links = new { view = evt.PublicLink, archive = archiveLink, panel = evt.PanelLink },
@@ -840,7 +869,7 @@ public sealed partial class IntegrationService(
             District = c.District is null ? null : Truncate(c.District, 100),
             City = Truncate(c.City ?? (string.IsNullOrWhiteSpace(tenant.Profile.City) ? "İstanbul" : tenant.Profile.City), 100),
             PostalCode = c.PostalCode is null ? null : Truncate(new string([.. c.PostalCode.Where(char.IsAsciiDigit)]), 10),
-            Country = c.Country is null or "TR" or "tr" or "Turkey" or "Türkiye" ? "Türkiye" : c.Country,
+            Country = NormalizeCountry(c.Country),
             Email = MessagingSettingsService.IsEmail(c.Email) ? c.Email : null,
             Phone = c.Phone is null ? null : Truncate(c.Phone, 30),
             Alias = string.IsNullOrWhiteSpace(c.Alias) ? null : Truncate(c.Alias.Trim(), 200),
@@ -864,14 +893,29 @@ public sealed partial class IntegrationService(
             });
         }
 
+        var profile = order.Scenario?.Trim().ToUpperInvariant() switch
+        {
+            "TICARIFATURA" or "TICARI" => InvoiceProfile.TICARIFATURA,
+            "EARSIVFATURA" or "EARSIV" => InvoiceProfile.EARSIVFATURA,
+            "TEMELFATURA" or "TEMEL" => InvoiceProfile.TEMELFATURA,
+            _ => InvoiceProfile.TEMELFATURA,
+        };
+        var tags = (order.Tags ?? [])
+            .Select(t => Truncate(t.Trim(), 50))
+            .Where(t => t.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(16)
+            .ToList();
+
         return new Invoice
         {
             Currency = order.Currency.ToUpperInvariant(),
             Customer = party,
             Lines = lines,
             Notes = [.. order.Notes.Select(n => Truncate(n, 500))],
+            Tags = tags,
             OrderNumber = order.OrderNumber is null ? null : Truncate(order.OrderNumber, 50),
-            Profile = InvoiceProfile.TEMELFATURA,
+            Profile = profile,
             TypeCode = InvoiceTypeCode.SATIS,
         };
     }
@@ -1024,6 +1068,22 @@ public sealed partial class IntegrationService(
             new { integration.Kind, integration.Name, integration.IsActive, by = context.UserId }), null, ct);
 
     private static string NewSecret() => "gfs_" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
+
+    private static string NormalizeCountry(string? country)
+    {
+        if (string.IsNullOrWhiteSpace(country))
+        {
+            return "Türkiye";
+        }
+
+        var trimmed = country.Trim();
+        return trimmed.Equals("TR", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("TUR", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("Turkey", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("Türkiye", StringComparison.OrdinalIgnoreCase)
+            ? "Türkiye"
+            : trimmed;
+    }
 
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 

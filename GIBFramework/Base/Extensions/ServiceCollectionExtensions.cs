@@ -1,6 +1,11 @@
 using GIBFramework.DAL.Messaging;
+using GIBFramework.Services.Backup;
+using GIBFramework.Services.Cargo;
 using GIBFramework.Services.Integrations;
 using GIBFramework.Services.Messaging;
+using GIBFramework.Services.Orders;
+using GIBFramework.Services.Reports;
+using GIBFramework.Services.Security;
 using Microsoft.AspNetCore.Authentication;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -166,7 +171,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<RequestTenantContext>();
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<RequestTenantContext>());
         services.AddScoped<SqlConnectionFactory>();
-        services.AddScoped<IAuditTrail, SqlAuditTrail>();
+        services.AddScoped<SqlAuditTrail>();
+        services.AddScoped<IAuditTrail>(sp => sp.GetRequiredService<SqlAuditTrail>());
+        services.AddSingleton<AuditBackgroundQueue>();
+        services.AddHostedService(sp => sp.GetRequiredService<AuditBackgroundQueue>());
+        services.AddSingleton<WorkerWakeup>();
         services.AddScoped<ITenantRepository, TenantRepository>();
         services.AddSingleton<IInvoiceRepository, InvoiceRepository>();
         services.AddSingleton<IIncomingInvoiceRepository, IncomingInvoiceRepository>();
@@ -254,8 +263,8 @@ public static class ServiceCollectionExtensions
 
         services.AddOptionsInstance<AppOptions>(configuration, AppOptions.Section);
         services.AddOptionsInstance<OutboundNetworkOptions>(configuration, OutboundNetworkOptions.Section);
-        services.AddSingleton<GIBFramework.Infrastructure.OutboundNetwork>();
         var messaging = services.AddOptionsInstance<MessagingOptions>(configuration, MessagingOptions.Section);
+        services.AddSingleton<GIBFramework.Infrastructure.OutboundNetwork>();
         services.AddHttpClient(NetgsmClient.HttpClientName, c =>
         {
             c.Timeout = TimeSpan.FromSeconds(30);
@@ -296,6 +305,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMarketplaceClient, TrendyolClient>();
         services.AddSingleton<IMarketplaceClient, HepsiburadaClient>();
         services.AddSingleton<IMarketplaceClient, N11Client>();
+        services.AddSingleton<GIBFramework.Infrastructure.AppSettingsSync>();
         services.AddSingleton<NetgsmClient>();
         services.AddSingleton<SmtpMailer>();
         services.AddScoped<OutboxEventRepository>();
@@ -309,6 +319,23 @@ public static class ServiceCollectionExtensions
         services.AddScoped<UserNotifier>();
         services.AddScoped<IntegrationService>();
         services.AddScoped<EventRouter>();
+        services.AddScoped<ExtensionSchemaService>();
+        services.AddSingleton<SecurityShieldService>();
+        services.AddHttpClient("BackupStorage", c => c.Timeout = TimeSpan.FromMinutes(10))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddHttpClient("CargoApi", c => c.Timeout = TimeSpan.FromSeconds(45))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddSingleton<BackupStorageAdapters>();
+        services.AddScoped<BackupService>();
+        services.AddSingleton<KargonomiClient>();
+        services.AddSingleton<DirectCarrierApiClient>();
+        services.AddScoped<CargoService>();
+        services.AddScoped<OrderService>();
+        services.AddScoped<ReportService>();
+        if (!string.IsNullOrWhiteSpace(database.ConnectionString))
+        {
+            services.AddHostedService<BackupWorker>();
+        }
         if (messaging.WorkerEnabled && !string.IsNullOrWhiteSpace(database.ConnectionString))
         {
             services.AddHostedService<MessagingWorker>();
@@ -347,7 +374,7 @@ public static class ServiceCollectionExtensions
                     var request = ctx.Request;
                     if (!request.Headers.ContainsKey("Authorization")
                         && !request.Headers.ContainsKey(ApiKeyAuthenticationHandler.HeaderName)
-                        && request.Path.StartsWithSegments("/api")
+                        && request.Path.StartsWithSegments("/v3/api")
                         && request.Headers[AuthController.PanelHeader].ToString() == "1")
                     {
                         ctx.Token = request.Cookies[AuthController.PanelCookie];

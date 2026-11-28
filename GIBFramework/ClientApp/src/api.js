@@ -104,7 +104,7 @@ function waitForRetry(ms, signal) {
 
 async function readResponse(response, path, responseType, version, tenant, quietUnauthorized) {
   const isCurrent = () => storage.sessionVersion === version && storage.tenantOverride === tenant;
-  if (response.status === 401 && path !== '/api/v1/auth/login') {
+  if (response.status === 401 && path !== '/v3/api/auth/login') {
     if (!quietUnauthorized && isCurrent()) {
       storage.clear();
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
@@ -122,7 +122,7 @@ async function readResponse(response, path, responseType, version, tenant, quiet
       if (problem.code === 'MFA_REQUIRED') window.dispatchEvent(new Event(MFA_REQUIRED_EVENT));
     }
     const details = problem.details || (problem.errors ? Object.values(problem.errors).flat() : []);
-    if (response.status === 403 && ['/api/v1/settings/ip-access', '/api/v1/settings/ip-access/update'].includes(path) && !problem.code) {
+    if (response.status === 403 && ['/v3/api/settings/ip-access', '/v3/api/settings/ip-access/update'].includes(path) && !problem.code) {
       throw new ApiError(403, 'IP_ACCESS_ADMIN_REQUIRED', 'IP erişimini düzenlemek için Platform Yöneticisi veya Genel Müdür yetkisi gerekir.');
     }
     throw new ApiError(response.status, problem.code || `HTTP_${response.status}`, problem.title || response.statusText, details);
@@ -147,14 +147,23 @@ function fileName(response) {
   return plain ? (plain[1]?.replace(/\\(.)/g, '$1') ?? plain[2].trim()) : null;
 }
 
+function withAction(path, action) {
+  const queryIndex = path.indexOf('?');
+  const base = queryIndex >= 0 ? path.slice(0, queryIndex) : path;
+  const query = queryIndex >= 0 ? path.slice(queryIndex) : '';
+  const suffix = `/${action}`;
+  const normalized = base.endsWith(suffix) ? base : `${base.replace(/\/+$/, '')}${suffix}`;
+  return `${normalized}${query}`;
+}
+
 export const api = {
   get: (path, opts) => request('GET', path, opts),
   post: (path, body, opts = {}) => request('POST', path, { ...opts, body }),
-  put: (path, body) => request('PUT', path, { body }),
-  patch: (path, body) => request('PATCH', path, { body }),
-  del: (path) => request('DELETE', path),
+  put: (path, body) => request('POST', withAction(path, 'update'), { body }),
+  patch: (path, body) => request('POST', withAction(path, 'update'), { body }),
+  del: (path) => request('POST', withAction(path, 'delete')),
   upload: (path, formData) => request('POST', path, { raw: formData }),
-  putUpload: (path, formData) => request('PUT', path, { raw: formData }),
+  putUpload: (path, formData) => request('POST', withAction(path, 'update'), { raw: formData }),
   postRaw: (path, data, contentType) => request('POST', path, { raw: data, headers: { 'Content-Type': contentType } }),
   blob: (path, opts) => request('GET', path, { ...opts, responseType: 'blob' }),
   text: (path) => request('GET', path, { responseType: 'text' }),

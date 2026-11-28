@@ -30,7 +30,7 @@ export const STATUS_BADGE = {
 const CHANNEL = { Email: ['envelope', 'E-posta'], Sms: ['chat-dots', 'SMS'] };
 
 function useMessaging() {
-  const state = useLoad(() => api.get('/api/v1/messaging/settings'), []);
+  const state = useLoad(() => api.get('/v3/api/messaging/settings'), []);
   return state;
 }
 
@@ -47,7 +47,7 @@ function TestCard({ channel, placeholder, defaultTo }) {
           setError(null);
           setResult(null);
           try {
-            setResult(await api.post('/api/v1/messaging/test', { channel, to }));
+            setResult(await api.post('/v3/api/messaging/test', { channel, to }));
           } catch (err) {
             setError(err);
           }
@@ -66,7 +66,7 @@ function TestCard({ channel, placeholder, defaultTo }) {
 function EmailForm() {
   const session = useSession();
   const toast = useToast();
-  const { data, loading, error, reload } = useMessaging();
+  const { data, loading, error, setData } = useMessaging();
   const [form, setForm] = useState(null);
   const [saveError, setSaveError] = useState(null);
   useEffect(() => {
@@ -86,9 +86,9 @@ function EmailForm() {
   const save = async () => {
     setSaveError(null);
     try {
-      await api.put('/api/v1/messaging/settings/smtp', { ...form, port: Number(form.port) || 587 });
+      const saved = await api.put('/v3/api/messaging/settings/smtp', { ...form, port: Number(form.port) || 587 });
+      if (saved) setData(saved);
       toast('E-posta ayarları kaydedildi.');
-      await reload();
     } catch (err) {
       setSaveError(err);
     }
@@ -158,7 +158,7 @@ function EmailForm() {
 
 function SmsForm() {
   const toast = useToast();
-  const { data, loading, error, reload } = useMessaging();
+  const { data, loading, error, setData } = useMessaging();
   const [form, setForm] = useState(null);
   const [saveError, setSaveError] = useState(null);
   const [headers, setHeaders] = useState(null);
@@ -176,9 +176,9 @@ function SmsForm() {
   const save = async () => {
     setSaveError(null);
     try {
-      await api.put('/api/v1/messaging/settings/sms', form);
+      const saved = await api.put('/v3/api/messaging/settings/sms', form);
+      if (saved) setData(saved);
       toast('SMS ayarları kaydedildi.');
-      await reload();
     } catch (err) {
       setSaveError(err);
     }
@@ -195,8 +195,8 @@ function SmsForm() {
         )} footer={(
           <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div className="d-flex gap-2">
-              <BusyButton className="btn btn-outline-secondary btn-sm" onClick={async () => setHeaders(await api.get('/api/v1/messaging/netgsm/headers'))}><i className="bi bi-list-ul me-1" />Başlıkları getir</BusyButton>
-              <BusyButton className="btn btn-outline-secondary btn-sm" onClick={async () => setBalance(await api.get('/api/v1/messaging/netgsm/balance'))}><i className="bi bi-wallet2 me-1" />Bakiye</BusyButton>
+              <BusyButton className="btn btn-outline-secondary btn-sm" onClick={async () => setHeaders(await api.get('/v3/api/messaging/netgsm/headers'))}><i className="bi bi-list-ul me-1" />Başlıkları getir</BusyButton>
+              <BusyButton className="btn btn-outline-secondary btn-sm" onClick={async () => setBalance(await api.get('/v3/api/messaging/netgsm/balance'))}><i className="bi bi-wallet2 me-1" />Bakiye</BusyButton>
             </div>
             <BusyButton onClick={save}><i className="bi bi-save me-1" />Kaydet</BusyButton>
           </div>
@@ -290,7 +290,7 @@ function TemplateEditor({ template, onSaved }) {
   useEffect(() => {
     const handle = setTimeout(async () => {
       try {
-        setPreview(await api.post('/api/v1/messaging/templates/preview', { key: template.key, channel: template.channel, subject, body }));
+        setPreview(await api.post('/v3/api/messaging/templates/preview', { key: template.key, channel: template.channel, subject, body }));
       } catch {
         setPreview(null);
       }
@@ -301,7 +301,7 @@ function TemplateEditor({ template, onSaved }) {
   const save = async () => {
     setError(null);
     try {
-      await api.put('/api/v1/messaging/templates', { key: template.key, channel: template.channel, enabled, subject: isEmail ? subject : null, body });
+      await api.put('/v3/api/messaging/templates', { key: template.key, channel: template.channel, enabled, subject: isEmail ? subject : null, body });
       toast('Şablon kaydedildi.');
       await onSaved();
     } catch (err) {
@@ -322,7 +322,7 @@ function TemplateEditor({ template, onSaved }) {
           footer={(
             <div className="d-flex justify-content-between gap-2">
               <BusyButton className="btn btn-outline-secondary" disabled={!template.isCustom} onClick={async () => {
-                await api.del(`/api/v1/messaging/templates/${template.key}/${template.channel}`);
+                await api.del(`/v3/api/messaging/templates/${template.key}/${template.channel}`);
                 toast('Varsayılan şablona dönüldü.', 'info');
                 await onSaved();
               }}><i className="bi bi-arrow-counterclockwise me-1" />Varsayılana dön</BusyButton>
@@ -389,7 +389,7 @@ function CustomTemplateEditor({ template, meta, onSaved, onDeleted }) {
   useEffect(() => {
     const handle = setTimeout(async () => {
       try {
-        setPreview(await api.post('/api/v1/messaging/templates/preview', { key: 'custom', channel: form.channel, subject: form.subject, body: form.body || ' ' }));
+        setPreview(await api.post('/v3/api/messaging/templates/preview', { key: 'custom', channel: form.channel, subject: form.subject, body: form.body || ' ' }));
       } catch {
         setPreview(null);
       }
@@ -400,7 +400,7 @@ function CustomTemplateEditor({ template, meta, onSaved, onDeleted }) {
   const save = async () => {
     setError(null);
     try {
-      const saved = await api.put('/api/v1/messaging/custom-templates', { ...form, subject: isEmail ? form.subject : null, address: form.recipient === 'Address' ? form.address : null });
+      const saved = await api.put('/v3/api/messaging/custom-templates', { ...form, subject: isEmail ? form.subject : null, address: form.recipient === 'Address' ? form.address : null });
       toast(form.id ? 'Şablon kaydedildi.' : 'Bildirim şablonu oluşturuldu.');
       await onSaved(saved.id);
     } catch (err) {
@@ -422,7 +422,7 @@ function CustomTemplateEditor({ template, meta, onSaved, onDeleted }) {
             <div className="d-flex justify-content-between gap-2">
               {form.id ? (
                 <BusyButton className="btn btn-outline-danger" onClick={async () => {
-                  await api.del(`/api/v1/messaging/custom-templates/${form.id}`);
+                  await api.del(`/v3/api/messaging/custom-templates/${form.id}`);
                   toast('Şablon silindi.', 'info');
                   await onDeleted();
                 }}><i className="bi bi-trash me-1" />Sil</BusyButton>
@@ -498,8 +498,8 @@ function CustomTemplateEditor({ template, meta, onSaved, onDeleted }) {
 }
 
 function Templates() {
-  const { data, loading, error, reload } = useLoad(() => api.get('/api/v1/messaging/templates'), []);
-  const custom = useLoad(() => api.get('/api/v1/messaging/custom-templates'), []);
+  const { data, loading, error, reload } = useLoad(() => api.get('/v3/api/messaging/templates'), []);
+  const custom = useLoad(() => api.get('/v3/api/messaging/custom-templates'), []);
   const [selected, setSelected] = useState(null);
   const groups = useMemo(() => {
     const map = new Map();
@@ -586,14 +586,14 @@ export const TemplateSettings = () => (
 
 function MessageDetail({ id, onClose, onChanged }) {
   const toast = useToast();
-  const { data, loading, error, reload } = useLoad(() => api.get(`/api/v1/messaging/messages/${id}`), [id]);
+  const { data, loading, error, reload } = useLoad(() => api.get(`/v3/api/messaging/messages/${id}`), [id]);
   const m = data?.message;
   return (
     <Modal title="Mesaj ayrıntısı" size="lg" scrollable onClose={onClose}
       footer={m && (
         <div className="modal-footer">
-          {m.status === 'Queued' && <BusyButton className="btn btn-outline-danger" onClick={async () => { await api.post(`/api/v1/messaging/messages/${id}/cancel`); toast('İptal edildi.', 'warning'); await reload(); await onChanged(); }}>İptal et</BusyButton>}
-          {(m.status === 'Failed' || m.status === 'Cancelled') && <BusyButton onClick={async () => { await api.post(`/api/v1/messaging/messages/${id}/retry`); toast('Yeniden kuyruğa alındı.'); await reload(); await onChanged(); }}><i className="bi bi-arrow-repeat me-1" />Yeniden gönder</BusyButton>}
+          {m.status === 'Queued' && <BusyButton className="btn btn-outline-danger" onClick={async () => { await api.post(`/v3/api/messaging/messages/${id}/cancel`); toast('İptal edildi.', 'warning'); await reload(); await onChanged(); }}>İptal et</BusyButton>}
+          {(m.status === 'Failed' || m.status === 'Cancelled') && <BusyButton onClick={async () => { await api.post(`/v3/api/messaging/messages/${id}/retry`); toast('Yeniden kuyruğa alındı.'); await reload(); await onChanged(); }}><i className="bi bi-arrow-repeat me-1" />Yeniden gönder</BusyButton>}
           <button type="button" className="btn btn-outline-secondary" onClick={onClose}>Kapat</button>
         </div>
       )}>
@@ -627,8 +627,8 @@ function MessageLog() {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null);
   const query = new URLSearchParams({ take: '300', ...(channel && { channel }), ...(status && { status }), ...(q.trim() && { q: q.trim() }) }).toString();
-  const { data, loading, reload } = useLoad(() => api.get(`/api/v1/messaging/messages?${query}`), [query]);
-  const { data: stats, reload: reloadStats } = useLoad(() => api.get('/api/v1/messaging/messages/stats'), []);
+  const { data, loading, reload } = useLoad(() => api.get(`/v3/api/messaging/messages?${query}`), [query]);
+  const { data: stats, reload: reloadStats } = useLoad(() => api.get('/v3/api/messaging/messages/stats'), []);
   const stat = (ch, st) => stats?.[`${ch}:${st}`] || 0;
 
   return (

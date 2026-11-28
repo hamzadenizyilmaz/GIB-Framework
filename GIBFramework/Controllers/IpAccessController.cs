@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace GIBFramework.Controllers;
 
 [ApiController]
-[Route("api/v1/settings/ip-access")]
+[Route("v3/api/settings/ip-access")]
 [Authorize(Policy = Policies.IpAccessManage, AuthenticationSchemes = "Bearer")]
 public sealed class IpAccessController(IpAccessPolicy policy, IAuditTrail audit, ITenantContext tenant) : ControllerBase
 {

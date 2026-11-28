@@ -3,6 +3,106 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimini ve [Anlamsal Sürümleme](https://semver.org/lang/tr/)
 kurallarını izler.
 
+## **[7.0.0] - 2026-11-28**
+
+Bu ana sürüm, `6.0.0` ile `6.9.0` arasında geliştirilen fatura, **Kargonomi** ve taşıyıcı entegrasyonları, sipariş, raporlama, yedekleme, güvenlik ve Türkçe arayüz çalışmalarını tek bir kararlı üretim paketinde birleştirir.
+
+### Öne çıkanlar, sürüm eşitleme ve kurulum
+
+- Fatura, sipariş, **Kargonomi** tabanlı çoklu kargo yönetimi, cari/stok detay sayfaları, kâr-zarar raporlaması, denetim izi ve yedekleme akışları tek sürümde bir araya getirildi.
+- `GIBFramework.csproj`, `ClientApp/package.json`, OpenAPI/Swagger başlığı, panel marka sürüm etiketi ve sürüm kılavuzları `7.0.0` / `7.0.0.0` olarak eşitlendi.
+- Temiz kurulum için `database/GIBFramework-Install-v7.0.0.sql` ve mevcut kurulumları veri kaybı olmadan yükseltmek için `database/GIBFramework-Update-v7.0.0.sql` betikleri hazırlandı.
+- `CargoCarriers` (`SettingsJson`) ve `CargoShipments` (`ReceiverEmail`, `NotificationSentAt`, `ConfirmedPrice`, `ActualCost`, `CancellationReason`, `ProviderError`, `LabelMimeType`, `LabelFetchedAt`, `RemoteStatus`, gönderici adres alanları) şema eklemeleri mevcut kayıtları koruyarak tekrar çalıştırılabilir hale getirildi.
+- Bağımsız Windows x64 Release yayını (`publish/httpdocs`) ve 18 otomatik doğrulama testiyle üretim paketi doğrulandı.
+
+## **[6.9.0] - 2026-11-26**
+
+### Panel Türkçeleştirme, güvenlik ve yedekleme
+
+- `ClientApp/src/format.js` içine merkezi Türkçe çeviri yardımcıları (`fmtAuditAction`, `fmtAuditResult`, `fmtEntityType`, `fmtActorType`, `fmtReturnStatus`) eklendi; `Audit`, `ShipmentDetail`, `InvoiceDetail`, `DocumentsHub`, `Cargo` ve `ReturnCodeDetail` ekranlarındaki teknik işlem kodları (`USER_VIEWED`, `CARGO_SHIPMENT_CANCELLED`, `CARGO_LABEL_DOWNLOADED` vb.) ve İngilizce durum ifadeleri (`Success`, `Failure`, `Active`) anlaşılır Türkçe karşılıklarla değiştirildi.
+- Kargo takip ve hareket geçmişi satırlarında konum ve açıklama ayracı `|` biçimine geçirildi; taşıyıcı API'lerinden dönen ham JSON yanıtları (`{"data":[]}` gibi) yerine açıklayıcı Türkçe durum metinleri üretilir.
+- `ClientApp/src/main.jsx` içinde uygulama içi normal kopyala-yapıştır (`Ctrl+C`) kullanımını engelleyen küresel `copy` dinleyicisi kaldırıldı.
+- **Kargonomi** webhook uç noktasında (`/v3/api/hooks/kargonomi/{tenantId}`) gizli anahtar doğrulaması sabit zamanlı SHA-256 karşılaştırmasına geçirildi; aynı durumun tekrar gönderilmesi durumunda mükerrer hareket kaydı oluşturulması engellendi.
+- `BackupService` içinde yedek paketlerinin `manifest.json` doğrulaması, 512 MB / 20.000 dosya arşiv sınırı, dizin dışına çıkma (path traversal) engeli ve indirilen yedeklerde SHA-256 bütünlük kontrolü eklendi.
+
+## **[6.8.0] - 2026-11-25**
+
+### Raporlama, muhasebe ve dışa aktarım
+
+- Fatura, sipariş, kargo ve finans raporlarındaki parasal hesaplamalar `FinancialCalculator` altında toplandı; tüm satır ve genel toplam hesaplamaları `decimal` hassasiyetiyle tek kural üzerinden yürütülür.
+- `ReportsController` kâr-zarar (`finance-pnl`) sorgusunda `KargoGideri` ve `Tahsilat` satırlarının hem cari defterden hem özet tablodan çift sayılması giderildi.
+- `IADE` türündeki faturalar satış, KDV, ürün, bölge ve müşteri raporlarından düşülür; yabancı para birimli faturalar kendi kur (`exchangeRate`) değeriyle TL karşılığına çevrilir.
+- `İptal Edildi` ve `Taslak` durumundaki kargo gönderileri maliyet toplamından hariç tutuldu; KDV yükümlülüğü net kârdan ayrı satırda gösterilir.
+- `ExportService` ve `PdfBuilder` güncellendi: Excel çıktılarında `=`, `+`, `-`, `@` ile başlayan hücreler formül çalıştırmayacak şekilde güvenli hale getirildi, başlıklara otomatik filtre eklendi ve 7 veya daha fazla sütun içeren PDF raporları otomatik yatay A4 düzenine geçirildi.
+
+## **[6.7.0] - 2026-11-24**
+
+### Kargo bildirimleri, detay ekranları ve gezinme
+
+- `CargoService` içine otomatik alıcı bildirimi ve `POST /v3/api/cargo/shipments/{id}/notify` yeniden gönderim uç noktası eklendi. Kargo takip numarası veya barkod oluştuğu anda alıcıya seçilen taşıyıcının resmi takip bağlantısını içeren **Netgsm SMS** ve **SMTP e-posta** gönderilir; alıcı e-postası ve bildirim zamanı (`ReceiverEmail`, `NotificationSentAt`) veritabanında saklanır.
+- **Kargonomi** fiyat onayından hemen sonra taşıyıcı web servisinin takip kodu ve PDF etiketi birkaç saniye gecikmeyle üretmesi durumunda `ConfirmShippingPriceAsync` kısa bekleme ile tekrar sorgulama yapar; takip kodu sonradan `sync`, `label` veya webhook ile geldiğinde de bildirim otomatik tetiklenir.
+- Gönderi detay ekranında SMS/e-posta ayarları kapalıysa veya alıcı iletişim bilgisi eksikse hareket geçmişine açık Türkçe bilgi düşülür ve üst çubuktaki **SMS / E-posta Gönder** düğmesiyle istendiğinde yeniden gönderim yapılabilir.
+- Üst menüdeki **Kargo** bölümü (`Layout.jsx`) **Gönderi Yönetimi**, **Etiket ve Barkod**, **İade Yönetimi** ve **Yapılandırma** başlıklarıyla 4 sütunlu menüye taşındı.
+- Bağımsız **Gönderi Detayı** (`/cargo/shipments/:id`, `/shipping/shipments/:id`), **İade Kodu Detayı** (`/cargo/returns/:id`), **Cari Detayı** (`/customers/:id`) ve **Ürün Detayı** (`/products/:id`) sayfaları eklendi. `DocumentsHub` işlem geçmişindeki `/v3/api/audit` 404 hatası `/v3/api/audit/events?take=150` olarak düzeltildi.
+
+## **[6.6.0] - 2026-11-23**
+
+### Kargonomi fiyat onayı, resmi PDF etiket ve koli yönetimi
+
+- **Kargonomi** fiyat onayı (`POST /confirm-shipping-price`, `multipart/form-data`) sonrasında `GET /shipments/{id}` ile gerçek takip numarası, barkod ve onaylı tutar okunur; `GET /shipments/{id}/barcode?format=pdf` yanıtındaki ham PDF veya Base64 zarfı (`{ "data": "<base64>" }`) `%PDF-` başlığı doğrulanarak kaydedilir. Yerel sahte barkodlu PDF üretimi kaldırıldı.
+- Kargo gönderi oluşturma ekranına çoklu **Koli / Paket** satır tablosu (`Packages`), paket içeriği alanı ve en × boy × yükseklik / 3000 hesabını yapan **Desi Hesaplayıcı** penceresi eklendi; alıcı il ve ilçe seçimleri sistem veritabanındaki TKGM kayıtlarından açılır liste olarak çekilir.
+- Aktif taşıyıcı listesi 10 resmi firma ile sadeleştirildi: **Kargonomi**, **Navlungo**, **Aras Kargo**, **DHL eCommerce / MNG Kargo**, **Yurtiçi Kargo**, **UPS Kargo**, **Kolay Gelsin**, **PTT Kargo (PttAVM)**, **Sürat Kargo** ve **hepsiJET**. Kullanılmayan 14 taşıyıcı (`CargoCatalog` ve `CargoCarriers`) aktif listeden çıkarılırken geçmiş `CargoShipments` ve `CargoReturnCodes` kayıtları korundu; **Kargonomi** ve **Navlungo** adlarındaki `(Çoklu Kargo)` eki kaldırıldı.
+- Her kargo firması için kendine özel API ayar ekranı (`CarrierEditorModal`), **KDV dahil / hariç** fiyat seçeneği (`SettingsJson`) ve `POST /v3/api/cargo/carriers/{code}/resources` üzerinden depo/şube sorgulama eklendi. **Kargonomi** hesaplarında `/warehouses` uç noktası kapalı olsa bile önce `/user/credit` ile bağlantı ve bakiye doğrulanır, Depo ID alanı isteğe bağlı olarak manuel girilebilir.
+
+## **[6.5.0] - 2026-11-22**
+
+### Kargonomi canlı API entegrasyonu
+
+- `KargonomiClient` resmi **Kargonomi** REST v1 sözleşmesine göre yeniden yazıldı; Bearer token başındaki mükerrer `Bearer ` öneki temizlenir ve `GET /user/credit` yanıtındaki `data.credit` bakiye alanı doğru okunur.
+- `GET /states` ve `GET /cities/{stateId}` uç noktalarıyla canlı il/ilçe eşleştirmesi ve 6 saatlik bellek içi önbellek eklendi (`buyer_state_id`, `buyer_city_id`, `sender_state_id`, `sender_city_id` veya `warehouse_id`).
+- Fiyat karşılaştırmasında aynı gönderi için `POST /shipments` ve `PUT /shipments/{id}` taslak yeniden kullanımı eklendi; `GET /shipment-price-comparison/{id}` yanıtındaki gerçek teklifler KDV ayarlarına göre ayrıştırılır, hizmet dışı bölgeler `0 TL` yerine açık neden metniyle gösterilir.
+- Gönderici kimlik ve vergi dairesi alanları **Kargonomi** doğrulama kurallarına uyarlandı: yalnızca geçerli 11 haneli TCKN gönderilir ve vergi dairesi adı 20 karakter sınırına kısaltılarak HTTP 422 doğrulama hataları önlendi.
+
+## **[6.4.0] - 2026-11-21**
+
+### Sipariş ve ön muhasebe uyumu
+
+- `OrderService` içinde siparişten fatura oluştururken kargo satırının `VatIncluded = true` olarak aktarılması sağlandı; sipariş toplamı ile oluşan fatura toplamı arasındaki %20 KDV farkı giderildi.
+- Onaylanan kargo gönderileri için `CustomerLedgerEntries` tablosuna `KargoGideri` kaydı işlenir; gönderi iptal edildiğinde (`CancelShipmentAsync`) ilgili tutar `KargoIptal` ters kaydıyla kapatılır ve bağlı siparişin kargo ilişkisi temizlenir.
+- Taşıyıcı firmaların cari kartlarla eşleştirilmesi (`SyncCarriersToCustomersAsync`) yalnızca aktif 10 taşıyıcı üzerinden çalışacak şekilde güncellendi.
+
+## **[6.3.0] - 2026-11-20**
+
+### Fatura modülü iyileştirmeleri
+
+- Üst menüdeki **Giden Faturalar** bağlantısı `outgoingOnly=true` sorgusuna geçirildi; `InvoicesController` içinde eski `status=Transmitted` istekleri geriye dönük uyumlu olarak `Sent`, `Acknowledged`, `Delivered` ve `Accepted` durumlarına eşlenerek HTTP 400 hatası giderildi.
+- Taslak durumundaki faturalar için `PUT /v3/api/invoices/{id}` uç noktası ve `/invoices/:id/edit` düzenleme ekranı eklendi; `Draft` dışındaki belgelerde düzenleme `INVOICE_EDIT_LOCKED` (HTTP 409) ile engellenir.
+- `TaxEngine` ve fatura formuna satır bazında **KDV dahil** (`VatIncluded`) birim fiyat desteği eklendi; matrah ve KDV ayrıştırması `decimal` hassasiyetiyle yapılır.
+- `LocationPicker` bileşenine 81 il yerleşik yedek listesi eklendi; adres eşitlemesi kapalı olan ortamlarda il seçiminin kilitlenmesi giderildi.
+- Fatura oluşturma ve düzenleme ekranına fatura tipi (`SATIS`, `IADE`, `TEVKIFAT`, `ISTISNA`, `OZELMATRAH`, `IHRACKAYITLI`) seçimi, fatura detayına PDF önizleme, XML önizleme/kopyalama, doğrudan yazdırma ve denetim geçmişi kartı, fatura listesine de `GET /v3/api/invoices/export?format=xlsx|pdf` dışa aktarımı eklendi.
+
+## **[6.2.0] - 2026-11-18**
+
+### REST API ve Mimarisi
+
+- Tüm REST API uç noktaları, React paneli (`GIBFramework/ClientApp`), Swagger/OpenAPI tanımları, ara yazılımlar ve entegrasyon modülleri **`/v3/api/`** ön ekine taşındı; eski `/api/v1/` rotaları tamamen kaldırıldı.
+- Gelen webhook adresi `POST /v3/api/hooks/{entegrasyonId}` olarak güncellendi; hız sınırı, ham gövde (`RawBodyAttribute`), kurulum sihirbazı ve IP erişimi yanıtları yeni yol ile hizalandı.
+
+### Yeni WooCommerce Eklentisi ve Modül Eşitliği (2.3.3)
+
+- **WordPress / WooCommerce eklentisi (`module/woocommerce/gibframework`, v2.3.3):** WordPress 6.0+, WooCommerce 7.0+ (HPOS `custom_order_tables` ve klasik `wp_posts` uyumlu) ve PHP 7.4–8.4+ desteğiyle eklendi.
+  - Ödenen siparişleri (`woocommerce_payment_complete`, `processing`, `completed`) kuyruğa alır, **Ödeme anında hemen gönder** açıksa imzalı gönderir; hata durumunda `gibframework_5min` WP-Cron göreviyle artan bekleme (`5 dk → 6 sa`) uygular ve MySQL `GET_LOCK` ile eşzamanlı çalışmayı önler.
+  - HPOS `wc_orders_meta`, klasik `wp_postmeta`, `wp_usermeta` ve WooCommerce Checkout alanlarından **TCKN**, **VKN** ve **Vergi Dairesi** alanlarını canlı keşfeder (`Hezarfen` ve yaygın TR alan adları dahil), `TR01..TR81` il/ilçe çözümlemesi, kısmi iade kesintisi, negatif ücret indirimi ve döviz → TL (`tryRates`) çevrimi uygular.
+  - `?gibframework_callback=1` ve `/wp-json/gibframework/v1/callback` uç noktalarından imzalı durum/belge no bildirimlerini alır; **Hesabım › Siparişler**, **Sipariş Detayı / Teşekkür** (yetki ve `order_key` korumalı) ve WP Admin Sipariş kutusunda **Resmi Fatura** düğmesiyle **8 haneli erişim kodunu** gösterir.
+- **WHMCS, WISECP ve WooCommerce 1-1 özellik eşitliği:** Üç eklenti de ortak fildişi yönetici arayüzüyle birleştirildi; ayrı canlı TCKN/VKN/Vergi Dairesi seçim listeleri, **Ödeme Yöntemlerini Yoksay** ve **Kabul Edilen Ödeme Yöntemleri** çoklu çip filtreleri, **e-Fatura Senaryosu** (`TEMELFATURA`, `TICARIFATURA`, `EARSIVFATURA`), **Faturaları Resmileştir** (`formalize`) ve kural tabanlı **Etiketleme Kuralları** (`country`, `language`, `currency`, `payment_method`) eklendi.
+
+### Entegrasyonlar ve Akışı
+
+- **Otomatik resmileştirme, senaryo ve etiketleme:** `InboundOrder` ve `InvoiceContent` modelleri `scenario`, `formalize` ve `tags` alanlarıyla genişletildi; etiketler fatura `ContentJson` içinde kalıcı olarak saklanır. `formalize: true` ile gelen siparişler `:resmilestirme` bağlamı ve `TenantOwner` yetkisiyle `ApproveAsync → SignAsync` hattından otomatik geçer; sağlayıcı erişilemediğinde oluşan `ProviderUnavailableException` faturayı düşürmeden uyarı olarak kaydedilir.
+- **WooCommerce hibrit webhook desteği:** Paneldeki **WooCommerce** entegrasyonu hem eklentisiz `X-WC-Webhook-Signature` webhooklarını hem yeni WordPress eklentisinin `X-GibFramework-Signature` imzalı `/v3/api/hooks/{id}` yüklerini (`ping` dahil) kabul eder.
+- **Giden bildirim yalıtımı ve not koruması:** WooCommerce REST API anahtarları (`ConsumerKey` / `ConsumerSecret`) girilmediyse gereksiz başarısız `woocommerce.order_note` teslimat kaydı oluşturulması engellendi (`ConsumerKey`/`Secret` giriliyse `woo-` öneki temizlenerek not gönderilir). Aynı firmadaki başka mağaza/hosting kanallarından gelen fatura bildirimlerinin WooCommerce callback adresine yönlendirilmesi engellendi.
+- **Pazaryeri ve Shopify uyumu:** Shopify `financial_status` eşleştirmesinde büyük/küçük harf duyarlılığı giderildi (`OrdinalIgnoreCase`); Trendyol, Hepsiburada ve n11 istemcileri güncel API sözleşmeleriyle (`HTTPS` ve `.pdf` uzantılı kalıcı fatura bağlantısı dahil) gözden geçirildi.
+
 ## **[6.1.0] - 2026-11-15**
 
 ### Güvenlik ve HTTP

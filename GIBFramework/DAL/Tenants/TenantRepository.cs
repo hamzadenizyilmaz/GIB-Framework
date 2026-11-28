@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Caching.Memory;
 using GIBFramework.Base.Extensions;
 using GIBFramework.Models.Tenancy;
 
@@ -12,6 +13,8 @@ public interface ITenantRepository
 
     Task<Tenant?> GetAsync(Guid id, CancellationToken cancellationToken);
 
+    Task<bool> IsActiveAsync(Guid id, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken);
 
     Task UpdateAsync(Tenant tenant, CancellationToken cancellationToken);
@@ -21,15 +24,17 @@ public interface ITenantRepository
     Task<IReadOnlyList<SequenceInfo>> SequencesAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
-public sealed class TenantRepository(SqlConnectionFactory connections) : ITenantRepository
+public sealed class TenantRepository(SqlConnectionFactory connections, IMemoryCache cache) : ITenantRepository
 {
     private const int UniqueViolation = 2627;
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(60);
 
     public async Task CreateAsync(Tenant tenant, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(tenant);
         await using var connection = await connections.OpenSystemAsync(cancellationToken);
         await CreateCoreAsync(tenant, connection, null, cancellationToken);
+        Invalidate(tenant.Id);
     }
 
     internal static async Task CreateCoreAsync(Tenant tenant, SqlConnection connection, SqlTransaction? transaction, CancellationToken cancellationToken)
@@ -59,12 +64,24 @@ public sealed class TenantRepository(SqlConnectionFactory connections) : ITenant
         return list.Count == 0 ? null : list[0];
     }
 
-    public async Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken)
-    {
-        await using var connection = await connections.OpenSystemAsync(cancellationToken);
-        await using var cmd = connection.Command("SELECT * FROM dbo.Tenants ORDER BY Name");
-        return await ReadAsync(cmd, cancellationToken);
-    }
+    public async Task<bool> IsActiveAsync(Guid id, CancellationToken cancellationToken) =>
+        await cache.GetOrCreateAsync(ActiveKey(id), async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = CacheTtl;
+            await using var connection = await connections.OpenSystemAsync(cancellationToken);
+            await using var cmd = connection.Command("SELECT IsActive FROM dbo.Tenants WHERE Id = @id");
+            var result = await cmd.With("@id", id).ExecuteScalarAsync(cancellationToken);
+            return result is bool active && active;
+        });
+
+    public async Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken) =>
+        await cache.GetOrCreateAsync("tenants:all", async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = CacheTtl;
+            await using var connection = await connections.OpenSystemAsync(cancellationToken);
+            await using var cmd = connection.Command("SELECT * FROM dbo.Tenants ORDER BY Name");
+            return (IReadOnlyList<Tenant>)await ReadAsync(cmd, cancellationToken);
+        }) ?? [];
 
     public async Task<bool> HasIssuedInvoicesAsync(Guid tenantId, CancellationToken cancellationToken)
     {
@@ -96,7 +113,17 @@ public sealed class TenantRepository(SqlConnectionFactory connections) : ITenant
         {
             throw new NotFoundException("Firma bulunamadı.");
         }
+
+        Invalidate(tenant.Id);
     }
+
+    private void Invalidate(Guid tenantId)
+    {
+        cache.Remove(ActiveKey(tenantId));
+        cache.Remove("tenants:all");
+    }
+
+    private static string ActiveKey(Guid tenantId) => $"tenant-active:{tenantId:N}";
 
     public async Task<IReadOnlyList<SequenceInfo>> SequencesAsync(Guid tenantId, CancellationToken cancellationToken)
     {

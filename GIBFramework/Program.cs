@@ -31,7 +31,7 @@ builder.Services.AddSingleton<IpAccessPolicy>();
 builder.Services.AddResponseCompression(options =>
 {
     options.EnableForHttps = true;
-    options.MimeTypes = ["text/css", "text/javascript", "application/javascript", "image/svg+xml"];
+    options.MimeTypes = ["text/css", "text/javascript", "application/javascript", "image/svg+xml", "application/json", "application/problem+json"];
 });
 
 var app = builder.Build();
@@ -77,6 +77,7 @@ if (forwarded.KnownProxies.Count > 0 || forwarded.KnownIPNetworks.Count > 0)
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseMiddleware<SecurityShieldMiddleware>();
 
 if (!app.Environment.IsDevelopment())
 {
@@ -85,8 +86,26 @@ if (!app.Environment.IsDevelopment())
 }
 
 var ipAccess = app.Services.GetRequiredService<IpAccessPolicy>();
+var appOptions = app.Services.GetRequiredService<AppOptions>();
 app.Use(async (context, next) =>
 {
+    if (appOptions.IsolateInvoiceDomain
+        && Uri.TryCreate(appOptions.InvoiceViewUrl, UriKind.Absolute, out var invoiceHostUri)
+        && (!Uri.TryCreate(appOptions.PublicUrl, UriKind.Absolute, out var panelHostUri)
+            || !string.Equals(invoiceHostUri.Host, panelHostUri.Host, StringComparison.OrdinalIgnoreCase))
+        && string.Equals(context.Request.Host.Host, invoiceHostUri.Host, StringComparison.OrdinalIgnoreCase))
+    {
+        var path = context.Request.Path;
+        var allowedOnIsolatedHost = path.StartsWithSegments("/f", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/health", StringComparison.OrdinalIgnoreCase);
+        if (!allowedOnIsolatedHost)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            context.Response.Headers.CacheControl = "no-store";
+            return;
+        }
+    }
+
     if (HttpMethods.IsGet(context.Request.Method) && context.Request.Path.Equals(new PathString("/robots.txt"), StringComparison.OrdinalIgnoreCase))
     {
         context.Response.ContentType = "text/plain; charset=utf-8";
@@ -103,6 +122,12 @@ var deniedBackground = new Lazy<string>(() =>
 });
 app.Use(async (context, next) =>
 {
+    if (appOptions.ExemptPublicInvoiceFromIpList && context.Request.Path.StartsWithSegments("/f", StringComparison.OrdinalIgnoreCase))
+    {
+        await next(context);
+        return;
+    }
+
     var rejection = ipAccess.RejectionReason(context.Connection.RemoteIpAddress);
     if (rejection is null)
     {
@@ -120,7 +145,7 @@ app.Use(async (context, next) =>
     if (!context.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
     {
         const string title = "Bu IP adresinden erişime izin verilmiyor.";
-        if (context.Request.Path.StartsWithSegments("/api/v1/hooks", StringComparison.OrdinalIgnoreCase))
+        if (context.Request.Path.StartsWithSegments("/v3/api/hooks", StringComparison.OrdinalIgnoreCase))
             await context.Response.WriteAsJsonAsync(new { code = "IP_ACCESS_DENIED", title, clientIp = checkedIp, reason = rejection, correlationId });
         else
             await context.Response.WriteAsJsonAsync(new { code = "IP_ACCESS_DENIED", title });
@@ -157,7 +182,9 @@ app.Use(async (context, next) =>
 });
 
 app.UseRewriter(new RewriteOptions().AddRewrite("^(?:app/?)?$", "app/index.html", skipRemainingRules: true));
-app.UseWhen(ctx => ctx.Request.Path.StartsWithSegments("/app/assets"), assets => assets.UseResponseCompression());
+app.UseWhen(
+    ctx => ctx.Request.Path.StartsWithSegments("/app/assets") || ctx.Request.Path.StartsWithSegments("/v3/api"),
+    compressed => compressed.UseResponseCompression());
 app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = ctx =>
@@ -176,8 +203,8 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseRouting();
 app.Use(async (context, next) =>
 {
-    if (database.Configured && !database.Ready && !context.Request.Path.Equals(new PathString("/api/v1/install"), StringComparison.OrdinalIgnoreCase)
-        && (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/f")))
+    if (database.Configured && !database.Ready && !context.Request.Path.Equals(new PathString("/v3/api/install"), StringComparison.OrdinalIgnoreCase)
+        && (context.Request.Path.StartsWithSegments("/v3/api") || context.Request.Path.StartsWithSegments("/f")))
     {
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         context.Response.Headers.CacheControl = "no-store";

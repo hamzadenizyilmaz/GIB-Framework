@@ -6,7 +6,7 @@ import { BusyButton, Card, Empty, ErrorAlert, Spinner, useDialogs, useLoad, useT
 import { SettingsLayout } from './SettingsLayout.jsx';
 
 function useRoles() {
-  return useLoad(() => api.get('/api/v1/roles'), []);
+  return useLoad(() => api.get('/v3/api/roles'), []);
 }
 
 export function RoleBadges({ roles, catalog }) {
@@ -18,8 +18,9 @@ export function RoleBadges({ roles, catalog }) {
 
 function ResetRequests({ users, onReset }) {
   const toast = useToast();
-  const { data, loading, reload } = useLoad(() => api.get('/api/v1/users/password-reset-requests'), []);
-  if (loading) return <Spinner />;
+  const { data, loading, error, reload } = useLoad(() => api.get('/v3/api/users/password-reset-requests'), []);
+  if (error) return <ErrorAlert error={error} />;
+  if (loading || !data) return <Spinner />;
   if (!data.length) return <Empty icon="key">Şifre sıfırlama talebi yok.</Empty>;
   return (
     <div className="table-responsive">
@@ -40,13 +41,13 @@ function ResetRequests({ users, onReset }) {
                       {user && (
                         <BusyButton className="btn btn-outline-warning" onClick={async () => {
                           if (await onReset(user)) {
-                            await api.post(`/api/v1/users/password-reset-requests/${r.id}/close`, { status: 'Done' });
+                            await api.post(`/v3/api/users/password-reset-requests/${r.id}/close`, { status: 'Done' });
                             await reload();
                           }
                         }}><i className="bi bi-key me-1" />Şifre sıfırla</BusyButton>
                       )}
                       <BusyButton className="btn btn-outline-secondary" onClick={async () => {
-                        await api.post(`/api/v1/users/password-reset-requests/${r.id}/close`, { status: 'Dismissed' });
+                        await api.post(`/v3/api/users/password-reset-requests/${r.id}/close`, { status: 'Dismissed' });
                         toast('Talep kapatıldı.', 'info');
                         await reload();
                       }}>Kapat</BusyButton>
@@ -73,7 +74,7 @@ export function UsersSettings() {
   const roleData = roleList.data;
   const { data, loading, reload, error } = useLoad(async () => {
     const query = platform && tenantFilter ? `?tenantId=${encodeURIComponent(tenantFilter)}` : '';
-    const [users, tenants] = await Promise.all([api.get('/api/v1/users' + query), platform ? api.get('/api/v1/tenants') : []]);
+    const [users, tenants] = await Promise.all([api.get('/v3/api/users' + query), platform ? api.get('/v3/api/tenants') : []]);
     return { users, tenants };
   }, [platform, tenantFilter]);
 
@@ -119,7 +120,7 @@ export function UsersSettings() {
       toast('En az bir rol seçin.', 'warning');
       return;
     }
-    const result = await api.post('/api/v1/users', { ...f, tenantId: f.tenantId || null, email: f.email || null, phone: f.phone || null });
+    const result = await api.post('/v3/api/users', { ...f, tenantId: f.tenantId || null, email: f.email || null, phone: f.phone || null });
     report(result?.notification, 'Kullanıcı oluşturuldu.');
     await reload();
   };
@@ -134,7 +135,7 @@ export function UsersSettings() {
       ],
     });
     if (!f) return;
-    await api.patch(`/api/v1/users/${u.id}`, { displayName: f.displayName, email: f.email || '', phone: f.phone || '' });
+    await api.patch(`/v3/api/users/${u.id}`, { displayName: f.displayName, email: f.email || '', phone: f.phone || '' });
     toast('Profil güncellendi.');
     await reload();
   };
@@ -146,7 +147,7 @@ export function UsersSettings() {
       toast('En az bir rol seçin.', 'warning');
       return;
     }
-    await api.patch(`/api/v1/users/${u.id}`, { roles: f.roles });
+    await api.patch(`/v3/api/users/${u.id}`, { roles: f.roles });
     toast('Roller güncellendi.');
     await reload();
   };
@@ -160,7 +161,7 @@ export function UsersSettings() {
       ],
     });
     if (!f) return false;
-    const result = await api.post(`/api/v1/users/${u.id}/reset-password`, f);
+    const result = await api.post(`/v3/api/users/${u.id}/reset-password`, f);
     report(result?.notification, 'Şifre sıfırlandı; kullanıcı ilk girişte değiştirecek.');
     await reload();
     return true;
@@ -214,13 +215,13 @@ export function UsersSettings() {
                             <BusyButton className="btn btn-outline-primary" title="Roller" onClick={() => editRoles(u)}><i className="bi bi-person-badge" /></BusyButton>
                             <BusyButton className="btn btn-outline-warning" title="Şifre sıfırla" onClick={() => resetPassword(u)}><i className="bi bi-key" /></BusyButton>
                             <BusyButton className={`btn btn-outline-${u.isActive ? 'danger' : 'success'}`} title={u.isActive ? 'Pasifleştir' : 'Aktifleştir'} onClick={async () => {
-                              await api.patch(`/api/v1/users/${u.id}`, { isActive: !u.isActive });
+                              await api.patch(`/v3/api/users/${u.id}`, { isActive: !u.isActive });
                               toast('Kullanıcı durumu güncellendi.');
                               await reload();
                             }}><i className={`bi bi-${u.isActive ? 'person-dash' : 'person-check'}`} /></BusyButton>
                             {u.userCode !== session.permissions.userId && <BusyButton className="btn btn-outline-danger" title="Kullanıcıyı sil" onClick={async () => {
                               if (!await dialogs.confirm('Kullanıcıyı sil', `${u.displayName} hesabının erişimi kapanır. Denetim kayıtları saklanır ve hesap tekrar etkinleştirilebilir.`, 'Kullanıcıyı sil', 'danger')) return;
-                              await api.del(`/api/v1/users/${u.id}`);
+                              await api.del(`/v3/api/users/${u.id}`);
                               toast('Kullanıcı erişimi kaldırıldı.');
                               await reload();
                             }}><i className="bi bi-trash" aria-hidden="true" /> Sil</BusyButton>}

@@ -1,29 +1,3 @@
-<<<<<<< Updated upstream
-# GIB Framework WHMCS modülü 1.2.0
-
-WHMCS 9.0.0+, 64 bit PHP 8.2+, cURL ve GIB Framework 6.0.0 `/api/v1` API’si.
-
-1. `gibframework` klasörünü WHMCS `modules/addons/` dizinine kopyalayın. Kurulu bir modülü güncelliyorsanız yeni dosyaları kopyalayıp **Addons → GIB Framework** ekranını açın.
-2. İlgili firma için `ApiClient` rolüyle API anahtarı oluşturup WHMCS cron sürecine `GIBFRAMEWORK_API_KEY` ortam değişkeni olarak verin.
-3. Aynı firmanın `GibPortal` ve `InvoiceApprove` yetkilerine sahip kullanıcısıyla GİB Portal’a bağlanın. Bu kullanıcının geçerli panel JWT’sini cron’a `GIBFRAMEWORK_PORTAL_BEARER` olarak verin. Firma politikası izin veriyorsa `GIBFRAMEWORK_PORTAL_USER` ve `GIBFRAMEWORK_PORTAL_PASSWORD` ile cron JWT alabilir. MFA gereken hesaplarda MFA ile alınmış JWT kullanın. JWT süresi dolmadan yenileyin. Bağlantı testi için aynı değişkenleri WHMCS web sürecine de tanımlayın.
-4. **System Settings → Addon Modules** altında panelin HTTPS kök adresini, Portal ortamını, gerekiyorsa VKN/TCKN özel alan ID’sini ve dövizli faturalar için `USD=<kur> EUR=<kur>` biçiminde TL kurlarını girin. Satış sitesi adı ve adresi boşsa WHMCS firma adı ve sistem adresi kullanılır.
-5. Eski bağımsız `includes/hooks/gibframework.php` kancası kullanılıyorsa kapatın ve yalnız o kancayla gönderilmiş geçmiş faturaları karşılaştırın. Mevcut modül kuyruğu ve belge eşleştirmeleri yükseltmede korunur.
-6. **API ve istekler → Bağlantıyı test et** ile doğrulayın, otomatik aktarımı açın ve WHMCS cron’unun çalıştığını kontrol edin.
-
-## Fatura akışı
-
-- Cron, toplamı sıfırdan büyük `Paid` faturaları işler. GİB Portal bağlantısı geri geldiğinde kuyruk devam eder. Faturanın aktarımı aynı idempotency anahtarıyla tekrar denenebilir.
-- Modül faturayı taslak olarak oluşturur ve doğrulamaya gönderir. Onaydan sonra uygun e-Arşiv belgesi için GİB Portal taslağı açılır ve belge `Signing` durumunda imza bekler. e-Fatura panelde `Approved` durumunda imza bekler.
-- Satış sitesi adı ve adresi ile WHMCS fatura numarası ve mevcut ödeme/fatura tarihleri yeni faturaların notlarına eklenir. Önceden aktarılmış belgelere geriye dönük yazılmaz.
-- Vergi, tutar veya uyum doğrulaması başarısızsa fatura incelemeye alınır. Paneldeki taslağı inceleyip doğrulama ve onay akışına tekrar alın. İmzalama, SMS onayı ve nihai iletim paneldeki yetkili kullanıcıya aittir.
-- Geçmiş kayıtların tutarı WHMCS faturasından, alıcı bilgisi güncel WHMCS müşteri profilinden okunur. Profil değişikliği ve tarihsel döviz kuru gerektiren kayıtları aktarım öncesinde kontrol edin.
-
-## Yönetim ekranı
-
-**Faturalar** bölümünde ödeme ve belge durumları, belge numarası ve son sorgulama tarihi görünür. **API ve istekler** bölümünde bağlantı testi ve son isteklerin HTTP sonucu, gecikmesi, zaman bilgisi ve hata kodu bulunur. İstek ve yanıt gövdeleriyle kimlik bilgileri günlüğe yazılmaz.
-
-Bootstrap 5.3.9 ve Türkçe karakterleri içeren Inter ile Instrument Sans fontları modülle birlikte gelir. [WHMCS Addon Module belgeleri](https://developers.whmcs.com/addon-modules) · [Bootstrap 5](https://getbootstrap.com/docs/5.3/getting-started/download/)
-=======
 # GIB Framework · WHMCS eklenti modülü (2.3.2)
 
 Ödenen WHMCS faturalarını GIB Framework paneline **imzalı webhook** ile aktarır ve fatura durumlarını
@@ -35,7 +9,7 @@ kanca dosyasının yerini alır; ek olarak kuyruk, yeniden deneme, döviz çevir
 ```
 WHMCS fatura "Ödendi"
   └─ InvoicePaid kancası → kuyruk (mod_gibframework_queue) → hemen gönderim
-       POST https://PANEL/api/v1/hooks/{entegrasyon-id}
+       POST https://PANEL/v3/api/hooks/{entegrasyon-id}
        X-GibFramework-Signature: sha256=HMAC_SHA256(imza anahtarı, gövde)
   └─ başarısızsa WHMCS cron'u (AfterCronJob) artan bekleme ile yeniden dener
 
@@ -62,7 +36,7 @@ kullanarak geç gelen veya tekrarlanan durum bildirimlerinin son durumun üzerin
 2. **WHMCS › Sistem Ayarları › Eklenti Modülleri › GIB Framework › Etkinleştir.**
 3. GIB Framework panelinde **Ayarlar › Entegrasyonlar › WHMCS** sayfasında **Etkin**'i açıp kaydedin.
    **Kurulum** kutusundan şu iki değeri kopyalayın:
-   - **Gelen adres (webhook URL)** → `https://…/api/v1/hooks/xxxxxxxx-xxxx-…`
+   - **Gelen adres (webhook URL)** → `https://…/v3/api/hooks/xxxxxxxx-xxxx-…`
    - **İmza anahtarı · X-GibFramework-Signature** → `gfs_…`
 4. WHMCS'te modülün **Yapılandır** ekranına bu iki değeri girin, **Otomatik aktarım**'ı açın,
    yönetici rolünüze erişim izni verin ve kaydedin.
@@ -78,7 +52,7 @@ kullanarak geç gelen veya tekrarlanan durum bildirimlerinin son durumun üzerin
 | Ayar | Açıklama |
 | --- | --- |
 | Otomatik aktarım | Kapalıyken hiçbir fatura gönderilmez, kuyruk korunur. |
-| Gelen adres (webhook URL) | Paneldeki WHMCS entegrasyonunun gelen adresi. Biçim: `https://HOST/api/v1/hooks/{uuid}` |
+| Gelen adres (webhook URL) | Paneldeki WHMCS entegrasyonunun gelen adresi. Biçim: `https://HOST/v3/api/hooks/{uuid}` |
 | İmza anahtarı | Paneldeki `gfs_` ile başlayan anahtar. Panelde yenilenirse buraya da girilmelidir. |
 | TCKN / VKN müşteri özel alanı | Özel alan adı (varsayılan `TC Kimlik / Vergi No`) veya ID'si. Boşsa WHMCS Tax ID, o da boşsa `11111111111`. |
 | Vergi dairesi özel alanı | İsteğe bağlı; kurumsal alıcının vergi dairesi. |
@@ -156,7 +130,7 @@ okuyup uyarıda gösterir; bu IP'yi izin listesine eklemeniz yeterlidir.
 | `CONFIG_SIGNING_SECRET_MISSING` / `CONFIG_SIGNING_SECRET` | İmza anahtarı boş / hatalı | `gfs_…` anahtarını girin |
 | `SIGNATURE_REJECTED` (HTTP 401) | Anahtar paneldekiyle aynı değil | Panelde anahtar yenilendiyse modüle de girin |
 | `PANEL_IP_DENIED` (HTTP 403) | Panelin **site geneli (Platform)** IP kuralları WHMCS sunucusunu engelliyor (firma IP listesi webhook'lara uygulanmaz) | Süper yönetici ile Ayarlar › Güvenlik › IP erişimi ("Site genelinde geçerli kurallar") listesine WHMCS IP'sini ekleyin; ekrandaki IP'yi kullanın |
-| `CLOUDFLARE_BLOCKED` (HTTP 403) | Panelin önündeki Cloudflare (Bot Fight Mode / WAF) isteği engelledi | Cloudflare › Security › WAF › Custom rules: `URI Path starts with /api/v1/hooks/` → **Skip** (Bot Fight Mode / Super Bot Fight Mode / WAF managed rules) veya WHMCS IP'si için IP Access Rule → Allow |
+| `CLOUDFLARE_BLOCKED` (HTTP 403) | Panelin önündeki Cloudflare (Bot Fight Mode / WAF) isteği engelledi | Cloudflare › Security › WAF › Custom rules: `URI Path starts with /v3/api/hooks/` → **Skip** (Bot Fight Mode / Super Bot Fight Mode / WAF managed rules) veya WHMCS IP'si için IP Access Rule → Allow |
 | `HTTP_403` | Başka bir güvenlik katmanı reddetti | Sunucu güvenlik duvarı / ters vekil kurallarını kontrol edin |
 | `INTEGRATION_DISABLED` (HTTP 404) | Panel entegrasyonu kapalı / silinmiş | Panelde **Etkin** yapıp kaydedin |
 | `FRAMEWORK_CONNECTION` | Panele bağlanılamadı | DNS, SSL, güvenlik duvarı |
@@ -179,4 +153,3 @@ yerine paneldeki WHMCS entegrasyonunun imzalı webhook'unu kullanır:
   hatası yüzünden bekleyen faturalar sıfırlanır ve yeni akışla hemen denenir. Daha önce aktarılmış faturaların eşleşmesi korunur.
 - Kimlik bilgisi JSON dosyası artık gerekmez; sunucudan silebilirsiniz.
 - Onay ve imza artık panelde yapılır (otomatik onaya gönderme panel ayarıdır).
->>>>>>> Stashed changes

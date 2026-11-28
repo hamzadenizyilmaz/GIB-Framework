@@ -15,7 +15,7 @@ using GIBFramework.Services.TaxOffices;
 namespace GIBFramework.Controllers;
 
 [ApiController]
-[Route("api/v1/tenants")]
+[Route("v3/api/tenants")]
 [Authorize]
 public sealed class TenantsController(ITenantRepository tenants, IAuditTrail audit, ITenantContext context, IClock clock) : ControllerBase
 {
@@ -109,7 +109,7 @@ public sealed class TenantsController(ITenantRepository tenants, IAuditTrail aud
 }
 
 [ApiController]
-[Route("api/v1/taxpayers")]
+[Route("v3/api/taxpayers")]
 [Authorize]
 public sealed class TaxpayersController(ICustomerRepository customers, ITenantContext context) : ControllerBase
 {
@@ -141,7 +141,7 @@ public sealed class TaxpayersController(ICustomerRepository customers, ITenantCo
 }
 
 [ApiController]
-[Route("api/v1/tax-offices")]
+[Route("v3/api/tax-offices")]
 [Authorize]
 public sealed class TaxOfficesController(ITaxOfficeRepository repository, TaxOfficeImportService imports, IClock clock) : ControllerBase
 {
@@ -173,7 +173,7 @@ public sealed class TaxOfficesController(ITaxOfficeRepository repository, TaxOff
 }
 
 [ApiController]
-[Route("api/v1/incoming-invoices")]
+[Route("v3/api/incoming-invoices")]
 [Authorize(Policy = Policies.IncomingManage)]
 public sealed class IncomingInvoicesController(IncomingInvoiceService service) : ControllerBase
 {
@@ -200,7 +200,7 @@ public sealed class IncomingInvoicesController(IncomingInvoiceService service) :
 }
 
 [ApiController]
-[Route("api/v1/audit")]
+[Route("v3/api/audit")]
 [Authorize(Policy = Policies.AuditRead)]
 public sealed class AuditController(IAuditTrail audit, ITenantContext context) : ControllerBase
 {
@@ -218,12 +218,51 @@ public sealed class AuditController(IAuditTrail audit, ITenantContext context) :
         [FromQuery] int take = 100, [FromQuery] long? before = null, [FromQuery] bool platform = false, CancellationToken ct = default) =>
         Ok(await audit.ListAsync(AuditTenant(platform), entityId, take, before, ct, userId, action, role, from, until, result));
 
+    [HttpGet("export")]
+    public async Task<IActionResult> Export([FromQuery] string format = "xlsx", [FromQuery] string? entityId = null, [FromQuery] string? userId = null,
+        [FromQuery] string? action = null, [FromQuery] string? role = null, [FromQuery] DateTimeOffset? from = null, [FromQuery] DateTimeOffset? until = null,
+        [FromQuery] string? result = null, [FromQuery] bool platform = false, CancellationToken ct = default)
+    {
+        var items = await audit.ListAsync(AuditTenant(platform), entityId, 2000, null, ct, userId, action, role, from, until, result);
+        string[] headers = ["#", "Zaman", "Kullanıcı", "İşlem", "Nesne", "Kayıt Kimliği", "Sonuç", "IP Adresi"];
+        if (string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            var pdfRows = items.Select(e => (IReadOnlyList<string>)
+            [
+                e.Sequence.ToString(),
+                TurkeyTime.ToTurkey(e.TimestampUtc).ToString("dd.MM.yyyy HH:mm:ss"),
+                e.UserId ?? "-",
+                e.Action,
+                e.EntityType,
+                e.EntityId ?? "-",
+                e.Result,
+                e.Ip ?? "-",
+            ]).ToList();
+            return File(Services.Documents.ExportService.BuildTablePdf("Denetim İzi & Kullanıcı İşlem Raporu", $"{items.Count} kayıt", headers, pdfRows),
+                "application/pdf", "denetim-izi.pdf");
+        }
+
+        var xlsxRows = items.Select(e => (IReadOnlyList<object?>)
+        [
+            e.Sequence,
+            e.TimestampUtc,
+            e.UserId ?? "-",
+            e.Action,
+            e.EntityType,
+            e.EntityId ?? "-",
+            e.Result,
+            e.Ip ?? "-",
+        ]).ToList();
+        return File(Services.Documents.ExportService.BuildXlsx("Denetim İzi", headers, xlsxRows),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "denetim-izi.xlsx");
+    }
+
     [HttpGet("verify")]
     public async Task<IActionResult> Verify([FromQuery] bool platform, CancellationToken ct) => Ok(await audit.VerifyAsync(AuditTenant(platform), ct));
 }
 
 [ApiController]
-[Route("api/v1")]
+[Route("v3/api")]
 [Authorize]
 public sealed class DocumentsController(ISigningCertificateProvider certificates, IClock clock) : ControllerBase
 {
@@ -240,24 +279,31 @@ public sealed class DocumentsController(ISigningCertificateProvider certificates
     [HttpGet("certificates/current")]
     public IActionResult Certificate()
     {
-        var cert = certificates.GetSigningCertificate();
-        return Ok(new
+        try
         {
-            mode = certificates.Mode,
-            cert.Subject,
-            cert.Issuer,
-            cert.SerialNumber,
-            cert.Thumbprint,
-            validFrom = cert.NotBefore,
-            validTo = cert.NotAfter,
-            daysLeft = CertificateExpiryMonitor.DaysLeft(cert.NotAfter, clock.UtcNow),
-        });
+            var cert = certificates.GetSigningCertificate();
+            return Ok(new
+            {
+                mode = certificates.Mode,
+                cert.Subject,
+                cert.Issuer,
+                cert.SerialNumber,
+                cert.Thumbprint,
+                validFrom = cert.NotBefore,
+                validTo = cert.NotAfter,
+                daysLeft = CertificateExpiryMonitor.DaysLeft(cert.NotAfter, clock.UtcNow),
+            });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
+        {
+            return NotFound(new { code = "CERTIFICATE_NOT_CONFIGURED", title = ex.Message });
+        }
     }
 }
 
 #if DEBUG
 [ApiController]
-[Route("api/v1/dev")]
+[Route("v3/api/dev")]
 [AllowAnonymous]
 public sealed class DevAuthController(TokenService tokens, JwtOptions options, IHostEnvironment environment) : ControllerBase
 {

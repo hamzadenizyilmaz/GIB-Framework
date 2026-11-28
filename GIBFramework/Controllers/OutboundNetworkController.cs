@@ -5,9 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace GIBFramework.Controllers;
 
-/// <summary>Panelin bağlanabileceği webhook ve SMTP sunucuları (site geneli, yalnızca platform yöneticisi).</summary>
 [ApiController]
-[Route("api/v1/settings/outbound-network")]
+[Route("v3/api/settings/outbound-network")]
 [Authorize(Policy = Policies.PlatformAdmin, AuthenticationSchemes = "Bearer")]
 public sealed class OutboundNetworkController(OutboundNetwork network, IAuditTrail audit) : ControllerBase
 {

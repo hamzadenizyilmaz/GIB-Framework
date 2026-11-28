@@ -85,11 +85,6 @@ public sealed class ComplianceOptions
 
     public bool AllowUnapprovedRules { get; set; }
 
-    /// <summary>
-    /// Onaylı (veya kullanılabilir) belge türü kuralı uygulanamadığında belge türünü tarafların hesap türüne göre belirler:
-    /// alıcı ve satıcı e-Fatura kayıtlı → e-Fatura; alıcı kayıtlı değil ve satıcı e-Arşiv kullanıcısı → e-Arşiv.
-    /// Karar engelleyici olmayan bir uyarıyla kayda geçer.
-    /// </summary>
     public bool AccountTypeRouting { get; set; } = true;
 
     public string SeedPath { get; set; } = "DAL/Seed";
@@ -193,11 +188,23 @@ public sealed class AppOptions
 
     public string PublicUrl { get; set; } = "https://framework.hamzadenizyilmaz.com.tr";
 
+    public string InvoiceViewUrl { get; set; } = string.Empty;
+
+    public bool IsolateInvoiceDomain { get; set; } = true;
+
+    public bool ExemptPublicInvoiceFromIpList { get; set; } = true;
+
     public string BaseUrl => PublicUrl.TrimEnd('/');
+
+    public string PublicInvoiceBaseUrl => string.IsNullOrWhiteSpace(InvoiceViewUrl)
+        ? BaseUrl
+        : InvoiceViewUrl.Trim().TrimEnd('/');
 }
 
 public sealed class PlatformSmtpOptions
 {
+    public bool? Enabled { get; set; }
+
     public string Host { get; set; } = string.Empty;
 
     public int Port { get; set; } = 587;
@@ -217,11 +224,15 @@ public sealed class PlatformSmtpOptions
 
 public sealed class PlatformSmsOptions
 {
+    public bool? Enabled { get; set; }
+
     public string UserCode { get; set; } = string.Empty;
 
     public string Password { get; set; } = string.Empty;
 
     public string Header { get; set; } = string.Empty;
+
+    public string Encoding { get; set; } = "TR";
 }
 
 public sealed class MessagingOptions

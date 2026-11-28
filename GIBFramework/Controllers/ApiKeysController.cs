@@ -5,7 +5,7 @@ using GIBFramework.Services.Auth;
 namespace GIBFramework.Controllers;
 
 [ApiController]
-[Route("api/v1/api-keys")]
+[Route("v3/api/api-keys")]
 [Authorize(Policy = Policies.ApiKeyManage)]
 public sealed class ApiKeysController(ApiKeyService keys) : ControllerBase
 {

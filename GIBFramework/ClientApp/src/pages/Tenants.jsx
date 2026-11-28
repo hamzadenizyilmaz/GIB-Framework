@@ -8,7 +8,7 @@ export function Tenants() {
   const dialogs = useDialogs();
   const toast = useToast();
   const navigate = useNavigate();
-  const { data: rows, loading, error, reload } = useLoad(() => api.get('/api/v1/tenants'), []);
+  const { data: rows, loading, error, reload } = useLoad(() => api.get('/v3/api/tenants'), []);
 
   const create = async () => {
     const f = await dialogs.form({
@@ -31,7 +31,7 @@ export function Tenants() {
       ],
     });
     if (!f) return;
-    await api.post('/api/v1/tenants', {
+    await api.post('/v3/api/tenants', {
       name: f.name,
       profile: {
         taxId: f.taxId, kind: f.taxId.length === 11 ? 'NaturalPerson' : 'LegalEntity', regime: f.regime, title: f.title,

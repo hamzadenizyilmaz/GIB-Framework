@@ -30,7 +30,7 @@ export function LegalStrip({ className = '' }) {
           <a href="/swagger" target="_blank" rel="noopener noreferrer"><i className="bi bi-braces me-1" />Swagger API Dokümantasyonu</a>
           <a href="/redoc" target="_blank" rel="noopener noreferrer"><i className="bi bi-book me-1" />ReDoc API Dokümantasyonu</a>
         </nav>
-        <span className="legal-strip-copy">Telif Hakları 2019-2026 - Hamza Deniz Yılmaz</span>
+        <span className="legal-strip-copy">GIB Framework v7.0.0 · Telif Hakları 2019-2026 - Hamza Deniz Yılmaz</span>
         <a className="legal-strip-repo" href={REPO_URL} target="_blank" rel="noopener noreferrer">
           <i className="bi bi-github me-1" />GitHub Repos: {REPO_URL.replace('https://', '')}
         </a>

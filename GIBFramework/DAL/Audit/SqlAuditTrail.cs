@@ -35,6 +35,20 @@ public sealed class SqlAuditTrail(SqlConnectionFactory connections, ITenantConte
         AppendCoreAsync(tenantId, userCode, userCode is null ? ActorType.System : ActorType.User, entry, null, system: false,
             cancellationToken, roles, ip);
 
+    internal Task<AuditEvent> AppendQueuedAsync(
+        Guid tenantId,
+        string? userId,
+        ActorType actorType,
+        string? ip,
+        string? userAgent,
+        string? correlationId,
+        string? traceId,
+        IReadOnlyList<string> roles,
+        AuditEntry entry,
+        DateTimeOffset timestampUtc,
+        CancellationToken cancellationToken) =>
+        AppendCoreAsync(tenantId, userId, actorType, entry, null, system: false, cancellationToken, roles, ip, userAgent, correlationId, traceId, timestampUtc);
+
     public async Task<IReadOnlyList<AuditEvent>> ListAsync(Guid tenantId, string? entityId, int take, long? beforeSequence,
         CancellationToken cancellationToken, string? userId = null, string? action = null, string? role = null,
         DateTimeOffset? from = null, DateTimeOffset? until = null, string? result = null)
@@ -63,20 +77,23 @@ public sealed class SqlAuditTrail(SqlConnectionFactory connections, ITenantConte
         await using var connection = await connections.OpenForTenantAsync(tenantId, cancellationToken);
         await using var cmd = connection.Command("SELECT * FROM dbo.AuditEvents WHERE TenantId = @t ORDER BY Sequence");
         cmd.With("@t", tenantId);
-        var events = await ReadAsync(cmd, cancellationToken);
+        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
 
+        var count = 0;
         var previous = string.Empty;
-        foreach (var e in events)
+        while (await r.ReadAsync(cancellationToken))
         {
+            count++;
+            var e = ReadEvent(r);
             if (e.PreviousHash != previous || e.ComputeHash() != e.Hash)
             {
-                return new AuditChainVerification(tenantId, events.Count, false, e.Sequence, previous);
+                return new AuditChainVerification(tenantId, count, false, e.Sequence, previous);
             }
 
             previous = e.Hash;
         }
 
-        return new AuditChainVerification(tenantId, events.Count, true, null, previous.Length == 0 ? null : previous);
+        return new AuditChainVerification(tenantId, count, true, null, previous.Length == 0 ? null : previous);
     }
 
     private async Task<AuditEvent> AppendCoreAsync(
@@ -88,7 +105,11 @@ public sealed class SqlAuditTrail(SqlConnectionFactory connections, ITenantConte
         bool system,
         CancellationToken cancellationToken,
         IReadOnlyList<string>? actorRoles = null,
-        string? actorIp = null)
+        string? actorIp = null,
+        string? actorUserAgent = null,
+        string? actorCorrelationId = null,
+        string? actorTraceId = null,
+        DateTimeOffset? timestampUtc = null)
     {
         SqlConnection? owned = null;
         SqlTransaction? ownedTx = null;
@@ -129,11 +150,11 @@ public sealed class SqlAuditTrail(SqlConnectionFactory connections, ITenantConte
                 Action = entry.Action,
                 EntityType = entry.EntityType,
                 EntityId = entry.EntityId,
-                TimestampUtc = clock.UtcNow,
+                TimestampUtc = timestampUtc ?? clock.UtcNow,
                 Ip = system ? null : actorIp ?? context.Ip ?? request?.Connection.RemoteIpAddress?.ToString(),
-                UserAgent = system ? null : Truncate(context.UserAgent ?? request?.Request.Headers.UserAgent.ToString(), 400),
-                CorrelationId = context.CorrelationId ?? request?.Items[Middleware.CorrelationIdMiddleware.ItemKey] as string,
-                TraceId = Activity.Current?.TraceId.ToString(),
+                UserAgent = system ? null : Truncate(actorUserAgent ?? context.UserAgent ?? request?.Request.Headers.UserAgent.ToString(), 400),
+                CorrelationId = actorCorrelationId ?? context.CorrelationId ?? request?.Items[Middleware.CorrelationIdMiddleware.ItemKey] as string,
+                TraceId = actorTraceId ?? Activity.Current?.TraceId.ToString(),
                 Result = entry.Result,
                 FailureReason = entry.FailureReason,
                 DataJson = !system && roles.Count > 0
@@ -186,29 +207,31 @@ public sealed class SqlAuditTrail(SqlConnectionFactory connections, ITenantConte
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await r.ReadAsync(cancellationToken))
         {
-            list.Add(new AuditEvent
-            {
-                Sequence = r.Get<long>("Sequence"),
-                EventId = r.Get<Guid>("EventId"),
-                TenantId = r.Get<Guid>("TenantId"),
-                UserId = r.GetNullableString("UserId"),
-                ActorType = Enum.Parse<ActorType>(r.Get<string>("ActorType")),
-                Action = r.Get<string>("Action"),
-                EntityType = r.Get<string>("EntityType"),
-                EntityId = r.GetNullableString("EntityId"),
-                TimestampUtc = r.Get<DateTimeOffset>("TimestampUtc"),
-                Ip = r.GetNullableString("Ip"),
-                UserAgent = r.GetNullableString("UserAgent"),
-                CorrelationId = r.GetNullableString("CorrelationId"),
-                TraceId = r.GetNullableString("TraceId"),
-                Result = r.Get<string>("Result"),
-                FailureReason = r.GetNullableString("FailureReason"),
-                DataJson = r.GetNullableString("DataJson"),
-                PreviousHash = r.Get<string>("PreviousHash"),
-                Hash = r.Get<string>("Hash"),
-            });
+            list.Add(ReadEvent(r));
         }
 
         return list;
     }
+
+    private static AuditEvent ReadEvent(SqlDataReader r) => new()
+    {
+        Sequence = r.Get<long>("Sequence"),
+        EventId = r.Get<Guid>("EventId"),
+        TenantId = r.Get<Guid>("TenantId"),
+        UserId = r.GetNullableString("UserId"),
+        ActorType = Enum.Parse<ActorType>(r.Get<string>("ActorType")),
+        Action = r.Get<string>("Action"),
+        EntityType = r.Get<string>("EntityType"),
+        EntityId = r.GetNullableString("EntityId"),
+        TimestampUtc = r.Get<DateTimeOffset>("TimestampUtc"),
+        Ip = r.GetNullableString("Ip"),
+        UserAgent = r.GetNullableString("UserAgent"),
+        CorrelationId = r.GetNullableString("CorrelationId"),
+        TraceId = r.GetNullableString("TraceId"),
+        Result = r.Get<string>("Result"),
+        FailureReason = r.GetNullableString("FailureReason"),
+        DataJson = r.GetNullableString("DataJson"),
+        PreviousHash = r.Get<string>("PreviousHash"),
+        Hash = r.Get<string>("Hash"),
+    };
 }

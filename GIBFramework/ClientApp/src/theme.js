@@ -45,7 +45,7 @@ export function applyAppearance(value = readAppearance()) {
   root.style.setProperty('--bs-link-hover-color', theme === 'dark' ? '#d7efe9' : accent.dark);
   root.classList.toggle('density-compact', value.density === 'compact');
   root.classList.toggle('layout-boxed', value.width === 'boxed');
-  // "Sıkı" yoğunluk kendi yazı boyutunu kullanır; kullanıcı ayrıca boyut seçtiyse o geçerlidir.
+
   root.style.fontSize = value.fontSize === 'md' || !FONT_SIZES[value.fontSize] ? '' : `${FONT_SIZES[value.fontSize]}px`;
   root.classList.toggle('reduce-motion', Boolean(value.reduceMotion));
   root.classList.toggle('high-contrast', Boolean(value.contrast));

@@ -15,6 +15,8 @@ public static class Invariant
 {
     public static string Amount(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
+    public static string UnitPrice(decimal value) => value.ToString("0.00######", CultureInfo.InvariantCulture);
+
     public static string Number(decimal value) => value.ToString("0.########", CultureInfo.InvariantCulture);
 
     public static string Date(DateOnly value) => value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

@@ -28,7 +28,7 @@ function Import() {
     data.append('sourceUrl', sourceUrl);
     if (publishedAt) data.append('publishedAt', publishedAt);
     try {
-      const r = await api.upload('/api/v1/tax-offices/imports', data);
+      const r = await api.upload('/v3/api/tax-offices/imports', data);
       setError(null);
       setResult(r);
       setSnapshotId(r.snapshot.id);
@@ -64,7 +64,7 @@ function Import() {
         <div className="col-md-3"><label className="form-label" htmlFor="eff">Geçerlilik başlangıcı</label><input className="form-control" type="date" id="eff" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} /></div>
         <div className="col-md-3 d-grid">
           <BusyButton className="btn btn-success" disabled={!/^[0-9a-fA-F-]{36}$/.test(snapshotId)} onClick={async () => {
-            await api.post(`/api/v1/tax-offices/imports/${snapshotId}/approve`, { effectiveFrom });
+            await api.post(`/v3/api/tax-offices/imports/${snapshotId}/approve`, { effectiveFrom });
             toast('Vergi dairesi listesi uygulandı.');
           }}><i className="bi bi-check2-all me-1" />Onayla ve uygula</BusyButton>
         </div>
@@ -80,7 +80,7 @@ export function TaxOffices() {
   const [q, setQ] = useState('');
   const [province, setProvince] = useState('');
   const [type, setType] = useState('');
-  const { data: rows, loading, error } = useLoad(() => api.get('/api/v1/tax-offices?take=2000'), []);
+  const { data: rows, loading, error } = useLoad(() => api.get('/v3/api/tax-offices?take=2000'), []);
 
   const provinces = useMemo(() => [...new Set((rows || []).map((v) => v.data.provinceName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr')), [rows]);
   const types = useMemo(() => [...new Set((rows || []).map((v) => v.data.officeType))], [rows]);

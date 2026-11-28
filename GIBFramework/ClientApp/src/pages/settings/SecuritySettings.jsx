@@ -22,7 +22,7 @@ function OptionSelect({ id, value, onChange, options, render, emptyLabel, disabl
 }
 
 function MfaCoverage() {
-  const { data: users, loading } = useLoad(() => api.get('/api/v1/users'), []);
+  const { data: users, loading } = useLoad(() => api.get('/v3/api/users'), []);
   if (loading) return <Spinner />;
   const active = (users || []).filter((u) => u.isActive);
   const missing = active.filter((u) => !u.totpEnabled);
@@ -54,7 +54,7 @@ function SecurityForm() {
   const session = useSession();
   const toast = useToast();
   const dialogs = useDialogs();
-  const { data, loading, error, reload } = useLoad(() => api.get('/api/v1/settings/security'), [session.tenant?.id]);
+  const { data, loading, error, reload } = useLoad(() => api.get('/v3/api/settings/security'), [session.tenant?.id]);
   const [form, setForm] = useState(null);
   const [saveError, setSaveError] = useState(null);
   const canEdit = session.can('SecurityManage');
@@ -74,7 +74,7 @@ function SecurityForm() {
       return;
     }
     try {
-      await api.put('/api/v1/settings/security', {
+      await api.put('/v3/api/settings/security', {
         requireTotp: form.requireTotp,
         sessionMinutes: form.sessionMinutes,
         idleLogoutMinutes: form.idleLogoutMinutes || 0,
@@ -151,7 +151,7 @@ function SecurityForm() {
 
 export function IpAccessSettings() {
   const toast = useToast();
-  const { data, loading, error, reload } = useLoad(() => api.get('/api/v1/settings/ip-access'), []);
+  const { data, loading, error, reload } = useLoad(() => api.get('/v3/api/settings/ip-access'), []);
   const [form, setForm] = useState(null);
   const [entry, setEntry] = useState('');
   const [kind, setKind] = useState('allow');
@@ -160,7 +160,7 @@ export function IpAccessSettings() {
     if (data) setForm({ enabled: Boolean(data.enabled), allow: data.allow || [], deny: data.deny || [] });
   }, [data]);
   const save = async () => {
-    const result = await api.put('/api/v1/settings/ip-access', form);
+    const result = await api.put('/v3/api/settings/ip-access', form);
     setForm({ enabled: result.enabled, allow: result.allow, deny: result.deny });
     toast('IP erişim ayarları kaydedildi.');
   };
@@ -281,13 +281,13 @@ function HostList({ id, title, help, placeholder, hosts, onChange }) {
 
 export function OutboundNetworkSettings() {
   const toast = useToast();
-  const { data, loading, error, reload } = useLoad(() => api.get('/api/v1/settings/outbound-network'), []);
+  const { data, loading, error, reload } = useLoad(() => api.get('/v3/api/settings/outbound-network'), []);
   const [form, setForm] = useState(null);
   useEffect(() => {
     if (data) setForm({ webhookHosts: data.webhookHosts || [], smtpHosts: data.smtpHosts || [] });
   }, [data]);
   const save = async () => {
-    const result = await api.put('/api/v1/settings/outbound-network', form);
+    const result = await api.put('/v3/api/settings/outbound-network', form);
     setForm({ webhookHosts: result.webhookHosts, smtpHosts: result.smtpHosts });
     toast('Dış bağlantı izinleri kaydedildi.');
   };

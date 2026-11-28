@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Caching.Memory;
 using GIBFramework.Base.Extensions;
 using GIBFramework.Models.Identity;
 
@@ -21,8 +23,12 @@ public interface IUserRepository
     Task<Guid?> GetSecurityStampAsync(string userCode, CancellationToken cancellationToken, string? excludedTenantTaxId = null);
 }
 
-public sealed class UserRepository(SqlConnectionFactory connections) : IUserRepository
+public sealed class UserRepository(SqlConnectionFactory connections, IMemoryCache cache) : IUserRepository
 {
+    private static readonly TimeSpan StampCacheTtl = TimeSpan.FromSeconds(15);
+    private readonly ConcurrentDictionary<string, byte> _excludedKeys = new(StringComparer.Ordinal);
+
+    private sealed record CachedStamp(Guid? Value);
     public async Task<UserAccount?> FindByCodeAsync(string userCode, CancellationToken cancellationToken)
     {
         await using var conn = await connections.OpenSystemAsync(cancellationToken);
@@ -93,18 +99,42 @@ public sealed class UserRepository(SqlConnectionFactory connections) : IUserRepo
         Bind(cmd, user);
         user.RowVersion = await cmd.With("@rv", user.RowVersion).ExecuteScalarAsync(cancellationToken) as byte[]
             ?? throw new ConflictException("USER_CONCURRENCY", "Kullanıcı bilgileri değişti. İşlemi yeniden deneyin.");
+        InvalidateStamp(user.UserCode);
     }
 
     public async Task<Guid?> GetSecurityStampAsync(string userCode, CancellationToken cancellationToken, string? excludedTenantTaxId = null)
     {
+        var norm = Normalize(userCode);
+        var suffix = excludedTenantTaxId ?? "*";
+        _excludedKeys.TryAdd(suffix, 0);
+        var key = StampKey(norm, suffix);
+        if (cache.TryGetValue<CachedStamp>(key, out var cached) && cached is not null)
+        {
+            return cached.Value;
+        }
+
         await using var conn = await connections.OpenSystemAsync(cancellationToken);
         await using var cmd = conn.Command("""
             SELECT u.SecurityStamp FROM dbo.Users u LEFT JOIN dbo.Tenants t ON t.Id = u.TenantId
             WHERE u.UserCode = @c AND u.IsActive = 1
               AND (u.TenantId IS NULL OR (t.IsActive = 1 AND (@excluded IS NULL OR t.TaxId <> @excluded)))
             """);
-        return (Guid?)await cmd.With("@c", Normalize(userCode)).With("@excluded", excludedTenantTaxId).ExecuteScalarAsync(cancellationToken);
+        var stamp = (Guid?)await cmd.With("@c", norm).With("@excluded", excludedTenantTaxId).ExecuteScalarAsync(cancellationToken);
+        cache.Set(key, new CachedStamp(stamp), StampCacheTtl);
+        return stamp;
     }
+
+    private void InvalidateStamp(string userCode)
+    {
+        var norm = Normalize(userCode);
+        cache.Remove(StampKey(norm, "*"));
+        foreach (var suffix in _excludedKeys.Keys)
+        {
+            cache.Remove(StampKey(norm, suffix));
+        }
+    }
+
+    private static string StampKey(string normalizedUserCode, string suffix) => $"ustamp:{normalizedUserCode}:{suffix}";
 
     public static string Normalize(string userCode) => (userCode ?? string.Empty).Trim().ToLowerInvariant();
 

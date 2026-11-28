@@ -1,0 +1,54 @@
+.gibframework-wisecp-box {
+    margin: 12px 0;
+    padding: 12px 16px;
+    border: 1px solid #e6d8ca;
+    border-radius: 10px;
+    background: #fffdfa;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+    color: #181a2f;
+}
+
+.gibframework-wisecp-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: 8px;
+    background: #1c3934;
+    color: #fff !important;
+    font-weight: 600;
+    text-decoration: none !important;
+    white-space: nowrap;
+}
+
+.gibframework-wisecp-btn:hover {
+    background: #132b27;
+}
+
+.gibframework-wisecp-code {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: #f2ebe2;
+    border: 1px solid #cdb5a3;
+    font-family: Consolas, monospace;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #181a2f;
+    user-select: all;
+}
+
+.gibframework-wisecp-wrap {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-left: 8px;
+}

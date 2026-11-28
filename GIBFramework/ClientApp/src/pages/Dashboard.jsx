@@ -75,7 +75,7 @@ function MonthlyChart({ groups, currency }) {
 function TaskList({ task, title, icon, color, empty }) {
   const navigate = useNavigate();
   const [skip, setSkip] = useState(0);
-  const { data, loading, error, reload } = useLoad(() => api.get(`/api/v1/invoices/tasks/${task}?skip=${skip}&take=5`), [task, skip]);
+  const { data, loading, error, reload } = useLoad(() => api.get(`/v3/api/invoices/tasks/${task}?skip=${skip}&take=5`), [task, skip]);
   const items = data?.items || [];
   return (
     <details className="ivory-task">
@@ -115,11 +115,11 @@ export function Dashboard() {
 
   const { data, loading, error, reload } = useLoad(async () => {
     const [groups, page, cert, portal, locations] = await Promise.all([
-      canRead ? api.get('/api/v1/invoices/overview') : null,
-      canRead ? api.get('/api/v1/invoices/page?take=8') : null,
-      api.get('/api/v1/certificates/current').catch(() => null),
-      session.can('GibPortal') && tenantId ? api.get('/api/v1/gib-portal/status').catch(() => null) : null,
-      api.get('/api/v1/locations/status').catch(() => null),
+      canRead ? api.get('/v3/api/invoices/overview') : null,
+      canRead ? api.get('/v3/api/invoices/page?take=8') : null,
+      api.get('/v3/api/certificates/current').catch(() => null),
+      session.can('GibPortal') && tenantId ? api.get('/v3/api/gib-portal/status').catch(() => null) : null,
+      api.get('/v3/api/locations/status').catch(() => null),
     ]);
     return { groups, invoices: page?.items || null, cert, portal, locations };
   }, [tenantId, canRead]);
@@ -185,7 +185,7 @@ export function Dashboard() {
                         <tbody>
                           {invoices.slice(0, 8).map((i) => (
                             <tr key={i.id}>
-                              <td className="mono"><Link to={`/invoices/${i.id}`}>{i.documentNumber || i.draftNumber}</Link></td>
+                              <td className="mono"><Link to={`/invoices/${i.id}`}>{i.documentNumber || i.draftNumber || i.ettn || 'Taslak'}</Link></td>
                               <td>{fmtDate(i.issueDate)}</td>
                               <td><DocTypeBadge type={i.documentType} /></td>
                               <td><div className="invoice-result-customer">{i.customerTitle || i.customerTaxId}</div></td>

@@ -4,7 +4,7 @@ using GIBFramework.Infrastructure.Tenancy;
 
 namespace GIBFramework.Middleware;
 
-public sealed class TenantContextMiddleware(RequestDelegate next, IpAccessPolicy ipAccess)
+public sealed class TenantContextMiddleware(RequestDelegate next, IpAccessPolicy ipAccess, AppOptions appOptions)
 {
     public async Task InvokeAsync(HttpContext context, RequestTenantContext tenant, ITenantRepository tenants)
     {
@@ -14,21 +14,23 @@ public sealed class TenantContextMiddleware(RequestDelegate next, IpAccessPolicy
         if (context.User.Identity?.IsAuthenticated == true)
         {
             var tenantId = context.User.GetTenantId();
-            if (tenantId is { } ownTenant && !ipAccess.Allows(context.Connection.RemoteIpAddress, ownTenant))
+            var exemptPublic = appOptions.ExemptPublicInvoiceFromIpList
+                && context.Request.Path.StartsWithSegments("/f", StringComparison.OrdinalIgnoreCase);
+            if (!exemptPublic && tenantId is { } ownTenant && !ipAccess.Allows(context.Connection.RemoteIpAddress, ownTenant))
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 await context.Response.WriteAsJsonAsync(new { code = "TENANT_IP_ACCESS_DENIED", title = "Bu IP adresinden firmanızın paneline erişilemez." });
                 return;
             }
             if (context.User.IsInRole(Roles.PlatformSuperAdmin)
-                && !context.Request.Path.StartsWithSegments("/api/v1/settings/ip-access", StringComparison.OrdinalIgnoreCase)
+                && !context.Request.Path.StartsWithSegments("/v3/api/settings/ip-access", StringComparison.OrdinalIgnoreCase)
                 && context.Request.Headers.TryGetValue(GibFrameworkHeaders.TenantId, out var value))
             {
                 if (!Guid.TryParse(value.ToString(), out var overrideId) || overrideId == Guid.Empty)
                 {
                     throw new ValidationFailedException("TENANT_OVERRIDE", "Firma kimliği geçersiz.", []);
                 }
-                if (await tenants.GetAsync(overrideId, context.RequestAborted) is not { IsActive: true })
+                if (!await tenants.IsActiveAsync(overrideId, context.RequestAborted))
                 {
                     throw new NotFoundException("Etkin firma bulunamadı.");
                 }

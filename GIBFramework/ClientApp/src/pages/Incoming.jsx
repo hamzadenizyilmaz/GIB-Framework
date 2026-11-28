@@ -12,7 +12,7 @@ export function Incoming() {
   const toast = useToast();
   const fileRef = useRef(null);
   const [result, setResult] = useState(null);
-  const { data: rows, loading, error, reload } = useLoad(() => api.get('/api/v1/incoming-invoices?take=200'), []);
+  const { data: rows, loading, error, reload } = useLoad(() => api.get('/v3/api/incoming-invoices?take=200'), []);
 
   const upload = async () => {
     const file = fileRef.current.files[0];
@@ -21,7 +21,7 @@ export function Incoming() {
       return;
     }
     try {
-      const r = await api.postRaw('/api/v1/incoming-invoices', await file.arrayBuffer(), 'application/xml');
+      const r = await api.postRaw('/v3/api/incoming-invoices', await file.arrayBuffer(), 'application/xml');
       setResult({ invoice: r });
       fileRef.current.value = '';
       await reload();
@@ -80,7 +80,7 @@ export function Incoming() {
                           <div className="btn-group btn-group-sm">
                             {[[true, 'Kabul', 'success'], [false, 'Ret', 'danger']].map(([accept, text, variant]) => (
                               <BusyButton key={text} className={`btn btn-outline-${variant}`} onClick={async () => {
-                                await api.post(`/api/v1/incoming-invoices/${r.id}/decision`, { accept });
+                                await api.post(`/v3/api/incoming-invoices/${r.id}/decision`, { accept });
                                 toast('Karar kaydedildi.');
                                 await reload();
                               }}>{text}</BusyButton>

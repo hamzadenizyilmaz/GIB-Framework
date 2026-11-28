@@ -1,0 +1,86 @@
+.gibframework-woo-box {
+    margin: 16px 0;
+    padding: 14px 18px;
+    border: 1px solid #e6d8ca;
+    border-radius: 10px;
+    background: #fffdfa;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    color: #181a2f;
+}
+
+.gibframework-woo-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.gibframework-woo-meta strong {
+    font-size: 14px;
+    color: #181a2f;
+}
+
+.gibframework-woo-meta span {
+    color: #5c4b41;
+    font-size: 12.5px;
+}
+
+.gibframework-woo-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.gibframework-woo-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 15px;
+    border-radius: 8px;
+    background: #1c3934;
+    color: #fff !important;
+    font-weight: 600;
+    font-size: 13px;
+    text-decoration: none !important;
+    white-space: nowrap;
+}
+
+.gibframework-woo-btn:hover {
+    background: #132b27;
+}
+
+.gibframework-woo-code {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 6px;
+    background: #f2ebe2;
+    border: 1px solid #cdb5a3;
+    font-family: Consolas, monospace;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #181a2f;
+    user-select: all;
+    font-size: 13px;
+}
+
+.gibframework-woo-table-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: #f2ebe2;
+    border: 1px solid #cdb5a3;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: #181a2f;
+    letter-spacing: 0.04em;
+    vertical-align: middle;
+}

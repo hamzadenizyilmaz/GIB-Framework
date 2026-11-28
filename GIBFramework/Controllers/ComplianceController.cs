@@ -9,7 +9,7 @@ namespace GIBFramework.Controllers;
 public sealed record RuleReviewRequest([System.ComponentModel.DataAnnotations.StringLength(1000)] string? Note);
 
 [ApiController]
-[Route("api/v1/compliance")]
+[Route("v3/api/compliance")]
 [Authorize]
 public sealed class ComplianceController(ComplianceEngine engine, ITenantContext tenant, IAuditTrail audit, IClock clock) : ControllerBase
 {
@@ -87,9 +87,9 @@ public sealed class ComplianceController(ComplianceEngine engine, ITenantContext
     public IActionResult Sources() => Ok(engine.RuleSet.Sources);
 
     [HttpGet("tax-definitions")]
-    public IActionResult TaxDefinitions([FromServices] Models.Tax.TaxCatalog catalog, [FromQuery] DateOnly? date)
+    public IActionResult TaxDefinitions([FromServices] Models.Tax.TaxCatalog catalog, [FromServices] IClock clock, [FromQuery] DateOnly? date)
     {
-        var d = date ?? DateOnly.FromDateTime(DateTime.Today);
+        var d = date ?? clock.TurkeyToday;
         return Ok(new
         {
             asOf = d,

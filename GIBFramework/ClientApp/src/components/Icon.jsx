@@ -25,6 +25,8 @@ const icons = {
 };
 
 export function Icon({ name }) {
-  const [src, width, height] = icons[name];
+  const entry = icons[name];
+  if (!entry) return <i className={`bi bi-${name} ivory-bi-icon`} aria-hidden="true" />;
+  const [src, width, height] = entry;
   return <img className="ivory-icon" src={src} width={width} height={height} alt="" aria-hidden="true" />;
 }

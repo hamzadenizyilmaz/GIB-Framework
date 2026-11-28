@@ -2,7 +2,10 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>6.1.1</Version>
+    <Version>7.0.0</Version>
+    <AssemblyVersion>7.0.0.0</AssemblyVersion>
+    <FileVersion>7.0.0.0</FileVersion>
+    <InformationalVersion>7.0.0</InformationalVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>GIBFramework</RootNamespace>
@@ -20,8 +23,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="GIBFramework.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
+    <PackageReference Include="SSH.NET" Version="*" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="9.0.6" />
     <PackageReference Include="Swashbuckle.AspNetCore.ReDoc" Version="9.0.6" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
@@ -42,9 +50,7 @@
     <Content Update="appsettings.*.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
-  <Target Name="ClientAppInstall" Condition="'$(DesignTimeBuild)' != 'true'"
-          Inputs="$(ClientAppDir)package.json;$(ClientAppDir)package-lock.json"
-          Outputs="$(ClientAppDir)node_modules\.gib-install;$(ClientAppDir)node_modules\vite\package.json">
+  <Target Name="ClientAppInstall" Condition="'$(DesignTimeBuild)' != 'true'" Inputs="$(ClientAppDir)package.json;$(ClientAppDir)package-lock.json" Outputs="$(ClientAppDir)node_modules\.gib-install;$(ClientAppDir)node_modules\vite\package.json">
     <Exec Command="node --version" ContinueOnError="true" StandardOutputImportance="low">
       <Output TaskParameter="ExitCode" PropertyName="NodeExitCode" />
     </Exec>

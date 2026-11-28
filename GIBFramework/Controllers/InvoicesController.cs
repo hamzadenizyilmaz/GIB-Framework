@@ -3,16 +3,31 @@ using Microsoft.AspNetCore.Mvc;
 using GIBFramework.DAL.Invoices;
 using GIBFramework.DTOs;
 using GIBFramework.Mapper;
+using GIBFramework.Models.Audit;
+using GIBFramework.Services.Cargo;
+using GIBFramework.Services.Documents;
 using GIBFramework.Services.Invoices;
+using GIBFramework.Services.Orders;
 
 namespace GIBFramework.Controllers;
 
 [ApiController]
-[Route("api/v1/invoices")]
+[Route("v3/api/invoices")]
 [Authorize(Policy = Policies.InvoiceRead)]
-public sealed class InvoicesController(InvoiceService service, IAuthorizationService authorization, ITenantContext context, WorkflowOptions workflow) : ControllerBase
+public sealed class InvoicesController(
+    InvoiceService service,
+    OrderService orderService,
+    CargoService cargoService,
+    Services.Messaging.InvoiceDocumentService documents,
+    IAuditTrail audit,
+    IAuthorizationService authorization,
+    ITenantContext context,
+    WorkflowOptions workflow) : ControllerBase
 {
     private bool Mask => !Policies.Map[Policies.InvoiceFullDocument].Any(User.IsInRole);
+
+    private InvoiceView ToView(Invoice invoice) =>
+        invoice.ToView(Mask, Mask ? null : documents.ResolveAccessCode(invoice), documents.IsShareableForEnvironment(invoice));
 
     private InvoicePage MaskPage(InvoicePage page) => !Mask ? page : page with
     {
@@ -28,39 +43,219 @@ public sealed class InvoicesController(InvoiceService service, IAuthorizationSer
         [FromHeader(Name = GibFrameworkHeaders.IdempotencyKey)] string? idempotencyKey,
         CancellationToken ct)
     {
-        var (invoice, created) = await service.CreateDraftAsync(request.ToDraft(), idempotencyKey, ct, new CustomerCardOptions(request.SaveCustomer, request.CustomerIsEFaturaRegistered));
-        var view = invoice.ToView(Mask);
+        var tenantId = context.TenantId ?? throw new ValidationFailedException("TENANT_REQUIRED", "Firma seçimi zorunludur.", []);
+        var actor = context.RequireUser();
+        var draft = request.ToDraft();
+
+        if (draft.OrderId is { } oid)
+        {
+            var ord = await orderService.GetAsync(tenantId, oid, ct);
+            if (ord.Status is "Cancelled" or "Returned")
+                throw new ConflictException("ORDER_CANCELLED_INVOICE", "İptal veya iade edilmiş sipariş için fatura oluşturulamaz.");
+            if (ord.InvoiceId is not null)
+                throw new ConflictException("ORDER_ALREADY_INVOICED", $"Seçilen sipariş zaten faturalanmış ({ord.InvoiceId}).");
+            draft.OrderNumber ??= ord.OrderNumber;
+            if (ord.CargoShipmentId is { } csId && draft.CargoShipmentId is null)
+            {
+                try
+                {
+                    var ship = await cargoService.GetShipmentAsync(tenantId, csId, ct);
+                    draft.CargoShipmentId = ship.Id;
+                    draft.DeliveryMode ??= "Cargo";
+                    draft.CargoCarrierCode ??= ship.CarrierCode;
+                    draft.CargoCarrierName ??= ship.CarrierName;
+                    draft.CargoTrackingNumber ??= ship.TrackingNumber;
+                }
+                catch (NotFoundException) { }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(draft.CargoCarrierCode) && draft.CargoCarrierCode != "Physical")
+        {
+            var seed = CargoCatalog.All.FirstOrDefault(c => string.Equals(c.Code, draft.CargoCarrierCode, StringComparison.OrdinalIgnoreCase));
+            if (seed is not null)
+            {
+                draft.CargoCarrierName ??= seed.LegalTitle;
+                draft.CargoCarrierTaxId ??= seed.TaxId;
+            }
+        }
+
+        var (invoice, created) = await service.CreateDraftAsync(draft, idempotencyKey, ct, new CustomerCardOptions(request.SaveCustomer, request.CustomerIsEFaturaRegistered));
+        if (created)
+        {
+            if (invoice.OrderId is { } linkedOrderId)
+            {
+                await orderService.AttachInvoiceAsync(tenantId, linkedOrderId, invoice.Id, invoice.DraftNumber ?? invoice.Id.ToString("N"), actor, ct);
+            }
+
+            if (request.CreateCargoShipment
+                && string.Equals(invoice.DeliveryMode, "Cargo", StringComparison.OrdinalIgnoreCase)
+                && invoice.CargoShipmentId is null)
+            {
+                var carrierCode = string.IsNullOrWhiteSpace(invoice.CargoCarrierCode) ? "Kargonomi" : invoice.CargoCarrierCode;
+                var isKargonomi = string.Equals(carrierCode, "Kargonomi", StringComparison.OrdinalIgnoreCase);
+                var shipReq = new CreateCargoShipmentRequest(
+                    invoice.OrderId,
+                    invoice.Id,
+                    carrierCode,
+                    isKargonomi,
+                    isKargonomi,
+                    invoice.Customer.Title,
+                    invoice.Customer.Phone,
+                    invoice.Customer.City,
+                    invoice.Customer.District ?? "Merkez",
+                    string.IsNullOrWhiteSpace(invoice.Customer.FullAddress) ? invoice.Customer.City : invoice.Customer.FullAddress,
+                    1m,
+                    1m,
+                    1);
+                var createdShip = await cargoService.CreateShipmentAsync(tenantId, shipReq, actor, ct);
+                var seed = CargoCatalog.All.FirstOrDefault(c => string.Equals(c.Code, createdShip.CarrierCode, StringComparison.OrdinalIgnoreCase));
+                invoice = await service.AssignCargoMetadataAsync(
+                    invoice.Id,
+                    createdShip.Id,
+                    createdShip.CarrierCode,
+                    createdShip.CarrierName,
+                    seed?.TaxId ?? invoice.CargoCarrierTaxId,
+                    createdShip.TrackingNumber,
+                    ct);
+            }
+        }
+
+        var view = ToView(invoice);
         return created ? CreatedAtAction(nameof(Get), new { id = invoice.Id }, view) : Ok(view);
+    }
+
+    [HttpPut("{id:guid}")]
+    [HttpPost("{id:guid}/update")]
+    [Authorize(Policy = Policies.InvoiceCreate)]
+    public async Task<ActionResult<InvoiceView>> Update(Guid id, [FromBody] CreateInvoiceRequest request, CancellationToken ct)
+    {
+        var draft = request.ToDraft();
+        if (!string.IsNullOrWhiteSpace(draft.CargoCarrierCode) && draft.CargoCarrierCode != "Physical")
+        {
+            var seed = CargoCatalog.All.FirstOrDefault(c => string.Equals(c.Code, draft.CargoCarrierCode, StringComparison.OrdinalIgnoreCase));
+            if (seed is not null)
+            {
+                draft.CargoCarrierName ??= seed.LegalTitle;
+                draft.CargoCarrierTaxId ??= seed.TaxId;
+            }
+        }
+
+        var updated = await service.UpdateDraftAsync(id, draft, ct, new CustomerCardOptions(request.SaveCustomer, request.CustomerIsEFaturaRegistered));
+        return Ok(ToView(updated));
+    }
+
+    private static (DocumentStatus? Status, bool OutgoingOnly) ParseStatusFilter(string? rawStatus, bool outgoingOnly)
+    {
+        if (string.IsNullOrWhiteSpace(rawStatus))
+            return (null, outgoingOnly);
+
+        var trimmed = rawStatus.Trim();
+        if (string.Equals(trimmed, "Transmitted", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "Outgoing", StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, true);
+        }
+
+        if (Enum.TryParse<DocumentStatus>(trimmed, ignoreCase: true, out var parsed))
+            return (parsed, outgoingOnly);
+
+        throw new ValidationFailedException("INVOICE_STATUS_INVALID", $"Geçersiz fatura durum filtresi: '{trimmed}'.", []);
     }
 
     [HttpGet]
     public async Task<IReadOnlyList<InvoiceSummary>> List(
-        [FromQuery] DocumentStatus? status,
-        [FromQuery] DateOnly? from,
-        [FromQuery] DateOnly? to,
-        [FromQuery] string? customerTaxId,
-        [FromQuery] EDocumentType? documentType,
-        [FromQuery] string? q,
+        [FromQuery] string? status,
+        [FromQuery] bool outgoingOnly = false,
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] string? customerTaxId = null,
+        [FromQuery] EDocumentType? documentType = null,
+        [FromQuery] InvoiceTypeCode? typeCode = null,
+        [FromQuery] string? q = null,
         [FromQuery] int take = 50,
         [FromQuery] int skip = 0,
-        CancellationToken ct = default) =>
-        MaskPage(await service.ListAsync(new InvoiceQuery(status, from, to, customerTaxId, take, skip, documentType, q), ct)).Items;
+        CancellationToken ct = default)
+    {
+        var (parsedStatus, outOnly) = ParseStatusFilter(status, outgoingOnly);
+        return MaskPage(await service.ListAsync(new InvoiceQuery(parsedStatus, from, to, customerTaxId, take, skip, documentType, q, TypeCode: typeCode, OutgoingOnly: outOnly), ct)).Items;
+    }
 
     [HttpGet("page")]
     public async Task<InvoicePage> Page(
-        [FromQuery] DocumentStatus? status,
-        [FromQuery] DateOnly? from,
-        [FromQuery] DateOnly? to,
-        [FromQuery] string? customerTaxId,
-        [FromQuery] EDocumentType? documentType,
-        [FromQuery] string? q,
+        [FromQuery] string? status,
+        [FromQuery] bool outgoingOnly = false,
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] string? customerTaxId = null,
+        [FromQuery] EDocumentType? documentType = null,
+        [FromQuery] InvoiceTypeCode? typeCode = null,
+        [FromQuery] string? q = null,
         [FromQuery] int take = 50,
         [FromQuery] int skip = 0,
-        CancellationToken ct = default) =>
-        MaskPage(await service.ListAsync(new InvoiceQuery(status, from, to, customerTaxId, take, skip, documentType, q), ct));
+        CancellationToken ct = default)
+    {
+        var (parsedStatus, outOnly) = ParseStatusFilter(status, outgoingOnly);
+        return MaskPage(await service.ListAsync(new InvoiceQuery(parsedStatus, from, to, customerTaxId, take, skip, documentType, q, TypeCode: typeCode, OutgoingOnly: outOnly), ct));
+    }
+
+    [HttpGet("export")]
+    [Authorize(Policy = Policies.ReportExport)]
+    public async Task<IActionResult> Export(
+        [FromQuery] string format = "xlsx",
+        [FromQuery] string? status = null,
+        [FromQuery] bool outgoingOnly = false,
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] string? customerTaxId = null,
+        [FromQuery] EDocumentType? documentType = null,
+        [FromQuery] InvoiceTypeCode? typeCode = null,
+        [FromQuery] string? q = null,
+        CancellationToken ct = default)
+    {
+        var (parsedStatus, outOnly) = ParseStatusFilter(status, outgoingOnly);
+        var page = MaskPage(await service.ListAsync(new InvoiceQuery(parsedStatus, from, to, customerTaxId, InvoiceQuery.MaxTake, 0, documentType, q, TypeCode: typeCode, OutgoingOnly: outOnly), ct));
+        string[] headers = ["Belge No", "ETTN", "Tarih", "Belge Türü", "Tip", "Alıcı", "VKN / TCKN", "Durum", "Tutar", "Para Birimi", "Oluşturan"];
+        await audit.AppendAsync(new AuditEntry("INVOICE_LIST_EXPORTED", "Invoice", format, Data: new { count = page.Items.Count }), null, ct);
+        if (string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            var pdfRows = page.Items.Select(i => (IReadOnlyList<string>)
+            [
+                i.DocumentNumber ?? i.DraftNumber ?? "-",
+                i.Ettn.ToString("D"),
+                i.IssueDate.ToString("dd.MM.yyyy"),
+                i.DocumentType.ToString(),
+                i.TypeCode.ToString(),
+                i.CustomerTitle ?? "-",
+                i.CustomerTaxId,
+                i.Status.ToString(),
+                i.PayableAmount.ToString("N2"),
+                i.Currency,
+                i.CreatedBy,
+            ]).ToList();
+            return File(ExportService.BuildTablePdf("Fatura Listesi", $"{page.Items.Count} fatura", headers, pdfRows), "application/pdf", "faturalar.pdf");
+        }
+
+        var xlsxRows = page.Items.Select(i => (IReadOnlyList<object?>)
+        [
+            i.DocumentNumber ?? i.DraftNumber ?? "-",
+            i.Ettn.ToString("D"),
+            i.IssueDate,
+            i.DocumentType.ToString(),
+            i.TypeCode.ToString(),
+            i.CustomerTitle ?? "-",
+            i.CustomerTaxId,
+            i.Status.ToString(),
+            i.PayableAmount,
+            i.Currency,
+            i.CreatedBy,
+        ]).ToList();
+        return File(ExportService.BuildXlsx("Faturalar", headers, xlsxRows),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "faturalar.xlsx");
+    }
 
     [HttpGet("{id:guid}")]
-    public async Task<InvoiceView> Get(Guid id, CancellationToken ct) => (await service.GetAsync(id, ct)).ToView(Mask);
+    public async Task<InvoiceView> Get(Guid id, CancellationToken ct) => ToView(await service.GetAsync(id, ct));
 
     [HttpGet("overview")]
     public Task<IReadOnlyList<InvoiceOverviewRow>> Overview(CancellationToken ct) => service.OverviewAsync(ct);
@@ -86,7 +281,7 @@ public sealed class InvoicesController(InvoiceService service, IAuthorizationSer
     [HttpGet("{id:guid}/decision")]
     public async Task<ActionResult<DecisionView>> Decision(Guid id, CancellationToken ct)
     {
-        var view = (await service.GetAsync(id, ct)).ToView(Mask);
+        var view = ToView(await service.GetAsync(id, ct));
         return view.Decision is null ? NotFound() : view.Decision;
     }
 
@@ -138,8 +333,22 @@ public sealed class InvoicesController(InvoiceService service, IAuthorizationSer
 
     [HttpGet("{id:guid}/ubl")]
     [Authorize(Policy = Policies.InvoiceFullDocument)]
-    public async Task<IActionResult> Ubl(Guid id, CancellationToken ct) =>
-        File(await service.GetSignedXmlAsync(id, ct), "application/xml", $"{id}.xml");
+    public async Task<IActionResult> Ubl(Guid id, CancellationToken ct)
+    {
+        var invoice = await service.GetAsync(id, ct);
+        var (bytes, _) = await service.GetBestXmlAsync(invoice, ct);
+        return File(bytes, "application/xml", $"{Services.Messaging.InvoiceDocumentService.FileBaseName(invoice)}.xml");
+    }
+
+    [HttpGet("{id:guid}/html")]
+    [Authorize(Policy = Policies.InvoiceFullDocument)]
+    public async Task<IActionResult> Html(Guid id, CancellationToken ct)
+    {
+        var invoice = await service.GetAsync(id, ct);
+        var html = await documents.RenderDeliveryHtmlAsync(invoice, publicView: false, token: null, ct);
+        return File(System.Text.Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8",
+            $"{Services.Messaging.InvoiceDocumentService.FileBaseName(invoice)}.html");
+    }
 
     [HttpGet("{id:guid}/qr")]
     [Authorize(Policy = Policies.InvoiceFullDocument)]

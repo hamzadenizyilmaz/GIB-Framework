@@ -112,7 +112,10 @@ public sealed record InboundOrder(
     InboundCustomer Customer,
     IReadOnlyList<InboundLine> Lines,
     IReadOnlyList<string> Notes,
-    decimal? ExpectedTotal = null);
+    decimal? ExpectedTotal = null,
+    string? Scenario = null,
+    bool? Formalize = null,
+    IReadOnlyList<string>? Tags = null);
 
 public sealed record InboundCustomer(
     string? TaxId,

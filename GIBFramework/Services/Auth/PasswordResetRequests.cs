@@ -151,7 +151,7 @@ public sealed class PasswordResetIntakeWorker(IServiceScopeFactory scopes, ILogg
 }
 
 [ApiController]
-[Route("api/v1/auth/password-reset-requests")]
+[Route("v3/api/auth/password-reset-requests")]
 [AllowAnonymous]
 public sealed class ForgotPasswordController(PasswordResetRequestService service) : ControllerBase
 {
@@ -166,7 +166,7 @@ public sealed class ForgotPasswordController(PasswordResetRequestService service
 }
 
 [ApiController]
-[Route("api/v1/users/password-reset-requests")]
+[Route("v3/api/users/password-reset-requests")]
 [Authorize(Policy = Policies.UserManage)]
 public sealed class PasswordResetRequestsController(PasswordResetRequestService service) : ControllerBase
 {
@@ -184,7 +184,7 @@ public sealed class PasswordResetRequestsController(PasswordResetRequestService 
 }
 
 [ApiController]
-[Route("api/v1/roles")]
+[Route("v3/api/roles")]
 [Authorize]
 public sealed class RolesController(ITenantContext context) : ControllerBase
 {

@@ -16,7 +16,7 @@ public sealed record GibPortalConnectRequest(
 public sealed record GibPortalSignRequest([StringLength(6)] string? SmsCode);
 
 [ApiController]
-[Route("api/v1/gib-portal")]
+[Route("v3/api/gib-portal")]
 [Authorize(Policy = Policies.GibPortal, AuthenticationSchemes = "Bearer")]
 public sealed class GibPortalController(GibPortalService portal) : ControllerBase
 {
@@ -67,6 +67,13 @@ public sealed class GibPortalController(GibPortalService portal) : ControllerBas
         Response.Headers.ContentSecurityPolicy = Services.Messaging.InvoiceDocumentService.PreviewPolicy
             + "; sandbox; frame-ancestors 'none'";
         return Content(html, "text/html; charset=utf-8");
+    }
+
+    [HttpGet("documents/{ettn}/download")]
+    public async Task<IActionResult> DownloadDocument(string ettn, [FromQuery] string kind = "zip", [FromQuery] bool approved = true, CancellationToken ct = default)
+    {
+        var (bytes, contentType, extension) = await portal.DownloadDocumentAsync(ettn, kind, approved, ct);
+        return File(bytes, contentType, $"{ettn}.{extension}");
     }
 
     [HttpGet("recipients/{taxId}")]

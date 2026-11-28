@@ -5,13 +5,15 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using GIBFramework.Base.Extensions;
 using GIBFramework.DAL;
+using GIBFramework.Infrastructure;
 using GIBFramework.Infrastructure.Swagger;
+using GIBFramework.Models.Audit;
 using GIBFramework.Services.Auth;
 
 namespace GIBFramework.Controllers;
 
 [ApiController]
-[Route("api/v1/settings/security")]
+[Route("v3/api/settings/security")]
 [Authorize]
 public sealed class SecurityPolicyController(SecurityPolicyService policies, ITenantContext context, JwtOptions jwt) : ControllerBase
 {
@@ -54,7 +56,7 @@ public sealed class SecurityPolicyController(SecurityPolicyService policies, ITe
 }
 
 [ApiController]
-[Route("api/v1/system")]
+[Route("v3/api/system")]
 [Authorize(Policy = Policies.SystemRead)]
 public sealed class SystemController(
     SqlConnectionFactory connections,
@@ -140,7 +142,8 @@ public sealed class SystemController(
                 runtime = RuntimeInformation.FrameworkDescription,
                 os = RuntimeInformation.OSDescription,
                 machine = Environment.MachineName,
-                memoryMb = Process.GetCurrentProcess().WorkingSet64 / 1024 / 1024,
+                memoryMb = Environment.WorkingSet / 1024 / 1024,
+                gcMemoryMb = GC.GetTotalMemory(false) / 1024 / 1024,
             },
             database = new { name, version, edition, schemaVersion = schema, requiredSchemaVersion = SchemaVerifier.RequiredVersion },
             readiness = await readiness.CheckAsync(ct),
@@ -162,5 +165,36 @@ public sealed class SystemController(
                 },
             },
         });
+    }
+}
+
+[ApiController]
+[Route("v3/api/system/settings")]
+[Authorize(Policy = Policies.PlatformAdmin)]
+public sealed class SystemSettingsController(AppSettingsSync appSettings, IAuditTrail audit, ITenantContext context) : ControllerBase
+{
+    [HttpGet]
+    public SystemAppSettingsDto Get() => appSettings.GetSystemSettings();
+
+    [HttpPut]
+    [HttpPost("update")]
+    public async Task<SystemAppSettingsDto> Save([FromBody] SystemAppSettingsDto request, CancellationToken ct)
+    {
+        var saved = appSettings.SaveSystemSettings(request);
+        await audit.AppendActorAsync(context.TenantId ?? Guid.Empty, new AuditEntry("SYSTEM_SETTINGS_UPDATED", "Settings", "appsettings", Data: new
+        {
+            saved.App.ProductName,
+            saved.App.PublicUrl,
+            saved.App.InvoiceViewUrl,
+            saved.App.IsolateInvoiceDomain,
+            saved.App.ExemptPublicInvoiceFromIpList,
+            saved.App.SwaggerEnabled,
+            saved.GibPortal.Enabled,
+            saved.GibPortal.AllowProduction,
+            saved.Providers.Active,
+            saved.Providers.PortalOnly,
+            saved.Signing.Mode,
+        }), ct);
+        return saved;
     }
 }

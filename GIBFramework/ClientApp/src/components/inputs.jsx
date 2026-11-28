@@ -60,12 +60,27 @@ function useList(url) {
 
 const norm = (s) => (s || '').toLocaleUpperCase('tr-TR').trim();
 
+export const TR_PROVINCES = [
+  'Adana', 'Adıyaman', 'Afyonkarahisar', 'Ağrı', 'Aksaray', 'Amasya', 'Ankara', 'Antalya', 'Ardahan', 'Artvin',
+  'Aydın', 'Balıkesir', 'Bartın', 'Batman', 'Bayburt', 'Bilecik', 'Bingöl', 'Bitlis', 'Bolu', 'Burdur',
+  'Bursa', 'Çanakkale', 'Çankırı', 'Çorum', 'Denizli', 'Diyarbakır', 'Düzce', 'Edirne', 'Elazığ', 'Erzincan',
+  'Erzurum', 'Eskişehir', 'Gaziantep', 'Giresun', 'Gümüşhane', 'Hakkari', 'Hatay', 'Iğdır', 'Isparta', 'İstanbul',
+  'İzmir', 'Kahramanmaraş', 'Karabük', 'Karaman', 'Kars', 'Kastamonu', 'Kayseri', 'Kırıkkale', 'Kırklareli', 'Kırşehir',
+  'Kilis', 'Kocaeli', 'Konya', 'Kütahya', 'Malatya', 'Manisa', 'Mardin', 'Mersin', 'Muğla', 'Muş',
+  'Nevşehir', 'Niğde', 'Ordu', 'Osmaniye', 'Rize', 'Sakarya', 'Samsun', 'Siirt', 'Sinop', 'Sivas',
+  'Şanlıurfa', 'Şırnak', 'Tekirdağ', 'Tokat', 'Trabzon', 'Tunceli', 'Uşak', 'Van', 'Yalova', 'Yozgat', 'Zonguldak',
+];
+
 export function LocationPicker({ value, onChange, required = true }) {
-  const provinces = useList('/api/v1/locations/provinces');
-  const province = useMemo(() => provinces.items.find((p) => norm(p.name) === norm(value.city)), [provinces.items, value.city]);
-  const districts = useList(province ? `/api/v1/locations/provinces/${province.id}/districts` : null);
+  const provinces = useList('/v3/api/locations/provinces');
+  const provinceList = useMemo(
+    () => (provinces.items.length > 0 ? provinces.items : TR_PROVINCES.map((name, i) => ({ id: null, name, key: `fb-${i}` }))),
+    [provinces.items],
+  );
+  const province = useMemo(() => provinceList.find((p) => norm(p.name) === norm(value.city)), [provinceList, value.city]);
+  const districts = useList(province?.id ? `/v3/api/locations/provinces/${province.id}/districts` : null);
   const district = useMemo(() => districts.items.find((d) => norm(d.name) === norm(value.district)), [districts.items, value.district]);
-  const neighborhoods = useList(district ? `/api/v1/locations/districts/${district.id}/neighborhoods` : null);
+  const neighborhoods = useList(district?.id ? `/v3/api/locations/districts/${district.id}/neighborhoods` : null);
 
   const set = (patch) => onChange({ ...value, ...patch });
 
@@ -77,7 +92,7 @@ export function LocationPicker({ value, onChange, required = true }) {
           onChange={(e) => set({ city: e.target.value, district: '', neighborhood: '' })}>
           <option value="">Seçin…</option>
           {value.city && !province && <option value={value.city}>{value.city}</option>}
-          {provinces.items.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}
+          {provinceList.map((p) => <option key={p.id ?? p.key} value={p.name}>{p.name}</option>)}
         </select>
         <div className="invalid-feedback">İl seçin.</div>
       </div>
@@ -97,13 +112,16 @@ export function LocationPicker({ value, onChange, required = true }) {
       </div>
       <div className="col-md-4">
         <label className="form-label" htmlFor="loc-neighborhood">Mahalle / köy <span className="badge text-bg-light border source-badge" title="Tapu ve Kadastro Genel Müdürlüğü">TKGM</span></label>
-        {neighborhoods.items.length > 0 ? (
-          <select className="form-select" id="loc-neighborhood" value={value.neighborhood || ''} onChange={(e) => set({ neighborhood: e.target.value })}>
-            <option value="">Seçin…</option>
-            {value.neighborhood && !neighborhoods.items.some((n) => norm(n.name) === norm(value.neighborhood)) && <option value={value.neighborhood}>{value.neighborhood}</option>}
-            {neighborhoods.items.map((n) => <option key={n.id} value={n.name}>{n.name}</option>)}
-          </select>
-        ) : (
+        {neighborhoods.items.length > 0 ? (() => {
+          const neighborhood = neighborhoods.items.find((n) => norm(n.name) === norm(value.neighborhood));
+          return (
+            <select className="form-select" id="loc-neighborhood" value={neighborhood ? neighborhood.name : value.neighborhood || ''} onChange={(e) => set({ neighborhood: e.target.value })}>
+              <option value="">Seçin…</option>
+              {value.neighborhood && !neighborhood && <option value={value.neighborhood}>{value.neighborhood}</option>}
+              {neighborhoods.items.map((n) => <option key={n.id} value={n.name}>{n.name}</option>)}
+            </select>
+          );
+        })() : (
           <input className="form-control" id="loc-neighborhood" maxLength={150} disabled={!value.district} placeholder={neighborhoods.loading ? 'Yükleniyor…' : ''}
             value={value.neighborhood || ''} onChange={(e) => set({ neighborhood: e.target.value })} />
         )}

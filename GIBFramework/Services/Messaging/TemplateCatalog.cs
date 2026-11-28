@@ -54,9 +54,10 @@ public static class TemplateCatalog
         new("fatura.no", "Belge numarası (taslakta taslak numarası)", "DEA2026000000001"),
         new("fatura.tur", "Belge türü", "e-Arşiv Fatura"),
         new("fatura.tarih", "Düzenleme tarihi", "08.10.2026"),
-        new("fatura.tutar", "Ödenecek tutar", "1.200,00 ₺"),
+        new("fatura.tutar", "Ödenecek tutar", "1.200,00 TL"),
         new("fatura.ettn", "ETTN", "f320bba6-db44-47ed-aabb-168a4ce67dc3"),
         new("fatura.link", "Müşterinin faturayı görüntüleyeceği bağlantı", "https://framework.hamzadenizyilmaz.com.tr/f/…"),
+        new("fatura.erisim_kodu", "Müşteriye özel 8 haneli fatura erişim kodu", "A8R6-H9B0"),
         new("fatura.panel_link", "Faturanın panel bağlantısı", "https://framework.hamzadenizyilmaz.com.tr/#/invoices/…"),
         new("musteri.unvan", "Alıcı unvanı / adı", "Ayşe Yılmaz"),
         new("musteri.vkn", "Alıcı VKN/TCKN", "11111111111"),
@@ -86,17 +87,18 @@ public static class TemplateCatalog
             TemplateKeys.InvoiceIssued,
             "Fatura düzenlendi",
             "Müşteri",
-            "Fatura imzalanıp GİB'e iletildiğinde alıcıya gönderilir. E-postaya fatura PDF, HTML ve UBL-TR XML eklenir.",
+            "Fatura imzalanıp GİB'e iletildiğinde müşteriye e-posta ve SMS ile iletilir. Müşteri bağlantıyı açtığında kendisine özel 8 haneli erişim kodunu girer.",
             Vars(Company, Invoice),
             "{{firma.unvan}} – {{fatura.tur}} {{fatura.no}}",
             P("Sayın {{musteri.unvan}},")
                 + P("{{firma.unvan}} tarafından adınıza <strong>{{fatura.tur}}</strong> düzenlenmiştir.")
-                + Facts(("Belge no", "fatura.no"), ("Tarih", "fatura.tarih"), ("Tutar", "fatura.tutar"), ("ETTN", "fatura.ettn"))
+                + Facts(("Belge no", "fatura.no"), ("Tarih", "fatura.tarih"), ("Tutar", "fatura.tutar"), ("ETTN", "fatura.ettn"), ("Erişim kodu", "fatura.erisim_kodu"))
+                + P("Faturanızı yalnızca size özel olan <strong>{{fatura.erisim_kodu}}</strong> erişim kodu ile aşağıdaki bağlantıdan görüntüleyebilirsiniz:")
                 + Button("fatura.link", "Faturayı görüntüle")
                 + P("Faturanın PDF, HTML ve UBL-TR XML dosyaları bu e-postanın ekindedir."),
             true,
-            "{{firma.unvan}}: {{fatura.no}} numarali {{fatura.tutar}} tutarli {{fatura.tur}} duzenlendi. {{fatura.link}}",
-            false,
+            "{{firma.unvan}}\nSayin {{musteri.unvan}}, {{fatura.tur}} duzenlendi.\nBelge No: {{fatura.no}}\nTutar: {{fatura.tutar}}\nErisim Kodu: {{fatura.erisim_kodu}}\nFatura: {{fatura.link}}",
+            true,
             []),
         new(
             TemplateKeys.InvoiceCancelled,
@@ -260,7 +262,6 @@ public static class TemplateCatalog
         ("Address", "Sabit adres / telefon"),
     ];
 
-    /// <summary>Özel şablonlarda kullanılabilecek değişkenler.</summary>
     public static IReadOnlyList<TemplateVariable> CustomVariables { get; } = Vars(Company, Invoice,
     [
         new("kullanici.ad", "Alıcının adı", "Ayşe Yılmaz"),

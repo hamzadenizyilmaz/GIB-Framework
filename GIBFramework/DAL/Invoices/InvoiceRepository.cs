@@ -13,7 +13,9 @@ public sealed record InvoiceQuery(
     EDocumentType? DocumentType = null,
     string? Search = null,
     string? Task = null,
-    string? Actor = null)
+    string? Actor = null,
+    InvoiceTypeCode? TypeCode = null,
+    bool OutgoingOnly = false)
 {
     public const int MaxTake = 500;
 }
@@ -33,7 +35,8 @@ public sealed record InvoiceSummary(
     string Currency,
     IssuanceChannel IssuanceChannel,
     string CreatedBy,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    InvoiceTypeCode TypeCode = InvoiceTypeCode.SATIS);
 
 public sealed record InvoicePage(IReadOnlyList<InvoiceSummary> Items, int Total);
 public sealed record InvoiceOverviewRow(DateOnly? Month, EDocumentType DocumentType, DocumentStatus Status, string Currency, int Count, decimal Amount);
@@ -47,6 +50,8 @@ public interface IInvoiceRepository
     Task UpdateAsync(Invoice invoice, DbScope scope, CancellationToken cancellationToken);
 
     Task<Invoice?> GetAsync(SqlConnection connection, Guid tenantId, Guid id, CancellationToken cancellationToken, SqlTransaction? transaction = null);
+
+    Task<Invoice?> GetByIdSystemAsync(SqlConnection systemConnection, Guid id, CancellationToken cancellationToken);
 
     Task<Invoice?> GetByIdempotencyKeyAsync(SqlConnection connection, Guid tenantId, string key, CancellationToken cancellationToken);
 
@@ -132,6 +137,13 @@ public sealed class InvoiceRepository : IInvoiceRepository
         return await ReadSingleAsync(cmd, cancellationToken);
     }
 
+    public async Task<Invoice?> GetByIdSystemAsync(SqlConnection systemConnection, Guid id, CancellationToken cancellationToken)
+    {
+        await using var cmd = systemConnection.Command("SELECT * FROM dbo.Invoices WHERE Id = @id");
+        cmd.With("@id", id);
+        return await ReadSingleAsync(cmd, cancellationToken);
+    }
+
     public async Task<Invoice?> GetByIdempotencyKeyAsync(SqlConnection connection, Guid tenantId, string key, CancellationToken cancellationToken)
     {
         await using var cmd = connection.Command("SELECT * FROM dbo.Invoices WHERE TenantId = @t AND IdempotencyKey = @k");
@@ -142,7 +154,9 @@ public sealed class InvoiceRepository : IInvoiceRepository
     private const string InvoiceFilterSql = """
              WHERE TenantId = @t
                AND (@s IS NULL OR Status = @s)
+               AND (@outOnly = 0 OR Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted'))
                AND (@dt IS NULL OR DocumentType = @dt)
+               AND (@tc IS NULL OR TypeCode = @tc)
                AND (@from IS NULL OR IssueDate >= @from)
                AND (@to IS NULL OR IssueDate <= @to)
                AND (@c IS NULL OR CustomerTaxId = @c)
@@ -159,7 +173,7 @@ public sealed class InvoiceRepository : IInvoiceRepository
     {
         ArgumentNullException.ThrowIfNull(query);
         await using var cmd = connection.Command($$"""
-            SELECT Id, Ettn, DocumentNumber, DraftNumber, DocumentType, Profile, Status, IssueDate, CustomerTaxId, PayableAmount, Currency,
+            SELECT Id, Ettn, DocumentNumber, DraftNumber, DocumentType, Profile, TypeCode, Status, IssueDate, CustomerTaxId, PayableAmount, Currency,
                    CreatedBy, UpdatedAt, JSON_VALUE(ContentJson, '$.customer.title') AS CustomerTitle,
                    JSON_VALUE(ContentJson, '$.issuanceChannel') AS Channel, COUNT(*) OVER () AS TotalCount
               FROM dbo.Invoices
@@ -167,7 +181,7 @@ public sealed class InvoiceRepository : IInvoiceRepository
              ORDER BY IssueDate DESC, ClusterKey DESC
             OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY
             """);
-        var search = string.IsNullOrWhiteSpace(query.Search) ? null : "%" + query.Search.Trim().Replace("[", "[[]", StringComparison.Ordinal).Replace("%", "[%]", StringComparison.Ordinal).Replace("_", "[_]", StringComparison.Ordinal) + "%";
+        var search = SqlExtensions.LikePattern(query.Search);
         AddFilters(cmd, tenantId, query, search);
         cmd.With("@skip", Math.Max(query.Skip, 0)).With("@take", Math.Clamp(query.Take, 1, InvoiceQuery.MaxTake));
 
@@ -192,7 +206,8 @@ public sealed class InvoiceRepository : IInvoiceRepository
                 r.Get<string>("Currency"),
                 Enum.TryParse<IssuanceChannel>(r.GetNullableString("Channel"), out var channel) ? channel : IssuanceChannel.Integrator,
                 r.Get<string>("CreatedBy"),
-                r.Get<DateTimeOffset>("UpdatedAt")));
+                r.Get<DateTimeOffset>("UpdatedAt"),
+                Enum.TryParse<InvoiceTypeCode>(r.Get<string>("TypeCode"), out var tc) ? tc : InvoiceTypeCode.SATIS));
         }
 
         if (list.Count == 0 && query.Skip > 0)
@@ -207,7 +222,9 @@ public sealed class InvoiceRepository : IInvoiceRepository
     }
 
     private static void AddFilters(SqlCommand cmd, Guid tenantId, InvoiceQuery query, string? search) =>
-        cmd.With("@t", tenantId).With("@s", query.Status?.ToString()).With("@dt", query.DocumentType?.ToString())
+        cmd.With("@t", tenantId).With("@s", query.Status?.ToString()).With("@outOnly", query.OutgoingOnly)
+            .With("@dt", query.DocumentType?.ToString())
+            .With("@tc", query.TypeCode?.ToString())
             .With("@from", query.From?.ToDateTime(TimeOnly.MinValue)).With("@to", query.To?.ToDateTime(TimeOnly.MinValue))
             .With("@c", query.CustomerTaxId).With("@q", search).With("@task", query.Task).With("@actor", query.Actor);
 
@@ -410,12 +427,22 @@ internal sealed record InvoiceContent(
     GibPortalEnvironment? PortalEnvironment = null,
     bool PortalEvidenceVerified = false,
     bool PortalSignatureRequested = false,
-    bool PortalApprovalPending = false)
+    bool PortalApprovalPending = false,
+    string? AccessCode = null,
+    List<string>? Tags = null,
+    Guid? OrderId = null,
+    Guid? CargoShipmentId = null,
+    string? DeliveryMode = null,
+    string? CargoCarrierCode = null,
+    string? CargoCarrierName = null,
+    string? CargoCarrierTaxId = null,
+    string? CargoTrackingNumber = null)
 {
     public static InvoiceContent From(Invoice i) => new(
         i.DocumentType, i.Profile, i.TypeCode, i.IssueDate, i.IssueTime, i.DeliveryDate, i.Currency, i.ExchangeRate, i.Supplier, i.Customer,
         i.Lines, i.Notes, i.DespatchRequired, i.DespatchNumber, i.DespatchDate, i.OrderNumber, i.SendingType, i.Totals,
-        i.IssuanceChannel, i.PortalEnvironment, i.PortalEvidenceVerified, i.PortalSignatureRequested, i.PortalApprovalPending);
+        i.IssuanceChannel, i.PortalEnvironment, i.PortalEvidenceVerified, i.PortalSignatureRequested, i.PortalApprovalPending, i.AccessCode, i.Tags,
+        i.OrderId, i.CargoShipmentId, i.DeliveryMode, i.CargoCarrierCode, i.CargoCarrierName, i.CargoCarrierTaxId, i.CargoTrackingNumber);
 
     public void ApplyTo(Invoice i)
     {
@@ -442,5 +469,14 @@ internal sealed record InvoiceContent(
         i.PortalEvidenceVerified = PortalEvidenceVerified;
         i.PortalSignatureRequested = PortalSignatureRequested;
         i.PortalApprovalPending = PortalApprovalPending;
+        i.AccessCode = AccessCode;
+        i.Tags = Tags ?? [];
+        i.OrderId = OrderId;
+        i.CargoShipmentId = CargoShipmentId;
+        i.DeliveryMode = DeliveryMode;
+        i.CargoCarrierCode = CargoCarrierCode;
+        i.CargoCarrierName = CargoCarrierName;
+        i.CargoCarrierTaxId = CargoCarrierTaxId;
+        i.CargoTrackingNumber = CargoTrackingNumber;
     }
 }

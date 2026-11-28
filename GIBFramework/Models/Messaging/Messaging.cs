@@ -71,20 +71,16 @@ public sealed class TemplateOverride
     public string Body { get; set; } = string.Empty;
 }
 
-/// <summary>Firmanın kendi oluşturduğu, bir fatura olayında gönderilen bildirim şablonu.</summary>
 public sealed class CustomTemplate
 {
     public Guid Id { get; set; }
 
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>invoice.created, invoice.issued … (InvoiceEvents.Catalog).</summary>
     public string Event { get; set; } = string.Empty;
 
-    /// <summary>Customer, Creator, Approvers veya Address.</summary>
     public string Recipient { get; set; } = "Customer";
 
-    /// <summary>Recipient = Address olduğunda sabit e-posta adresi veya cep telefonu.</summary>
     public string? Address { get; set; }
 
     public MessageChannel Channel { get; set; }
@@ -95,7 +91,6 @@ public sealed class CustomTemplate
 
     public string Body { get; set; } = string.Empty;
 
-    /// <summary>E-postaya fatura PDF / HTML / XML eklensin (yalnızca düzenlenmiş faturalarda).</summary>
     public bool AttachInvoice { get; set; }
 }
 

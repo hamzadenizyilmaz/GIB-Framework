@@ -36,9 +36,9 @@ function Column({ title, icon, items, selected, onSelect, loading, message, comp
 export function LocationSettings() {
   const [province, setProvince] = useState(null);
   const [district, setDistrict] = useState(null);
-  const { data: provinces, loading: lp } = useLoad(() => api.get('/api/v1/locations/provinces'), []);
-  const { data: districts, loading: ld } = useLoad(() => (province ? api.get(`/api/v1/locations/provinces/${province.id}/districts`) : Promise.resolve(null)), [province?.id]);
-  const { data: neighborhoods, loading: ln } = useLoad(() => (district ? api.get(`/api/v1/locations/districts/${district.id}/neighborhoods`) : Promise.resolve(null)), [district?.id]);
+  const { data: provinces, loading: lp } = useLoad(() => api.get('/v3/api/locations/provinces'), []);
+  const { data: districts, loading: ld } = useLoad(() => (province ? api.get(`/v3/api/locations/provinces/${province.id}/districts`) : Promise.resolve(null)), [province?.id]);
+  const { data: neighborhoods, loading: ln } = useLoad(() => (district ? api.get(`/v3/api/locations/districts/${district.id}/neighborhoods`) : Promise.resolve(null)), [district?.id]);
 
   return (
     <SettingsLayout icon="geo-alt" title="İl / ilçe / mahalle">

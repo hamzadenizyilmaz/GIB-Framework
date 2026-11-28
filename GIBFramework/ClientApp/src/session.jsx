@@ -16,10 +16,10 @@ export function SessionProvider({ children }) {
 
     setState({ ...empty, loading: true });
     try {
-      const permissions = await api.get('/api/v1/auth/permissions', { quietUnauthorized: true });
+      const permissions = await api.get('/v3/api/auth/permissions', { quietUnauthorized: true });
       if (!current()) return null;
       const tenant = (permissions.tenantId || override) && !permissions.mustChangePassword && !permissions.mfaRequired
-        ? await api.get('/api/v1/tenants/current')
+        ? await api.get('/v3/api/tenants/current')
         : null;
       if (!current()) return null;
       setState({ ...empty, permissions, tenant });
@@ -49,7 +49,7 @@ export function SessionProvider({ children }) {
   const logout = useCallback(async () => {
     const version = storage.sessionVersion;
     try {
-      await api.post('/api/v1/auth/logout', undefined, { quietUnauthorized: true });
+      await api.post('/v3/api/auth/logout', undefined, { quietUnauthorized: true });
     } catch (error) {
       if (error.status !== 401) throw error;
     }
@@ -67,7 +67,7 @@ export function SessionProvider({ children }) {
       can: (policy) => !!p && p.policies.includes(policy),
       hasRole: (role) => !!p && p.roles.includes(role),
       async login(userCode, password, totpCode) {
-        const result = await api.post('/api/v1/auth/login', { userCode, password, totpCode: totpCode || null });
+        const result = await api.post('/v3/api/auth/login', { userCode, password, totpCode: totpCode || null });
         storage.clear();
         await load();
         return result;

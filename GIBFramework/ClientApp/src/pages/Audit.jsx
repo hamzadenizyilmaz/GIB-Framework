@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api.js';
-import { fmtDate, ROLE_LABELS } from '../format.js';
-import { BusyButton, Card, Empty, ErrorAlert, PageHeader, Spinner, useDialogs } from '../components/ui.jsx';
+import { api, download } from '../api.js';
+import { fmtActorType, fmtAuditAction, fmtAuditResult, fmtDate, fmtEntityType, ROLE_LABELS } from '../format.js';
+import { BusyButton, Card, Empty, ErrorAlert, PageHeader, Spinner, useDialogs, useToast } from '../components/ui.jsx';
 import { useSession } from '../session.jsx';
 
 const TAKE = 100;
 
 export function Audit() {
   const dialogs = useDialogs();
+  const toast = useToast();
   const session = useSession();
   const tenant = session.tenant;
   const [platform, setPlatform] = useState(false);
@@ -31,7 +32,7 @@ export function Audit() {
     if (platform) q.set('platform', 'true');
     for (const [key, value] of Object.entries(filter)) if (value) q.set(key, value);
     if (append && current?.length) q.set('before', String(current[current.length - 1].sequence));
-    const page = await api.get(`/api/v1/audit/events?${q}`);
+    const page = await api.get(`/v3/api/audit/events?${q}`);
     if (request.current !== id) return;
     setRows(append ? [...current, ...page] : page);
     setHasMore(page.length === TAKE);
@@ -51,10 +52,32 @@ export function Audit() {
 
   return (
     <>
-      <PageHeader breadcrumb={[[ 'Ayarlar', '/settings' ], [ 'Denetim izi' ]]} icon="shield-check" title="Denetim izi" subtitle="İşlem kayıtları ve hash zinciri doğrulaması" />
+      <PageHeader breadcrumb={[[ 'Ayarlar', '/settings' ], [ 'Denetim izi' ]]} icon="shield-check" title="Denetim izi" subtitle="Kullanıcı hareketleri, ekleme/indirme/silme kayıtları ve hash zinciri doğrulaması"
+        actions={(
+          <div className="d-flex gap-2">
+            <button type="button" className="btn btn-outline-success" onClick={async () => {
+              try {
+                const q = new URLSearchParams({ format: 'xlsx' });
+                if (platform) q.set('platform', 'true');
+                for (const [k, v] of Object.entries(filter)) if (v) q.set(k, v);
+                await download(`/v3/api/audit/export?${q}`, 'denetim-izi.xlsx');
+                toast('Denetim kayıtları Excel olarak indirildi.');
+              } catch (err) { toast.error(err); }
+            }}><i className="bi bi-file-earmark-excel me-1" />Excel</button>
+            <button type="button" className="btn btn-outline-danger" onClick={async () => {
+              try {
+                const q = new URLSearchParams({ format: 'pdf' });
+                if (platform) q.set('platform', 'true');
+                for (const [k, v] of Object.entries(filter)) if (v) q.set(k, v);
+                await download(`/v3/api/audit/export?${q}`, 'denetim-izi.pdf');
+                toast('Denetim kayıtları PDF olarak indirildi.');
+              } catch (err) { toast.error(err); }
+            }}><i className="bi bi-file-earmark-pdf me-1" />PDF</button>
+          </div>
+        )} />
 
       <Card title="Zincir bütünlüğü" className="mb-4" actions={(
-        <BusyButton className="btn btn-outline-primary" onClick={async () => setVerify(await api.get(`/api/v1/audit/verify?platform=${platform}`))}>
+        <BusyButton className="btn btn-outline-primary" onClick={async () => setVerify(await api.get(`/v3/api/audit/verify?platform=${platform}`))}>
           <i className="bi bi-link-45deg" aria-hidden="true" />Hash zincirini doğrula
         </BusyButton>
       )}>
@@ -99,20 +122,23 @@ export function Audit() {
             <table className="table table-sm align-middle mb-0">
               <thead><tr><th>#</th><th>Zaman</th><th>Kullanıcı</th><th>İşlem</th><th>Kayıt</th><th>Sonuç</th><th>Hash</th><th>Ayrıntı</th></tr></thead>
               <tbody>
-                {rows.map((e) => (
+                {rows.map((e) => {
+                  const res = fmtAuditResult(e.result);
+                  return (
                   <tr key={e.sequence}>
                     <td className="mono">{e.sequence}</td>
                     <td className="small">{fmtDate(e.timestampUtc)}</td>
-                    <td className="small">{e.userId || '—'} <span className="text-body-secondary">({e.actorType})</span></td>
-                    <td className="small"><span className="mono">{e.action}</span>{auditOperation(e.dataJson) && <div>{auditOperation(e.dataJson)}</div>}</td>
-                    <td className="small">{e.entityType} <span className="mono">{(e.entityId || '').slice(0, 13)}</span></td>
-                    <td>{e.result === 'Success' ? <span className="badge text-bg-success">Başarılı</span> : <span className="badge text-bg-danger" title={e.failureReason || ''}>Hata</span>}</td>
+                    <td className="small">{e.userId || 'Sistem'} <span className="text-body-secondary">({fmtActorType(e.actorType)})</span></td>
+                    <td className="small"><span className="fw-medium">{fmtAuditAction(e.action)}</span>{auditOperation(e.dataJson) && <div className="text-body-secondary">{auditOperation(e.dataJson)}</div>}</td>
+                    <td className="small">{fmtEntityType(e.entityType)} <span className="mono">{(e.entityId || '').slice(0, 13)}</span></td>
+                    <td><span className={`badge text-bg-${res.tone}`} title={e.failureReason || ''}>{res.label}</span></td>
                     <td className="mono small">{e.hash.slice(0, 12)}…</td>
                     <td><button className="btn btn-sm btn-outline-secondary" type="button" onClick={() => dialogs.show('Denetim kaydı', (
                       <dl className="mb-0">
-                        <dt>Kayıt kimliği</dt><dd className="text-break">{e.entityId || '—'}</dd>
+                        <dt>İşlem</dt><dd>{fmtAuditAction(e.action)}</dd>
+                        <dt>Kayıt türü ve kimliği</dt><dd className="text-break">{fmtEntityType(e.entityType)} | {e.entityId || '—'}</dd>
                         <dt>Firma</dt><dd className="text-break">{e.tenantId === '00000000-0000-0000-0000-000000000000' ? 'Platform' : tenant?.name || e.tenantId}</dd>
-                        <dt>İşlemi yapan</dt><dd>{e.userId || e.entityId || '—'} · {e.actorType}</dd>
+                        <dt>İşlemi yapan</dt><dd>{e.userId || e.entityId || 'Sistem'} | {fmtActorType(e.actorType)}</dd>
                         <dt>İşlem anındaki roller</dt><dd>{auditData(e.dataJson)?.actorRoles?.map((item) => ROLE_LABELS[item] || item).join(', ') || '—'}</dd>
                         {e.failureReason && <><dt>Hata nedeni</dt><dd>{e.failureReason}</dd></>}
                         <dt>IP adresi</dt><dd>{e.ip || '—'}</dd>
@@ -121,7 +147,8 @@ export function Audit() {
                       </dl>
                     ), 'lg')}>Aç</button></td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -143,5 +170,6 @@ function auditData(value) {
 function auditOperation(value) {
   const data = auditData(value);
   const details = data?.details || data;
+  if (details?.label) return `${details.label} (${details.method || ''} ${details.route || ''})`.trim();
   return details?.method && details?.route ? `${details.method} ${details.route}` : '';
 }

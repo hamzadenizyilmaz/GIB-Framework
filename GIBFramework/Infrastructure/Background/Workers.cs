@@ -8,9 +8,41 @@ using GIBFramework.Services.TaxOffices;
 
 namespace GIBFramework.Infrastructure.Background;
 
+public sealed class WorkerWakeup : IDisposable
+{
+    public SemaphoreSlim Dispatcher { get; } = new(0, 1);
+    public SemaphoreSlim Messaging { get; } = new(0, 1);
+
+    public void PulseDispatcher() => Pulse(Dispatcher);
+
+    public void PulseMessaging() => Pulse(Messaging);
+
+    private static void Pulse(SemaphoreSlim signal)
+    {
+        if (signal.CurrentCount == 0)
+        {
+            try
+            {
+                signal.Release();
+            }
+            catch (SemaphoreFullException)
+            {
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Dispatcher.Dispose();
+        Messaging.Dispose();
+    }
+}
+
 public abstract partial class PeriodicWorker(IServiceScopeFactory scopes, ILogger logger) : BackgroundService
 {
     protected abstract TimeSpan Interval { get; }
+
+    protected virtual SemaphoreSlim? WakeupSignal => null;
 
     protected abstract Task RunOnceAsync(IServiceProvider services, CancellationToken ct);
 
@@ -22,8 +54,8 @@ public abstract partial class PeriodicWorker(IServiceScopeFactory scopes, ILogge
             if (!database.Configured) return;
             await database.WaitAsync(stoppingToken);
         }
-        using var timer = new PeriodicTimer(Interval);
-        do
+
+        while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
@@ -35,8 +67,16 @@ public abstract partial class PeriodicWorker(IServiceScopeFactory scopes, ILogge
             {
                 Log.Failed(logger, GetType().Name, ex);
             }
+
+            if (WakeupSignal is { } signal)
+            {
+                await signal.WaitAsync(Interval, stoppingToken);
+            }
+            else
+            {
+                await Task.Delay(Interval, stoppingToken);
+            }
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
     private static partial class Log
@@ -46,10 +86,12 @@ public abstract partial class PeriodicWorker(IServiceScopeFactory scopes, ILogge
     }
 }
 
-public sealed class DispatcherWorker(IServiceScopeFactory scopes, WorkerOptions options, IClock clock, ILogger<DispatcherWorker> logger)
+public sealed partial class DispatcherWorker(IServiceScopeFactory scopes, WorkerOptions options, WorkerWakeup wakeup, IClock clock, ILogger<DispatcherWorker> logger)
     : PeriodicWorker(scopes, logger)
 {
-    protected override TimeSpan Interval => TimeSpan.FromSeconds(options.DispatcherIntervalSeconds);
+    protected override TimeSpan Interval => TimeSpan.FromSeconds(Math.Max(1, options.DispatcherIntervalSeconds));
+
+    protected override SemaphoreSlim? WakeupSignal => wakeup.Dispatcher;
 
     protected override async Task RunOnceAsync(IServiceProvider services, CancellationToken ct)
     {
@@ -64,15 +106,28 @@ public sealed class DispatcherWorker(IServiceScopeFactory scopes, WorkerOptions 
         var service = services.GetRequiredService<InvoiceService>();
         foreach (var (tenantId, id) in batch)
         {
-            await service.TransmitAsync(tenantId, id, Actor.System, ct);
+            try
+            {
+                await service.TransmitAsync(tenantId, id, Actor.System, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Log.ItemFailed(logger, id, ex);
+            }
         }
+    }
+
+    private static partial class Log
+    {
+        [LoggerMessage(Level = LogLevel.Error, Message = "Fatura gönderim kuyruğu işlenemedi: {InvoiceId}")]
+        public static partial void ItemFailed(ILogger logger, Guid invoiceId, Exception exception);
     }
 }
 
-public sealed class ReconciliationWorker(IServiceScopeFactory scopes, WorkerOptions options, IClock clock, ILogger<ReconciliationWorker> logger)
+public sealed partial class ReconciliationWorker(IServiceScopeFactory scopes, WorkerOptions options, IClock clock, ILogger<ReconciliationWorker> logger)
     : PeriodicWorker(scopes, logger)
 {
-    protected override TimeSpan Interval => TimeSpan.FromMinutes(options.ReconciliationIntervalMinutes);
+    protected override TimeSpan Interval => TimeSpan.FromMinutes(Math.Max(1, options.ReconciliationIntervalMinutes));
 
     protected override async Task RunOnceAsync(IServiceProvider services, CancellationToken ct)
     {
@@ -92,8 +147,21 @@ public sealed class ReconciliationWorker(IServiceScopeFactory scopes, WorkerOpti
         var service = services.GetRequiredService<InvoiceService>();
         foreach (var (tenantId, id) in batch)
         {
-            await service.RefreshStatusAsync(tenantId, id, Actor.System, ct);
+            try
+            {
+                await service.RefreshStatusAsync(tenantId, id, Actor.System, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Log.ItemFailed(logger, id, ex);
+            }
         }
+    }
+
+    private static partial class Log
+    {
+        [LoggerMessage(Level = LogLevel.Error, Message = "Fatura mutabakat kontrolü başarısız: {InvoiceId}")]
+        public static partial void ItemFailed(ILogger logger, Guid invoiceId, Exception exception);
     }
 }
 
@@ -105,7 +173,7 @@ public sealed partial class LegalSourceWatcher(
     IClock clock,
     ILogger<LegalSourceWatcher> logger) : PeriodicWorker(scopes, logger)
 {
-    protected override TimeSpan Interval => TimeSpan.FromHours(options.LegalSourceWatcherIntervalHours);
+    protected override TimeSpan Interval => TimeSpan.FromHours(Math.Max(1, options.LegalSourceWatcherIntervalHours));
 
     protected override async Task RunOnceAsync(IServiceProvider services, CancellationToken ct)
     {

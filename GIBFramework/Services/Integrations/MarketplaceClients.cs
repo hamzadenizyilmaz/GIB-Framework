@@ -277,7 +277,7 @@ public sealed class TrendyolClient(IHttpClientFactory httpFactory, MarketplaceOp
         var lines = Arr(p, "lines").Select(l =>
         {
             var qty = Math.Max(1, Dec(l, "quantity"));
-            // Order V2 already subtracts both discounts from lineUnitPrice.
+
             var details = Arr(l, "discountDetails").ToArray();
             var unit = details.Length == qty && details.All(d => Has(d, "lineItemPrice"))
                 ? details.Sum(d => Dec(d, "lineItemPrice")) / qty

@@ -43,7 +43,7 @@ public static class MimeBuilder
         Header(sb, "To", Address(message.ToName, message.ToAddress));
         if (!string.IsNullOrWhiteSpace(from.ReplyTo))
         {
-            Header(sb, "Reply-To", $"<{from.ReplyTo.Trim()}>");
+            Header(sb, "Reply-To", $"<{SanitizeAddress(from.ReplyTo)}>");
         }
 
         Header(sb, "Subject", EncodeWord(message.Subject));
@@ -106,10 +106,43 @@ public static class MimeBuilder
         return string.Join("\r\n ", words.Select(w => $"=?UTF-8?B?{Convert.ToBase64String(Encoding.UTF8.GetBytes(w))}?="));
     }
 
-    private static string Address(string? name, string address) =>
-        string.IsNullOrWhiteSpace(name) ? $"<{address.Trim()}>" : $"{EncodeWord(name.Replace("\"", string.Empty, StringComparison.Ordinal).Trim())} <{address.Trim()}>";
+    private static string Address(string? name, string address)
+    {
+        var cleanAddress = SanitizeAddress(address);
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return $"<{cleanAddress}>";
+        }
 
-    private static void Header(StringBuilder sb, string name, string value) => sb.Append(name).Append(": ").Append(value).Append("\r\n");
+        var cleanName = name.Replace("\r", string.Empty, StringComparison.Ordinal)
+            .Replace("\n", string.Empty, StringComparison.Ordinal)
+            .Replace("\"", string.Empty, StringComparison.Ordinal)
+            .Trim();
+        return $"{EncodeWord(cleanName)} <{cleanAddress}>";
+    }
+
+    internal static string SanitizeAddress(string value)
+    {
+        var trimmed = (value ?? string.Empty).Trim();
+        if (trimmed.Length == 0 || trimmed.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c is '<' or '>'))
+        {
+            throw new SmtpException("Geçersiz e-posta adresi biçimi.");
+        }
+
+        return trimmed;
+    }
+
+    private static void Header(StringBuilder sb, string name, string value)
+    {
+        var safe = value.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
+        if (value.Contains("\r\n ", StringComparison.Ordinal))
+        {
+
+            safe = value;
+        }
+
+        sb.Append(name).Append(": ").Append(safe).Append("\r\n");
+    }
 
     private static void Part(StringBuilder sb, string boundary, string contentType, byte[] content, string? extraHeaders)
     {
@@ -211,8 +244,8 @@ public sealed class SmtpMailer(MessagingOptions options, Infrastructure.Outbound
                 await AuthenticateAsync(session, capabilities, endpoint.UserName, endpoint.Password ?? string.Empty, token);
             }
 
-            await session.CommandAsync($"MAIL FROM:<{endpoint.FromAddress.Trim()}>", 250, token);
-            await session.CommandAsync($"RCPT TO:<{message.ToAddress.Trim()}>", [250, 251], token);
+            await session.CommandAsync($"MAIL FROM:<{MimeBuilder.SanitizeAddress(endpoint.FromAddress)}>", 250, token);
+            await session.CommandAsync($"RCPT TO:<{MimeBuilder.SanitizeAddress(message.ToAddress)}>", [250, 251], token);
             await session.CommandAsync("DATA", 354, token);
             sendingData = true;
             await session.WriteDataAsync(mime, token);
@@ -270,8 +303,16 @@ public sealed class SmtpMailer(MessagingOptions options, Infrastructure.Outbound
     private static async Task<Stream> UpgradeAsync(Stream inner, string host, CancellationToken ct)
     {
         var ssl = new SslStream(inner, leaveInnerStreamOpen: false);
-        await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, ct);
-        return ssl;
+        try
+        {
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, ct);
+            return ssl;
+        }
+        catch
+        {
+            await ssl.DisposeAsync();
+            throw;
+        }
     }
 
     private sealed class SmtpSession(Stream stream)

@@ -24,6 +24,18 @@ public sealed class UblInvoiceWriter
     {
         ArgumentNullException.ThrowIfNull(invoice);
         var number = invoice.DocumentNumber ?? throw new DomainException("UBL_NO_NUMBER", "UBL üretimi için belge numarası atanmış olmalıdır.");
+        return WriteCore(invoice, number);
+    }
+
+    public XmlDocument WritePreview(Invoice invoice)
+    {
+        ArgumentNullException.ThrowIfNull(invoice);
+        var number = invoice.DocumentNumber ?? invoice.DraftNumber ?? invoice.Id.ToString("N");
+        return WriteCore(invoice, number);
+    }
+
+    private XmlDocument WriteCore(Invoice invoice, string number)
+    {
         var cur = invoice.Currency;
         var ettn = invoice.Uuid.ToString("D").ToUpperInvariant();
 
@@ -197,7 +209,9 @@ public sealed class UblInvoiceWriter
                 l.Description is null ? null : Cbc("Description", l.Description),
                 Cbc("Name", l.Name),
                 l.ProductCode is null ? null : new XElement(UblNs.Cac + "SellersItemIdentification", Cbc("ID", l.ProductCode))),
-            new XElement(UblNs.Cac + "Price", Amount("PriceAmount", l.UnitPrice, cur)));
+            l.UnitPrice == 0m && l.DiscountAmount == 0m
+                ? new XElement(UblNs.Cac + "Price", Amount("PriceAmount", l.UnitPrice, cur))
+                : new XElement(UblNs.Cac + "Price", new XElement(UblNs.Cbc + "PriceAmount", new XAttribute("currencyID", cur), Invariant.UnitPrice(l.UnitPrice))));
 
     private static decimal TaxEngineRound(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
 

@@ -9,9 +9,9 @@ public sealed class PasswordChangeMiddleware(RequestDelegate next)
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(policies);
         var path = context.Request.Path;
-        var guarded = path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
-            && !path.StartsWithSegments("/api/v1/auth", StringComparison.OrdinalIgnoreCase)
-            && !path.StartsWithSegments("/api/v1/announcements/active", StringComparison.OrdinalIgnoreCase);
+        var guarded = path.StartsWithSegments("/v3/api", StringComparison.OrdinalIgnoreCase)
+            && !path.StartsWithSegments("/v3/api/auth", StringComparison.OrdinalIgnoreCase)
+            && !path.StartsWithSegments("/v3/api/announcements/active", StringComparison.OrdinalIgnoreCase);
 
         if (guarded && context.User.HasClaim(TokenService.PasswordChangeClaim, "true"))
         {

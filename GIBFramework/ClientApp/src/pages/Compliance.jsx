@@ -22,7 +22,7 @@ function ReviewPanel({ rule, onChanged }) {
   const call = async (action, message) => {
     setError(null);
     try {
-      await api.post(`/api/v1/compliance/rules/${encodeURIComponent(rule.code)}/${rule.version}/${action}`, action === 'revoke' ? {} : { note: note || null });
+      await api.post(`/v3/api/compliance/rules/${encodeURIComponent(rule.code)}/${rule.version}/${action}`, action === 'revoke' ? {} : { note: note || null });
       setNote('');
       toast(message);
       await onChanged();
@@ -87,7 +87,7 @@ function Rules() {
   const [date, setDate] = useState(todayIso());
   const [query, setQuery] = useState(todayIso());
   const [open, setOpen] = useState(null);
-  const { data, loading, reload } = useLoad(() => api.get(`/api/v1/compliance/rules${query ? `?date=${query}` : ''}`), [query]);
+  const { data, loading, error, reload } = useLoad(() => api.get(`/v3/api/compliance/rules${query ? `?date=${query}` : ''}`), [query]);
 
   return (
     <>
@@ -96,7 +96,7 @@ function Rules() {
         <button className="btn btn-outline-primary" type="button" onClick={() => setQuery(date)}>Göster</button>
         <button className="btn btn-outline-secondary" type="button" onClick={() => setQuery(null)}>Tüm versiyonlar</button>
       </div>
-      {loading ? <Spinner /> : (
+      {error ? <ErrorAlert error={error} /> : loading || !data ? <Spinner /> : (
         <>
           {query && <RoutingBanner rules={data.rules} />}
           <div className="small text-body-secondary mb-2">Kural seti hash: <span className="mono">{data.ruleSetHash}</span></div>
@@ -140,8 +140,9 @@ function Rules() {
 }
 
 function Sources() {
-  const { data, loading } = useLoad(() => api.get('/api/v1/compliance/sources'), []);
-  if (loading) return <Spinner />;
+  const { data, loading, error } = useLoad(() => api.get('/v3/api/compliance/sources'), []);
+  if (error) return <ErrorAlert error={error} />;
+  if (loading || !data) return <Spinner />;
   return (
     <div className="list-group">
       {data.map((s) => (
@@ -155,8 +156,9 @@ function Sources() {
 }
 
 function TaxDefinitions() {
-  const { data: tax, loading } = useLoad(() => api.get('/api/v1/compliance/tax-definitions'), []);
-  if (loading) return <Spinner />;
+  const { data: tax, loading, error } = useLoad(() => api.get('/v3/api/compliance/tax-definitions'), []);
+  if (error) return <ErrorAlert error={error} />;
+  if (loading || !tax) return <Spinner />;
   return (
     <div className="row g-4">
       <div className="col-md-3"><h2 className="h6">KDV oranları</h2>{tax.vatRates.map((r) => <span key={r} className="badge text-bg-primary me-1">%{r}</span>)}</div>
@@ -173,8 +175,9 @@ function TaxDefinitions() {
 }
 
 function SourceChecks() {
-  const { data, loading } = useLoad(() => api.get('/api/v1/compliance/source-checks?take=100'), []);
-  if (loading) return <Spinner />;
+  const { data, loading, error } = useLoad(() => api.get('/v3/api/compliance/source-checks?take=100'), []);
+  if (error) return <ErrorAlert error={error} />;
+  if (loading || !data) return <Spinner />;
   if (!data.length) return <p className="text-body-secondary small mb-0">Henüz kontrol yok.</p>;
   return (
     <table className="table table-sm small">

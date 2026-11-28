@@ -1,10 +1,12 @@
 namespace GIBFramework.Base;
 
-public sealed class NotFoundException(string message) : Exception(message)
+public class NotFoundException : Exception
 {
-    public NotFoundException() : this("Kayıt bulunamadı.") { }
+    public NotFoundException() : base("Kayıt bulunamadı.") { }
 
-    public NotFoundException(string message, Exception innerException) : this(message) => _ = innerException;
+    public NotFoundException(string message) : base(message) { }
+
+    public NotFoundException(string message, Exception innerException) : base(message, innerException) { }
 }
 
 public sealed class ConflictException(string code, string message) : Exception(message)

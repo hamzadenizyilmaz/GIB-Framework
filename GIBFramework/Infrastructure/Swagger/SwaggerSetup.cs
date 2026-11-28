@@ -24,6 +24,13 @@ public static class SwaggerSetup
         ("Auth", "Kimlik Doğrulama"),
         ("ForgotPassword", "Kimlik Doğrulama"),
         ("Invoices", "Faturalar"),
+        ("Orders", "Siparişler"),
+        ("Cargo", "Kargo & Lojistik"),
+        ("Reports", "Raporlar & BI"),
+        ("DocumentsArchive", "Belge Arşivi"),
+        ("Backup", "Yedekleme & Kurtarma"),
+        ("SecurityShield", "Güvenlik Kalkanı"),
+        ("CatalogExt", "Cari & Stok Ekleri"),
         ("GibPortal", "GİB e-Arşiv Portal"),
         ("IncomingInvoices", "Gelen Faturalar"),
         ("Compliance", "Mevzuat & Uyum"),
@@ -59,8 +66,9 @@ public static class SwaggerSetup
         {
             o.SwaggerDoc(DocumentName, new OpenApiInfo
             {
-                Title = "GIB Framework API",
-                Version = "v1",
+                Title = "GIB Framework v7.0.0 API",
+                Version = "v3",
+                Description = "GIB Framework v7.0.0 Kurumsal ERP, e-Belge, Kargo, Raporlama, Yedekleme ve Güvenlik REST API'si.",
                 Contact = new OpenApiContact { Name = "Hamza Deniz Yılmaz", Url = new Uri("https://github.com/hamzadenizyilmaz/GIB-Framework") },
             });
             var tagByController = Tags.ToDictionary(t => t.Controller, t => t.Tag, StringComparer.Ordinal);
@@ -84,7 +92,7 @@ public static class SwaggerSetup
                 Scheme = "bearer",
                 BearerFormat = "JWT",
                 In = ParameterLocation.Header,
-                Description = "POST /api/v1/auth/login yanıtındaki accessToken.",
+                Description = "POST /v3/api/auth/login yanıtındaki accessToken.",
             });
 
             o.AddSecurityDefinition("ApiKey", new OpenApiSecurityScheme
@@ -115,7 +123,7 @@ public static class SwaggerSetup
         app.UseSwagger(o => o.RouteTemplate = "swagger/{documentName}/swagger.json");
         app.UseSwaggerUI(o =>
         {
-            o.SwaggerEndpoint($"/swagger/{DocumentName}/swagger.json", "GIB Framework API v1");
+            o.SwaggerEndpoint($"/swagger/{DocumentName}/swagger.json", "GIB Framework API v3");
             o.RoutePrefix = "swagger";
             o.DocumentTitle = "GIB Framework API";
             o.DocExpansion(DocExpansion.None);

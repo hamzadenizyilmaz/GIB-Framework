@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace GIBFramework.Controllers;
 
 [ApiController]
-[Route("api/v1/install")]
+[Route("v3/api/install")]
 [AllowAnonymous]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class InstallController(InstallOptions options, DatabaseInitialization database, UserBootstrapper bootstrap, IClock clock) : ControllerBase
@@ -47,7 +47,7 @@ public sealed class InstallController(InstallOptions options, DatabaseInitializa
         var userCode = UserRepository.Normalize(request.UserCode);
         var ownerCode = UserRepository.Normalize(request.OwnerCode);
         if (userCode == ownerCode || request.Password == request.OwnerPassword)
-            return UnprocessableEntity(new { title = "Platform yöneticisi ve firma sahibi için farklı kullanıcı kodları ve parolalar girin." });
+            return Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: "Platform yöneticisi ve firma sahibi için farklı kullanıcı kodları ve parolalar girin.");
 
         var errors = PasswordPolicy.Validate(request.Password, userCode).Concat(PasswordPolicy.Validate(request.OwnerPassword, ownerCode)).Distinct().ToArray();
         if (errors.Length > 0)

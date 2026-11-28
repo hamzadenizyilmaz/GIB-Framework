@@ -20,7 +20,7 @@ export function AnnouncementPopup({ trigger }) {
 
   useEffect(() => {
     let cancelled = false;
-    api.get('/api/v1/announcements/active').then((list) => {
+    api.get('/v3/api/announcements/active').then((list) => {
       if (cancelled) return;
       const dismissed = readIds(localStorage, DISMISSED_KEY);
       const seen = readIds(sessionStorage, SEEN_KEY);

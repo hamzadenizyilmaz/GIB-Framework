@@ -43,7 +43,7 @@
       button.disabled = true;
       status.textContent = 'Giriş yapılıyor…';
       status.className = 'gibframework-login-status';
-      fetch('/api/v1/auth/login', {
+      fetch('/v3/api/auth/login', {
         method: 'POST',
         credentials: 'omit',
         cache: 'no-store',
@@ -52,7 +52,11 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userCode: user.value, password: pass.value, totpCode: totp.value || null })
       }).then(function (r) {
-        return r.json().then(function (body) { return { ok: r.ok, body: body }; });
+        return r.text().then(function (text) {
+          var body = null;
+          try { body = text ? JSON.parse(text) : null; } catch (e) { }
+          return { ok: r.ok, body: body };
+        });
       }).then(function (res) {
         if (!res.ok) {
           status.textContent = (res.body && (res.body.title || res.body.code)) || 'Giriş başarısız.';

@@ -7,7 +7,7 @@ using GIBFramework.Services.Auth;
 namespace GIBFramework.Controllers;
 
 [ApiController]
-[Route("api/v1/auth")]
+[Route("v3/api/auth")]
 public sealed class AuthController(AuthService auth) : ControllerBase
 {
     public const string LoginRateLimitPolicy = "login";
@@ -130,7 +130,7 @@ public sealed class AuthController(AuthService auth) : ControllerBase
 }
 
 [ApiController]
-[Route("api/v1/users")]
+[Route("v3/api/users")]
 [Authorize(Policy = Policies.UserManage, AuthenticationSchemes = "Bearer")]
 public sealed class UsersController(UserAdminService users) : ControllerBase
 {

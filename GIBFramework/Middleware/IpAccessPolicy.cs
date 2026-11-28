@@ -1,32 +1,55 @@
 using System.Net;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using GIBFramework.Infrastructure;
+using Microsoft.Extensions.Primitives;
 
 namespace GIBFramework.Middleware;
 
 public sealed record IpAccessSettings(bool Enabled, string[] Allow, string[] Deny);
 
-public sealed class IpAccessPolicy
+public sealed class IpAccessPolicy : IDisposable
 {
+    private readonly IConfiguration config;
+    private readonly AppSettingsSync appSettings;
     private readonly string path;
+    private readonly string appSettingsPath;
     private readonly string tenantDirectory;
     private readonly object gate = new();
+    private readonly IDisposable reloadRegistration;
     private volatile Snapshot current;
+    private string lastConfigSignature;
     private readonly ConcurrentDictionary<Guid, Snapshot> tenants = new();
     private static readonly Snapshot Disabled = Compile(new IpAccessSettings(false, [], []));
 
-    public IpAccessPolicy(IConfiguration config, IHostEnvironment host)
+    public IpAccessPolicy(IConfiguration config, IHostEnvironment host, AppSettingsSync appSettings)
     {
+        this.config = config;
+        this.appSettings = appSettings;
         path = Path.Combine(host.ContentRootPath, "App_Data", "ip-access.json");
+        appSettingsPath = Path.Combine(host.ContentRootPath, "appsettings.json");
         tenantDirectory = Path.Combine(host.ContentRootPath, "App_Data", "tenant-ip-access");
-        var allow = config.GetSection("IpAccess:Allow").Get<string[]>() ?? [];
-        var deny = config.GetSection("IpAccess:Deny").Get<string[]>() ?? [];
-        var defaults = new IpAccessSettings(allow.Length + deny.Length > 0, allow, deny);
-        current = Load(path) ?? Compile(defaults);
+        var fromConfig = ReadFromConfig(config);
+        lastConfigSignature = JsonSerializer.Serialize(fromConfig.Settings);
+        if (Load(path) is { } fromFile && !(config.GetSection("IpAccess").Exists() && IsAppSettingsNewerThan(path)))
+        {
+            current = fromFile;
+        }
+        else
+        {
+            current = fromConfig;
+            if (config.GetSection("IpAccess").Exists())
+            {
+                AtomicFile.WriteJson(path, fromConfig.Settings);
+            }
+        }
+
+        reloadRegistration = ChangeToken.OnChange(config.GetReloadToken, OnConfigurationReloaded);
     }
 
     public IpAccessSettings GetSettings(Guid? tenantId) => GetSnapshot(tenantId).Settings;
     public bool Allows(IPAddress? address, Guid? tenantId = null) => RejectionReason(address, tenantId) is null;
+    public bool IsExplicitlyAllowed(IPAddress? address, Guid? tenantId = null) => GetSnapshot(tenantId).IsExplicitlyAllowed(address);
     public string? RejectionReason(IPAddress? address, Guid? tenantId = null) => GetSnapshot(tenantId).RejectionReason(address);
     public static string? FormatAddress(IPAddress? address) =>
         (address?.IsIPv4MappedToIPv6 == true ? address.MapToIPv4() : address)?.ToString();
@@ -37,22 +60,63 @@ public sealed class IpAccessPolicy
         lock (gate)
         {
             var destination = tenantId is { } id ? TenantPath(id) : path;
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            var staging = destination + ".tmp";
-            try
+            if (tenantId is null)
             {
-                File.WriteAllText(staging, JsonSerializer.Serialize(next.Settings));
-                File.Move(staging, destination, overwrite: true);
-                if (tenantId is { } tenant) tenants[tenant] = next;
-                else current = next;
+                lastConfigSignature = JsonSerializer.Serialize(next.Settings);
             }
-            finally
+            AtomicFile.WriteJson(destination, next.Settings);
+            if (tenantId is { } tenant) tenants[tenant] = next;
+            else
             {
-                File.Delete(staging);
+                current = next;
+                appSettings.SaveIpAccess(next.Settings);
             }
         }
         return next.Settings;
     }
+
+    private void OnConfigurationReloaded()
+    {
+        if (!config.GetSection("IpAccess").Exists())
+        {
+            return;
+        }
+
+        try
+        {
+            var fresh = ReadFromConfig(config);
+            var sig = JsonSerializer.Serialize(fresh.Settings);
+            lock (gate)
+            {
+                if (string.Equals(sig, lastConfigSignature, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                lastConfigSignature = sig;
+                AtomicFile.WriteJson(path, fresh.Settings);
+                current = fresh;
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private static Snapshot ReadFromConfig(IConfiguration configuration)
+    {
+        var allow = configuration.GetSection("IpAccess:Allow").Get<string[]>() ?? [];
+        var deny = configuration.GetSection("IpAccess:Deny").Get<string[]>() ?? [];
+        var enabled = configuration.GetValue<bool?>("IpAccess:Enabled") ?? (allow.Length + deny.Length > 0);
+        return Compile(new IpAccessSettings(enabled, allow, deny));
+    }
+
+    private bool IsAppSettingsNewerThan(string file) =>
+        File.Exists(appSettingsPath)
+        && File.Exists(file)
+        && File.GetLastWriteTimeUtc(appSettingsPath) > File.GetLastWriteTimeUtc(file).AddSeconds(2);
+
+    public void Dispose() => reloadRegistration.Dispose();
 
     private Snapshot GetSnapshot(Guid? tenantId) =>
         tenantId is { } id ? tenants.GetOrAdd(id, key => Load(TenantPath(key)) ?? Disabled) : current;
@@ -93,5 +157,14 @@ public sealed class IpAccessPolicy
             if (address is null) return Allow.Length + Deny.Length == 0 ? null : "missingAddress";
             if (Deny.Any(network => network.Contains(address))) return "denyList";
             return Allow.Length == 0 || Allow.Any(network => network.Contains(address)) ? null : "allowList";
-        }    }
+        }
+
+        public bool IsExplicitlyAllowed(IPAddress? address)
+        {
+            if (!Settings.Enabled || Allow.Length == 0 || address is null) return false;
+            if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+            if (Deny.Any(network => network.Contains(address))) return false;
+            return Allow.Any(network => network.Contains(address));
+        }
+    }
 }

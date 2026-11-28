@@ -60,8 +60,7 @@ public sealed class SecurityPolicyService(ITenantSettingsRepository settings, IM
         var tenantId = context.RequireTenant();
         var user = context.RequireUser();
         var now = clock.UtcNow;
-        var current = await settings.GetAsync(tenantId, ct);
-        current.Security = new SecurityPolicy
+        var nextPolicy = new SecurityPolicy
         {
             RequireTotp = request.RequireTotp,
             SessionMinutes = request.SessionMinutes,
@@ -70,11 +69,20 @@ public sealed class SecurityPolicyService(ITenantSettingsRepository settings, IM
             UpdatedAt = now,
             UpdatedBy = user,
         };
-        await settings.SaveAsync(tenantId, current, user, now, ct);
+        await settings.UpdateAsync(
+            tenantId,
+            current =>
+            {
+                current.Security = nextPolicy;
+                return current;
+            },
+            user,
+            now,
+            ct);
         cache.Remove(Key(tenantId));
         await audit.AppendSystemAsync(tenantId, new AuditEntry("SECURITY_POLICY_UPDATED", "Tenant", tenantId.ToString(), "Success",
             new { by = user, request.RequireTotp, request.SessionMinutes, request.IdleLogoutMinutes, request.ApiKeyMaxDays }), null, ct);
-        return current.Security;
+        return nextPolicy;
     }
 
     private static string Key(Guid tenantId) => "secpol:" + tenantId.ToString("N");

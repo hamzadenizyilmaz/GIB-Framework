@@ -111,7 +111,6 @@ public sealed class MessageRepository(SqlConnectionFactory connections)
         return await ReadAllAsync(cmd, ct);
     }
 
-    /// <summary>Kuyruktaki belirli bir mesajı hemen göndermek için kilitler (deneme gönderimi).</summary>
     public async Task<OutboundMessage?> ClaimByIdAsync(Guid tenantId, Guid id, DateTimeOffset now, TimeSpan lease, CancellationToken ct)
     {
         await using var c = await connections.OpenSystemAsync(ct);
@@ -190,7 +189,7 @@ public sealed class MessageRepository(SqlConnectionFactory connections)
              ORDER BY CreatedAt DESC
             """);
         cmd.With("@n", Math.Clamp(query.Take, 1, 500)).With("@t", tenantId).With("@ch", query.Channel?.ToString()).With("@st", query.Status?.ToString())
-            .With("@q", string.IsNullOrWhiteSpace(query.Search) ? null : "%" + query.Search.Trim().Replace("[", "[[]", StringComparison.Ordinal).Replace("%", "[%]", StringComparison.Ordinal) + "%");
+            .With("@q", SqlExtensions.LikePattern(query.Search));
         return await ReadAllAsync(cmd, ct);
     }
 

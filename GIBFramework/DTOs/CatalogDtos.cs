@@ -77,7 +77,7 @@ public sealed record ProductRequest
     [Range(typeof(decimal), "0", "999999999999", ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true)]
     public decimal UnitPrice { get; init; }
 
-    [Required, StringLength(3, MinimumLength = 3)]
+    [Required, StringLength(3, MinimumLength = 3), RegularExpression("^[A-Za-z]{3}$")]
     public string Currency { get; init; } = "TRY";
 
     [Range(typeof(decimal), "0", "100", ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true)]
@@ -104,7 +104,7 @@ public sealed record TenantSettingsRequest
 
 public sealed record UpdateCompanyRequest
 {
-    /// <summary>VKN (10) / TCKN (11). Boşsa değişmez. Düzenlenmiş fatura varken değiştirilemez.</summary>
+
     [StringLength(11)]
     public string? TaxId { get; init; }
 
@@ -119,7 +119,6 @@ public sealed record UpdateCompanyRequest
     [StringLength(100)]
     public string? Country { get; init; }
 
-    /// <summary>e-Fatura gönderici birim etiketi (GB alias).</summary>
     [StringLength(200)]
     public string? Alias { get; init; }
 

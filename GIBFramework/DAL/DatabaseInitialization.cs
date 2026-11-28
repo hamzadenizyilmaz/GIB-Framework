@@ -29,6 +29,7 @@ public sealed class DatabaseInitialization(
                 await schema.VerifyAsync(deadline.Token);
                 await using var scope = scopes.CreateAsyncScope();
                 scope.ServiceProvider.GetRequiredService<RequestTenantContext>().UseSystem();
+                await scope.ServiceProvider.GetRequiredService<ExtensionSchemaService>().EnsureAsync(deadline.Token);
                 await scope.ServiceProvider.GetRequiredService<UserBootstrapper>().EnsureAdminAsync(deadline.Token);
                 await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().EnsureAsync(deadline.Token);
                 _initialized.TrySetResult();

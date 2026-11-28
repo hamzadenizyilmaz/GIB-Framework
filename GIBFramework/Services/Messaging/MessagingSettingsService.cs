@@ -90,6 +90,7 @@ public sealed class MessagingSettingsService(
     ITenantSettingsRepository settings,
     IDataProtectionProvider dataProtection,
     MessagingOptions options,
+    Infrastructure.AppSettingsSync appSettings,
     Infrastructure.OutboundNetwork network,
     IAuditTrail audit,
     ITenantContext context,
@@ -97,9 +98,16 @@ public sealed class MessagingSettingsService(
 {
     private readonly IDataProtector _protector = dataProtection.CreateProtector("GIBFramework.Messaging.v1");
 
-    public bool PlatformSmtpAvailable => !string.IsNullOrWhiteSpace(options.Smtp.Host) && !string.IsNullOrWhiteSpace(options.Smtp.FromAddress);
+    public bool PlatformSmtpAvailable =>
+        options.Smtp.Enabled != false
+        && !string.IsNullOrWhiteSpace(options.Smtp.Host)
+        && !string.IsNullOrWhiteSpace(options.Smtp.FromAddress);
 
-    public bool PlatformSmsAvailable => !string.IsNullOrWhiteSpace(options.Sms.UserCode) && !string.IsNullOrWhiteSpace(options.Sms.Password) && !string.IsNullOrWhiteSpace(options.Sms.Header);
+    public bool PlatformSmsAvailable =>
+        options.Sms.Enabled != false
+        && !string.IsNullOrWhiteSpace(options.Sms.UserCode)
+        && !string.IsNullOrWhiteSpace(options.Sms.Password)
+        && !string.IsNullOrWhiteSpace(options.Sms.Header);
 
     public async Task<MessagingSettings> GetAsync(Guid? tenantId, CancellationToken ct) =>
         tenantId is { } t ? (await settings.GetAsync(t, ct)).Messaging ?? new MessagingSettings() : new MessagingSettings();
@@ -107,9 +115,36 @@ public sealed class MessagingSettingsService(
     public async Task<MessagingSettingsView> ViewAsync(CancellationToken ct)
     {
         var m = await GetAsync(context.RequireTenant(), ct);
+        var smtpView = ShouldUseFileSmtp(m)
+            ? new SmtpSettingsView(
+                options.Smtp.Enabled ?? PlatformSmtpAvailable,
+                options.Smtp.Host,
+                options.Smtp.Port,
+                ParseSecurity(options.Smtp.Security),
+                Clean(options.Smtp.UserName),
+                !string.IsNullOrWhiteSpace(options.Smtp.Password),
+                options.Smtp.FromAddress,
+                options.Smtp.FromName,
+                Clean(options.Smtp.ReplyTo))
+            : new SmtpSettingsView(m.Smtp.Enabled, m.Smtp.Host, m.Smtp.Port, m.Smtp.Security, m.Smtp.UserName,
+                m.Smtp.PasswordProtected is not null || !string.IsNullOrWhiteSpace(options.Smtp.Password),
+                m.Smtp.FromAddress, m.Smtp.FromName, m.Smtp.ReplyTo);
+
+        var smsView = ShouldUseFileSms(m)
+            ? new SmsSettingsView(
+                options.Sms.Enabled ?? PlatformSmsAvailable,
+                "Netgsm",
+                Clean(options.Sms.UserCode),
+                !string.IsNullOrWhiteSpace(options.Sms.Password),
+                Clean(options.Sms.Header),
+                NormalizeEncoding(options.Sms.Encoding))
+            : new SmsSettingsView(m.Sms.Enabled, m.Sms.Provider, m.Sms.UserCode,
+                m.Sms.PasswordProtected is not null || !string.IsNullOrWhiteSpace(options.Sms.Password),
+                m.Sms.Header, m.Sms.Encoding);
+
         return new MessagingSettingsView(
-            new SmtpSettingsView(m.Smtp.Enabled, m.Smtp.Host, m.Smtp.Port, m.Smtp.Security, m.Smtp.UserName, m.Smtp.PasswordProtected is not null, m.Smtp.FromAddress, m.Smtp.FromName, m.Smtp.ReplyTo),
-            new SmsSettingsView(m.Sms.Enabled, m.Sms.Provider, m.Sms.UserCode, m.Sms.PasswordProtected is not null, m.Sms.Header, m.Sms.Encoding),
+            smtpView,
+            smsView,
             m.EmailFooter,
             TemplateRenderer.SafeColor(m.BrandColor),
             PlatformSmtpAvailable,
@@ -154,7 +189,8 @@ public sealed class MessagingSettingsService(
         }
 
         Fail(errors);
-        return await MutateAsync(m =>
+        string? syncedPassword = null;
+        var view = await MutateAsync(m =>
         {
             m.Smtp.Enabled = request.Enabled;
             m.Smtp.Host = host;
@@ -164,10 +200,20 @@ public sealed class MessagingSettingsService(
             if (request.ClearPassword)
             {
                 m.Smtp.PasswordProtected = null;
+                syncedPassword = string.Empty;
             }
             else if (!string.IsNullOrEmpty(request.Password))
             {
                 m.Smtp.PasswordProtected = _protector.Protect(request.Password);
+                syncedPassword = request.Password;
+            }
+            else
+            {
+                syncedPassword = Unprotect(m.Smtp.PasswordProtected) ?? (string.IsNullOrEmpty(options.Smtp.Password) ? string.Empty : options.Smtp.Password);
+                if (m.Smtp.PasswordProtected is null && !string.IsNullOrEmpty(syncedPassword))
+                {
+                    m.Smtp.PasswordProtected = _protector.Protect(syncedPassword);
+                }
             }
 
             m.Smtp.FromAddress = from;
@@ -176,6 +222,20 @@ public sealed class MessagingSettingsService(
             m.EmailFooter = Clean(request.EmailFooter);
             m.BrandColor = string.IsNullOrWhiteSpace(request.BrandColor) ? "#0778E6" : request.BrandColor;
         }, "MESSAGING_SMTP_UPDATED", new { request.Enabled, host, request.Port, request.Security, from }, ct);
+
+        appSettings.SaveSmtp(new PlatformSmtpOptions
+        {
+            Enabled = request.Enabled,
+            Host = host,
+            Port = request.Port,
+            Security = request.Security.ToString(),
+            UserName = Clean(request.UserName) ?? string.Empty,
+            Password = syncedPassword ?? string.Empty,
+            FromAddress = from,
+            FromName = request.FromName?.Trim() ?? string.Empty,
+            ReplyTo = Clean(request.ReplyTo) ?? string.Empty,
+        });
+        return view;
     }
 
     public async Task<MessagingSettingsView> SaveSmsAsync(SaveSmsRequest request, CancellationToken ct)
@@ -204,7 +264,8 @@ public sealed class MessagingSettingsService(
         }
 
         Fail(errors);
-        return await MutateAsync(m =>
+        string? syncedPassword = null;
+        var view = await MutateAsync(m =>
         {
             m.Sms.Enabled = request.Enabled;
             m.Sms.Provider = "Netgsm";
@@ -212,15 +273,35 @@ public sealed class MessagingSettingsService(
             if (request.ClearPassword)
             {
                 m.Sms.PasswordProtected = null;
+                syncedPassword = string.Empty;
             }
             else if (!string.IsNullOrEmpty(request.Password))
             {
                 m.Sms.PasswordProtected = _protector.Protect(request.Password);
+                syncedPassword = request.Password;
+            }
+            else
+            {
+                syncedPassword = Unprotect(m.Sms.PasswordProtected) ?? (string.IsNullOrEmpty(options.Sms.Password) ? string.Empty : options.Sms.Password);
+                if (m.Sms.PasswordProtected is null && !string.IsNullOrEmpty(syncedPassword))
+                {
+                    m.Sms.PasswordProtected = _protector.Protect(syncedPassword);
+                }
             }
 
             m.Sms.Header = Clean(request.Header);
             m.Sms.Encoding = encoding;
         }, "MESSAGING_SMS_UPDATED", new { request.Enabled, request.UserCode, request.Header, encoding }, ct);
+
+        appSettings.SaveSms(new PlatformSmsOptions
+        {
+            Enabled = request.Enabled,
+            UserCode = Clean(request.UserCode) ?? string.Empty,
+            Password = syncedPassword ?? string.Empty,
+            Header = Clean(request.Header) ?? string.Empty,
+            Encoding = encoding,
+        });
+        return view;
     }
 
     public async Task<IReadOnlyList<TemplateView>> TemplatesAsync(CancellationToken ct)
@@ -368,14 +449,16 @@ public sealed class MessagingSettingsService(
             : new EffectiveTemplate(def.SmsEnabled, null, def.SmsBody ?? string.Empty);
     }
 
-    public bool SmtpConfigured(MessagingSettings m) => (m.Smtp.Enabled && !string.IsNullOrWhiteSpace(m.Smtp.Host)) || PlatformSmtpAvailable;
+    public bool SmtpConfigured(MessagingSettings m) =>
+        (!ShouldUseFileSmtp(m) && m.Smtp.Enabled && !string.IsNullOrWhiteSpace(m.Smtp.Host)) || PlatformSmtpAvailable;
 
-    public bool SmsConfigured(MessagingSettings m) => (m.Sms.Enabled && !string.IsNullOrWhiteSpace(m.Sms.UserCode) && m.Sms.PasswordProtected is not null) || PlatformSmsAvailable;
+    public bool SmsConfigured(MessagingSettings m) =>
+        (!ShouldUseFileSms(m) && m.Sms.Enabled && !string.IsNullOrWhiteSpace(m.Sms.UserCode) && m.Sms.PasswordProtected is not null) || PlatformSmsAvailable;
 
     public SmtpEndpoint? ResolveSmtp(MessagingSettings m)
     {
         ArgumentNullException.ThrowIfNull(m);
-        if (m.Smtp.Enabled && !string.IsNullOrWhiteSpace(m.Smtp.Host) && IsEmail(m.Smtp.FromAddress))
+        if (!ShouldUseFileSmtp(m) && m.Smtp.Enabled && !string.IsNullOrWhiteSpace(m.Smtp.Host) && IsEmail(m.Smtp.FromAddress))
         {
             return new SmtpEndpoint(m.Smtp.Host, m.Smtp.Port, m.Smtp.Security, m.Smtp.UserName, Unprotect(m.Smtp.PasswordProtected),
                 m.Smtp.FromAddress, m.Smtp.FromName, m.Smtp.ReplyTo, TenantConfigured: true);
@@ -387,29 +470,48 @@ public sealed class MessagingSettingsService(
         }
 
         var p = options.Smtp;
-        var security = Enum.TryParse<SmtpSecurity>(p.Security, true, out var s) ? s : SmtpSecurity.StartTls;
-        return new SmtpEndpoint(p.Host, p.Port, security, string.IsNullOrWhiteSpace(p.UserName) ? null : p.UserName, p.Password, p.FromAddress, p.FromName,
-            string.IsNullOrWhiteSpace(p.ReplyTo) ? null : p.ReplyTo);
+        return new SmtpEndpoint(p.Host, p.Port, ParseSecurity(p.Security), Clean(p.UserName), p.Password, p.FromAddress, p.FromName, Clean(p.ReplyTo));
     }
 
     public NetgsmCredentials? ResolveSms(MessagingSettings m)
     {
         ArgumentNullException.ThrowIfNull(m);
-        if (m.Sms.Enabled && !string.IsNullOrWhiteSpace(m.Sms.UserCode) && m.Sms.PasswordProtected is not null)
+        if (!ShouldUseFileSms(m) && m.Sms.Enabled && !string.IsNullOrWhiteSpace(m.Sms.UserCode) && m.Sms.PasswordProtected is not null)
         {
             return new NetgsmCredentials(m.Sms.UserCode, Unprotect(m.Sms.PasswordProtected) ?? string.Empty, m.Sms.Header, m.Sms.Encoding);
         }
 
-        return PlatformSmsAvailable ? new NetgsmCredentials(options.Sms.UserCode, options.Sms.Password, options.Sms.Header, "TR") : null;
+        return PlatformSmsAvailable
+            ? new NetgsmCredentials(options.Sms.UserCode, options.Sms.Password, options.Sms.Header, NormalizeEncoding(options.Sms.Encoding))
+            : null;
     }
 
     public NetgsmCredentials? StoredSms(MessagingSettings m)
     {
         ArgumentNullException.ThrowIfNull(m);
-        return !string.IsNullOrWhiteSpace(m.Sms.UserCode) && m.Sms.PasswordProtected is not null
-            ? new NetgsmCredentials(m.Sms.UserCode, Unprotect(m.Sms.PasswordProtected) ?? string.Empty, m.Sms.Header, m.Sms.Encoding)
+        if (!ShouldUseFileSms(m) && !string.IsNullOrWhiteSpace(m.Sms.UserCode) && m.Sms.PasswordProtected is not null)
+        {
+            return new NetgsmCredentials(m.Sms.UserCode, Unprotect(m.Sms.PasswordProtected) ?? string.Empty, m.Sms.Header, m.Sms.Encoding);
+        }
+
+        return !string.IsNullOrWhiteSpace(options.Sms.UserCode) && !string.IsNullOrWhiteSpace(options.Sms.Password)
+            ? new NetgsmCredentials(options.Sms.UserCode, options.Sms.Password, Clean(options.Sms.Header), NormalizeEncoding(options.Sms.Encoding))
             : null;
     }
+
+    private bool ShouldUseFileSmtp(MessagingSettings m) =>
+        !string.IsNullOrWhiteSpace(options.Smtp.Host)
+        && (string.IsNullOrWhiteSpace(m.Smtp.Host) || appSettings.IsMessagingFileNewerThan(m.UpdatedAt));
+
+    private bool ShouldUseFileSms(MessagingSettings m) =>
+        !string.IsNullOrWhiteSpace(options.Sms.UserCode)
+        && (string.IsNullOrWhiteSpace(m.Sms.UserCode) || appSettings.IsMessagingFileNewerThan(m.UpdatedAt));
+
+    private static SmtpSecurity ParseSecurity(string? security) =>
+        Enum.TryParse<SmtpSecurity>(security, true, out var parsed) ? parsed : SmtpSecurity.StartTls;
+
+    private static string NormalizeEncoding(string? encoding) =>
+        string.IsNullOrWhiteSpace(encoding) ? "TR" : encoding.Trim().ToUpperInvariant();
 
     public string ProtectSecret(string value) => _protector.Protect(value);
 
@@ -431,19 +533,30 @@ public sealed class MessagingSettingsService(
     }
 
     public static bool IsEmail(string? value) =>
-        !string.IsNullOrWhiteSpace(value) && value.Length <= 254 && new EmailAddressAttribute().IsValid(value) && value.Contains('.', StringComparison.Ordinal);
+        !string.IsNullOrWhiteSpace(value)
+        && value.Length <= 254
+        && !value.Any(c => char.IsWhiteSpace(c) || c is '<' or '>' or ',' or ';')
+        && new EmailAddressAttribute().IsValid(value)
+        && value.Contains('.', StringComparison.Ordinal);
 
     private async Task<MessagingSettingsView> MutateAsync(Action<MessagingSettings> change, string auditAction, object auditData, CancellationToken ct)
     {
         var tenantId = context.RequireTenant();
-        var current = await settings.GetAsync(tenantId, ct);
-        current.Messaging ??= new MessagingSettings();
-        change(current.Messaging);
         var now = clock.UtcNow;
         var user = context.RequireUser();
-        current.Messaging.UpdatedAt = now;
-        current.Messaging.UpdatedBy = user;
-        await settings.SaveAsync(tenantId, current, user, now, ct);
+        await settings.UpdateAsync(
+            tenantId,
+            current =>
+            {
+                current.Messaging ??= new MessagingSettings();
+                change(current.Messaging);
+                current.Messaging.UpdatedAt = now;
+                current.Messaging.UpdatedBy = user;
+                return current;
+            },
+            user,
+            now,
+            ct);
         await audit.AppendSystemAsync(tenantId, new AuditEntry(auditAction, "Tenant", tenantId.ToString(), "Success", auditData), null, ct);
         return await ViewAsync(ct);
     }

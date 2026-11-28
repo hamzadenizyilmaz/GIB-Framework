@@ -26,13 +26,13 @@ final class DeliveryException extends RuntimeException
 }
 
 /**
- * GIB Framework panelindeki "WHMCS" entegrasyonunun gelen adresine (POST /api/v1/hooks/{id})
+ * GIB Framework panelindeki "WHMCS" entegrasyonunun gelen adresine (POST /v3/api/hooks/{id})
  * X-GibFramework-Signature: sha256=HMAC_SHA256(imza anahtarı, gövde) başlığıyla imzalı JSON gönderir.
  */
 final class WebhookClient
 {
     public const SIGNATURE_HEADER = 'X-GibFramework-Signature';
-    private const URL_PATTERN = '~^https://[^/?#@\s]+/api/v1/hooks/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$~iD';
+    private const URL_PATTERN = '~^https://[^/?#@\s]+/v3/api/hooks/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$~iD';
     private const SECRET_PATTERN = '/^gfs_[a-f0-9]{48}$/D';
 
     private readonly string $url;
@@ -160,7 +160,7 @@ final class WebhookClient
         $sent = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
         $duration = (int) round(1000 * (float) curl_getinfo($curl, CURLINFO_TOTAL_TIME));
-        $endpoint = '/api/v1/hooks/{id}';
+        $endpoint = '/v3/api/hooks/{id}';
 
         if ($sent === false) {
             ($this->observe)?->__invoke('POST', $endpoint, $status, $duration, 'FRAMEWORK_CONNECTION');

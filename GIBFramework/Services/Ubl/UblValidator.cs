@@ -187,7 +187,7 @@ public sealed partial class UblValidator(UblOptions options, IHostEnvironment en
         if (schemaHashConfigured
             && Directory.EnumerateFiles(dir, "UBL-xmldsig-core-schema-2.1.xsd", SearchOption.AllDirectories).SingleOrDefault() is { } signatureSchema)
         {
-            // UBL-TR imza şemasının iç DTD'si yalnızca özeti doğrulanmış paketten okunur.
+
             using var signatureReader = XmlReader.Create(signatureSchema, new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Parse,
@@ -212,7 +212,8 @@ public sealed partial class UblValidator(UblOptions options, IHostEnvironment en
 
         var bytes = File.ReadAllBytes(Path.GetFullPath(options.SchematronPath, environment.ContentRootPath));
         CheckHash(bytes, options.SchematronSha256);
-        using var reader = XmlReader.Create(new MemoryStream(bytes), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+        using var schemaStream = new MemoryStream(bytes);
+        using var reader = XmlReader.Create(schemaStream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         var stylesheet = new XslCompiledTransform();
         stylesheet.Load(reader, XsltSettings.Default, null);
         return stylesheet;

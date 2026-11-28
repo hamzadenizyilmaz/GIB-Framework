@@ -101,9 +101,9 @@ public sealed partial class MessageDeliveryService(
                     else if (a.Kind == "InvoiceHtml")
                     {
                         attachments.Add(new MailAttachment(name + ".html", "text/html; charset=utf-8",
-                            Encoding.UTF8.GetBytes(await documents.RenderHtmlAsync(invoice, publicView: false, token: null, ct))));
+                            Encoding.UTF8.GetBytes(await documents.RenderDeliveryHtmlAsync(invoice, publicView: false, token: null, ct))));
                     }
-                    else if (await documents.SignedXmlAsync(invoice, ct) is { } xml)
+                    else if (await documents.BestXmlAsync(invoice, ct) is { Length: > 0 } xml)
                     {
                         attachments.Add(new MailAttachment(name + ".xml", "application/xml", xml));
                     }

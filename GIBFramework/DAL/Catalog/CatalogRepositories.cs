@@ -1,4 +1,5 @@
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Caching.Memory;
 using GIBFramework.Base.Extensions;
 using GIBFramework.Models.Catalog;
 
@@ -33,13 +34,8 @@ public interface ITenantSettingsRepository
     Task<TenantSettings> GetAsync(Guid tenantId, CancellationToken cancellationToken);
 
     Task SaveAsync(Guid tenantId, TenantSettings settings, string user, DateTimeOffset at, CancellationToken cancellationToken);
-}
 
-internal static class Like
-{
-    public static string? Pattern(string? text) => string.IsNullOrWhiteSpace(text)
-        ? null
-        : "%" + text.Trim().Replace("[", "[[]", StringComparison.Ordinal).Replace("%", "[%]", StringComparison.Ordinal).Replace("_", "[_]", StringComparison.Ordinal) + "%";
+    Task<TenantSettings> UpdateAsync(Guid tenantId, Func<TenantSettings, TenantSettings> mutate, string user, DateTimeOffset at, CancellationToken cancellationToken);
 }
 
 public sealed class CustomerRepository(SqlConnectionFactory connections) : ICustomerRepository
@@ -52,7 +48,7 @@ public sealed class CustomerRepository(SqlConnectionFactory connections) : ICust
              WHERE TenantId = @t AND (@q IS NULL OR Title LIKE @q OR TaxId LIKE @q OR Email LIKE @q)
              ORDER BY Title
             """);
-        cmd.With("@t", tenantId).With("@q", Like.Pattern(text)).With("@take", Math.Clamp(take, 1, 5000));
+        cmd.With("@t", tenantId).With("@q", SqlExtensions.LikePattern(text)).With("@take", Math.Clamp(take, 1, 5000));
         return await ReadAsync(cmd, cancellationToken);
     }
 
@@ -155,7 +151,7 @@ public sealed class ProductRepository(SqlConnectionFactory connections) : IProdu
              WHERE TenantId = @t AND (@active = 0 OR IsActive = 1) AND (@q IS NULL OR Name LIKE @q OR Code LIKE @q)
              ORDER BY Name
             """);
-        cmd.With("@t", tenantId).With("@active", activeOnly).With("@q", Like.Pattern(text)).With("@take", Math.Clamp(take, 1, 5000));
+        cmd.With("@t", tenantId).With("@active", activeOnly).With("@q", SqlExtensions.LikePattern(text)).With("@take", Math.Clamp(take, 1, 5000));
         return await ReadAsync(cmd, cancellationToken);
     }
 
@@ -227,22 +223,37 @@ public sealed class ProductRepository(SqlConnectionFactory connections) : IProdu
     }
 }
 
-public sealed class TenantSettingsRepository(SqlConnectionFactory connections) : ITenantSettingsRepository
+public sealed class TenantSettingsRepository(SqlConnectionFactory connections, IMemoryCache cache) : ITenantSettingsRepository
 {
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(60);
+
+    private sealed record CachedSettings(string? Json, string? UpdatedBy, DateTimeOffset? UpdatedAt);
+
     public async Task<TenantSettings> GetAsync(Guid tenantId, CancellationToken cancellationToken)
     {
-        await using var connection = await connections.OpenForTenantAsync(tenantId, cancellationToken);
-        await using var cmd = connection.Command("SELECT SettingsJson, UpdatedBy, UpdatedAt FROM dbo.TenantSettings WHERE TenantId = @t");
-        cmd.With("@t", tenantId);
-        await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
-        if (!await r.ReadAsync(cancellationToken))
+        var cached = await cache.GetOrCreateAsync(CacheKey(tenantId), async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = CacheTtl;
+            await using var connection = await connections.OpenForTenantAsync(tenantId, cancellationToken);
+            await using var cmd = connection.Command("SELECT SettingsJson, UpdatedBy, UpdatedAt FROM dbo.TenantSettings WHERE TenantId = @t");
+            cmd.With("@t", tenantId);
+            await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+            if (!await r.ReadAsync(cancellationToken))
+            {
+                return new CachedSettings(null, null, null);
+            }
+
+            return new CachedSettings(r.Get<string>("SettingsJson"), r.Get<string>("UpdatedBy"), r.Get<DateTimeOffset>("UpdatedAt"));
+        });
+
+        if (cached is null || string.IsNullOrEmpty(cached.Json))
         {
             return new TenantSettings();
         }
 
-        var settings = JsonDefaults.Deserialize<TenantSettings>(r.Get<string>("SettingsJson"));
-        settings.UpdatedBy = r.Get<string>("UpdatedBy");
-        settings.UpdatedAt = r.Get<DateTimeOffset>("UpdatedAt");
+        var settings = JsonDefaults.Deserialize<TenantSettings>(cached.Json);
+        settings.UpdatedBy = cached.UpdatedBy;
+        settings.UpdatedAt = cached.UpdatedAt;
         return settings;
     }
 
@@ -250,13 +261,69 @@ public sealed class TenantSettingsRepository(SqlConnectionFactory connections) :
     {
         ArgumentNullException.ThrowIfNull(settings);
         await using var connection = await connections.OpenForTenantAsync(tenantId, cancellationToken);
+        var json = await SaveCoreAsync(connection, transaction: null, tenantId, settings, user, at, cancellationToken);
+        cache.Set(CacheKey(tenantId), new CachedSettings(json, user, at), CacheTtl);
+    }
+
+    public async Task<TenantSettings> UpdateAsync(
+        Guid tenantId,
+        Func<TenantSettings, TenantSettings> mutate,
+        string user,
+        DateTimeOffset at,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(mutate);
+        await using var connection = await connections.OpenForTenantAsync(tenantId, cancellationToken);
+        await using var scope = await connections.BeginAsync(connection, cancellationToken);
+        TenantSettings current;
+        await using (var select = connection.Command(
+            "SELECT SettingsJson, UpdatedBy, UpdatedAt FROM dbo.TenantSettings WITH (UPDLOCK, HOLDLOCK) WHERE TenantId = @t",
+            scope.Transaction))
+        {
+            select.With("@t", tenantId);
+            await using var reader = await select.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                current = new TenantSettings();
+            }
+            else
+            {
+                current = JsonDefaults.Deserialize<TenantSettings>(reader.Get<string>("SettingsJson"));
+                current.UpdatedBy = reader.Get<string>("UpdatedBy");
+                current.UpdatedAt = reader.Get<DateTimeOffset>("UpdatedAt");
+            }
+        }
+
+        var next = mutate(current);
+        ArgumentNullException.ThrowIfNull(next);
+        next.UpdatedBy = user;
+        next.UpdatedAt = at;
+        var json = await SaveCoreAsync(connection, scope.Transaction, tenantId, next, user, at, cancellationToken);
+        await scope.Transaction.CommitAsync(cancellationToken);
+        cache.Set(CacheKey(tenantId), new CachedSettings(json, user, at), CacheTtl);
+        return next;
+    }
+
+    private static async Task<string> SaveCoreAsync(
+        SqlConnection connection,
+        SqlTransaction? transaction,
+        Guid tenantId,
+        TenantSettings settings,
+        string user,
+        DateTimeOffset at,
+        CancellationToken cancellationToken)
+    {
+        var json = JsonDefaults.Serialize(settings);
         await using var cmd = connection.Command("""
             MERGE dbo.TenantSettings WITH (HOLDLOCK) AS t
             USING (SELECT @t AS TenantId) AS s ON t.TenantId = s.TenantId
             WHEN MATCHED THEN UPDATE SET SettingsJson = @json, UpdatedBy = @by, UpdatedAt = @at
             WHEN NOT MATCHED THEN INSERT (TenantId, SettingsJson, UpdatedBy, UpdatedAt) VALUES (@t, @json, @by, @at);
-            """);
-        cmd.With("@t", tenantId).WithMax("@json", JsonDefaults.Serialize(settings)).With("@by", user).With("@at", at);
+            """, transaction);
+        cmd.With("@t", tenantId).WithMax("@json", json).With("@by", user).With("@at", at);
         await cmd.ExecuteNonQueryAsync(cancellationToken);
+        return json;
     }
+
+    private static string CacheKey(Guid tenantId) => $"tsettings:{tenantId:N}";
 }

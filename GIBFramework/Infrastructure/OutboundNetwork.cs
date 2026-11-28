@@ -2,50 +2,81 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Primitives;
 
 namespace GIBFramework.Infrastructure;
 
 public sealed record OutboundNetworkSettings(string[] WebhookHosts, string[] SmtpHosts);
 
-/// <summary>
-/// Panelin dışarıya bağlanabileceği hedefler (bildirim webhook'ları ve SMTP sunucuları).
-/// Başlangıç değerleri OutboundNetwork:* yapılandırmasından gelir; Ayarlar › Dış bağlantı izinleri sayfasından
-/// kaydedilen liste App_Data/outbound-network.json dosyasında saklanır ve yapılandırmanın yerine geçer.
-/// </summary>
-public sealed partial class OutboundNetwork
+public sealed partial class OutboundNetwork : IDisposable
 {
     private const int MaxHosts = 200;
     private readonly IHostEnvironment environment;
+    private readonly IConfiguration configuration;
+    private readonly AppSettingsSync appSettings;
     private readonly string path;
+    private readonly string appSettingsPath;
     private readonly object gate = new();
+    private readonly IDisposable reloadRegistration;
     private volatile OutboundNetworkSettings current;
+    private string lastConfigSignature;
 
-    public OutboundNetwork(OutboundNetworkOptions options, IHostEnvironment environment)
+    public OutboundNetwork(OutboundNetworkOptions options, IHostEnvironment environment, IConfiguration configuration, AppSettingsSync appSettings)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(appSettings);
         this.environment = environment;
+        this.configuration = configuration;
+        this.appSettings = appSettings;
         path = Path.Combine(environment.ContentRootPath, "App_Data", "outbound-network.json");
-        current = Load(path) ?? Normalize(new OutboundNetworkSettings(options.WebhookHosts ?? [], options.SmtpHosts ?? []));
+        appSettingsPath = Path.Combine(environment.ContentRootPath, "appsettings.json");
+
+        var fromConfig = Normalize(new OutboundNetworkSettings(options.WebhookHosts ?? [], options.SmtpHosts ?? []));
+        lastConfigSignature = JsonSerializer.Serialize(fromConfig);
+        if (Load(path) is { } fromFile && !IsAppSettingsNewerThan(path))
+        {
+            current = fromFile;
+        }
+        else
+        {
+            current = fromConfig;
+            if (configuration.GetSection(OutboundNetworkOptions.Section).Exists())
+            {
+                AtomicFile.WriteJson(path, fromConfig);
+                Volatile.Write(ref loadedAtTicks, File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0L);
+            }
+        }
+
+        reloadRegistration = ChangeToken.OnChange(configuration.GetReloadToken, OnConfigurationReloaded);
     }
 
     public OutboundNetworkSettings Settings
     {
         get
         {
-            // Birden fazla uygulama süreci aynı dosyayı paylaşabilir; değişiklik diğer süreçlere de yansısın.
-            if (File.Exists(path) && File.GetLastWriteTimeUtc(path) > loadedAt)
+
+            if (File.Exists(path) && File.GetLastWriteTimeUtc(path).Ticks > Volatile.Read(ref loadedAtTicks))
             {
                 lock (gate)
                 {
-                    if (Load(path) is { } fresh) current = fresh;
+                    if (File.Exists(path))
+                    {
+                        var writeTicks = File.GetLastWriteTimeUtc(path).Ticks;
+                        if (writeTicks > Volatile.Read(ref loadedAtTicks) && Load(path) is { } fresh)
+                        {
+                            current = fresh;
+                            Volatile.Write(ref loadedAtTicks, writeTicks);
+                        }
+                    }
                 }
             }
             return current;
         }
     }
 
-    private DateTime loadedAt = DateTime.MinValue;
+    private long loadedAtTicks;
 
     public bool AllowsWebhook(string host) => Allows(host, Settings.WebhookHosts);
 
@@ -57,22 +88,52 @@ public sealed partial class OutboundNetwork
         var next = Normalize(settings);
         lock (gate)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var staging = path + ".tmp";
-            try
-            {
-                File.WriteAllText(staging, JsonSerializer.Serialize(next));
-                File.Move(staging, path, overwrite: true);
-                current = next;
-                loadedAt = File.GetLastWriteTimeUtc(path);
-            }
-            finally
-            {
-                File.Delete(staging);
-            }
+            lastConfigSignature = JsonSerializer.Serialize(next);
+            AtomicFile.WriteJson(path, next);
+            current = next;
+            Volatile.Write(ref loadedAtTicks, File.GetLastWriteTimeUtc(path).Ticks);
+            appSettings.SaveOutboundNetwork(next);
         }
         return next;
     }
+
+    private void OnConfigurationReloaded()
+    {
+        var section = configuration.GetSection(OutboundNetworkOptions.Section);
+        if (!section.Exists())
+        {
+            return;
+        }
+
+        try
+        {
+            var bound = section.Get<OutboundNetworkOptions>() ?? new OutboundNetworkOptions();
+            var next = Normalize(new OutboundNetworkSettings(bound.WebhookHosts ?? [], bound.SmtpHosts ?? []));
+            var sig = JsonSerializer.Serialize(next);
+            lock (gate)
+            {
+                if (string.Equals(sig, lastConfigSignature, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                lastConfigSignature = sig;
+                AtomicFile.WriteJson(path, next);
+                current = next;
+                Volatile.Write(ref loadedAtTicks, File.GetLastWriteTimeUtc(path).Ticks);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private bool IsAppSettingsNewerThan(string file) =>
+        File.Exists(appSettingsPath)
+        && File.Exists(file)
+        && File.GetLastWriteTimeUtc(appSettingsPath) > File.GetLastWriteTimeUtc(file).AddSeconds(2);
+
+    public void Dispose() => reloadRegistration.Dispose();
 
     public async Task ConnectWebhookAsync(Socket socket, DnsEndPoint endpoint, CancellationToken ct) =>
         await ConnectAsync(socket, endpoint.Host, endpoint.Port, AllowsWebhook(endpoint.Host), ct);
@@ -86,10 +147,12 @@ public sealed partial class OutboundNetwork
     private OutboundNetworkSettings? Load(string file)
     {
         if (!File.Exists(file)) return null;
+        var writeTicks = File.GetLastWriteTimeUtc(file).Ticks;
         var settings = JsonSerializer.Deserialize<OutboundNetworkSettings>(File.ReadAllText(file))
             ?? throw new InvalidOperationException("Dış bağlantı izinleri okunamadı.");
-        loadedAt = File.GetLastWriteTimeUtc(file);
-        return Normalize(settings);
+        var normalized = Normalize(settings);
+        Volatile.Write(ref loadedAtTicks, writeTicks);
+        return normalized;
     }
 
     private static OutboundNetworkSettings Normalize(OutboundNetworkSettings settings)

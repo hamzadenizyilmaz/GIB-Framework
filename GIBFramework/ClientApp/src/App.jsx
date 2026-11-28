@@ -24,6 +24,7 @@ import { SettingsHub, SettingsShell } from './pages/settings/SettingsLayout.jsx'
 import { IpAccessSettings, OutboundNetworkSettings, SecuritySettings } from './pages/settings/SecuritySettings.jsx';
 import { AppearanceSettings } from './pages/settings/AppearanceSettings.jsx';
 import { CertificateSettings, SystemSettings } from './pages/settings/SystemSettings.jsx';
+import { PlatformSystemSettings } from './pages/settings/PlatformSystemSettings.jsx';
 import { CompanySettings } from './pages/settings/CompanySettings.jsx';
 import { BankAccountSettings, InvoiceDefaultsSettings, NoteTemplateSettings, NumberingSettings } from './pages/settings/InvoiceSettings.jsx';
 import { RolesSettings, UsersSettings } from './pages/settings/TeamSettings.jsx';
@@ -40,6 +41,17 @@ const TemplateSettings = lazy(() => import('./pages/settings/MessagingSettings.j
 const MessageLogSettings = lazy(() => import('./pages/settings/MessagingSettings.jsx').then((module) => ({ default: module.MessageLogSettings })));
 const IntegrationSettings = lazy(() => import('./pages/settings/IntegrationSettings.jsx').then((module) => ({ default: module.IntegrationSettings })));
 const IntegrationDetailSettings = lazy(() => import('./pages/settings/IntegrationSettings.jsx').then((module) => ({ default: module.IntegrationDetailSettings })));
+const Cargo = lazy(() => import('./pages/Cargo.jsx').then((module) => ({ default: module.Cargo })));
+const ShipmentDetail = lazy(() => import('./pages/ShipmentDetail.jsx').then((module) => ({ default: module.ShipmentDetail })));
+const ReturnCodeDetail = lazy(() => import('./pages/ReturnCodeDetail.jsx').then((module) => ({ default: module.ReturnCodeDetail })));
+const CustomerDetail = lazy(() => import('./pages/CustomerDetail.jsx').then((module) => ({ default: module.CustomerDetail })));
+const ProductDetail = lazy(() => import('./pages/ProductDetail.jsx').then((module) => ({ default: module.ProductDetail })));
+const Orders = lazy(() => import('./pages/Orders.jsx').then((module) => ({ default: module.Orders })));
+const OrderDetail = lazy(() => import('./pages/OrderDetail.jsx').then((module) => ({ default: module.OrderDetail })));
+const Reports = lazy(() => import('./pages/Reports.jsx').then((module) => ({ default: module.Reports })));
+const DocumentsHub = lazy(() => import('./pages/DocumentsHub.jsx').then((module) => ({ default: module.DocumentsHub })));
+const BackupSettings = lazy(() => import('./pages/settings/BackupSettings.jsx').then((module) => ({ default: module.BackupSettings })));
+const SecurityShieldSettings = lazy(() => import('./pages/settings/SecurityShieldSettings.jsx').then((module) => ({ default: module.SecurityShieldSettings })));
 
 function useIdleLogout() {
   const session = useSession();
@@ -138,12 +150,23 @@ export default function App() {
         <Route path="/" element={<Guard><Dashboard /></Guard>} />
         <Route path="/invoices" element={<Guard policy="InvoiceRead"><InvoiceList /></Guard>} />
         <Route path="/invoices/new" element={<Guard policy="InvoiceCreate"><InvoiceForm /></Guard>} />
+        <Route path="/invoices/:id/edit" element={<Guard policy="InvoiceCreate"><InvoiceForm /></Guard>} />
         <Route path="/invoices/:id" element={<Guard policy="InvoiceRead"><InvoiceDetail /></Guard>} />
         <Route path="/incoming" element={<Guard policy="IncomingManage"><Incoming /></Guard>} />
         <Route path="/gib-portal" element={<Guard policy="GibPortal"><GibPortal /></Guard>} />
         <Route path="/gib-portal/documents" element={<Guard policy="GibPortal"><GibDocuments /></Guard>} />
         <Route path="/customers" element={<Guard policy="InvoiceRead"><Customers /></Guard>} />
+        <Route path="/customers/:id" element={<Guard policy="InvoiceRead"><CustomerDetail /></Guard>} />
         <Route path="/products" element={<Guard policy="InvoiceRead"><Products /></Guard>} />
+        <Route path="/products/:id" element={<Guard policy="InvoiceRead"><ProductDetail /></Guard>} />
+        <Route path="/orders" element={<Guard policy="OrderRead"><Orders /></Guard>} />
+        <Route path="/orders/:id" element={<Guard policy="OrderRead"><OrderDetail /></Guard>} />
+        <Route path="/cargo" element={<Guard policy="CargoRead"><Cargo /></Guard>} />
+        <Route path="/cargo/shipments/:id" element={<Guard policy="CargoRead"><ShipmentDetail /></Guard>} />
+        <Route path="/shipping/shipments/:id" element={<Guard policy="CargoRead"><ShipmentDetail /></Guard>} />
+        <Route path="/cargo/returns/:id" element={<Guard policy="CargoRead"><ReturnCodeDetail /></Guard>} />
+        <Route path="/reports" element={<Guard policy="ReportRead"><Reports /></Guard>} />
+        <Route path="/documents" element={<Guard policy="InvoiceRead"><DocumentsHub /></Guard>} />
         <Route path="/settings" element={<Guard><SettingsHub /></Guard>} />
         <Route path="/settings/company" element={<Guard policy="InvoiceRead"><CompanySettings /></Guard>} />
         <Route path="/settings/invoice" element={<Guard policy="InvoiceRead"><InvoiceDefaultsSettings /></Guard>} />
@@ -156,11 +179,14 @@ export default function App() {
         <Route path="/settings/locations" element={<Guard><LocationSettings /></Guard>} />
         <Route path="/settings/account" element={<Guard><InSettings><Account /></InSettings></Guard>} />
         <Route path="/settings/security" element={<Guard policy="SecurityManage"><SecuritySettings /></Guard>} />
+        <Route path="/settings/security/shield" element={<Guard policy="SecurityManage"><SecurityShieldSettings /></Guard>} />
         <Route path="/settings/security/ip-access" element={<Guard policy="IpAccessManage"><IpAccessSettings /></Guard>} />
         <Route path="/settings/security/outbound-network" element={<Guard policy="PlatformAdmin"><OutboundNetworkSettings /></Guard>} />
+        <Route path="/settings/backup" element={<Guard policy="BackupManage"><BackupSettings /></Guard>} />
         <Route path="/settings/certificate" element={<Guard><CertificateSettings /></Guard>} />
         <Route path="/settings/appearance" element={<Guard><AppearanceSettings /></Guard>} />
         <Route path="/settings/system" element={<Guard policy="SystemRead"><SystemSettings /></Guard>} />
+        <Route path="/settings/system-settings" element={<Guard policy="PlatformAdmin"><PlatformSystemSettings /></Guard>} />
         <Route path="/settings/email" element={<Guard policy="MessagingManage"><EmailSettings /></Guard>} />
         <Route path="/settings/sms" element={<Guard policy="MessagingManage"><SmsSettings /></Guard>} />
         <Route path="/settings/templates" element={<Guard policy="MessagingManage"><TemplateSettings /></Guard>} />

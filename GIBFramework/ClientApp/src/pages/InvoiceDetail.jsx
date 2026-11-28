@@ -1,11 +1,13 @@
 import { HtmlPreview } from '../components/HtmlPreview.jsx';
-import { useNavigate, useParams } from 'react-router';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
 import { api, download } from '../api.js';
-import { actorLabel, fmtDate, fmtMoney, fmtNumber, parseIssues, STATUS, todayIso, UNITS } from '../format.js';
+import { actorLabel, fmtActorType, fmtAuditAction, fmtDate, fmtMoney, fmtNumber, parseIssues, STATUS, todayIso, UNITS } from '../format.js';
 import { useSession } from '../session.jsx';
 import {
-  BusyButton, Card, DocTypeBadge, ErrorAlert, PageHeader, Spinner, StatusBadge, useDialogs, useLoad, useToast,
+  BusyButton, Card, DocTypeBadge, ErrorAlert, Modal, PageHeader, Spinner, StatusBadge, useDialogs, useLoad, useToast,
 } from '../components/ui.jsx';
+import { TenantRequired } from './settings/SettingsLayout.jsx';
 
 const UNIT_LABELS = Object.fromEntries(UNITS);
 
@@ -107,22 +109,182 @@ function Party({ title, party, showRegistration }) {
   );
 }
 
-export function InvoiceDetail() {
+function SendInvoiceModal({ invoice, base, initialChannels, onClose, toast }) {
+  const [channels, setChannels] = useState(() => (initialChannels?.length ? initialChannels : ['Email']));
+  const [email, setEmail] = useState(invoice.customer?.email || '');
+  const [phone, setPhone] = useState(invoice.customer?.phone || '');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState(null);
+  const [result, setResult] = useState(null);
+
+  const toggle = (channel, checked) => {
+    setChannels((prev) => (checked ? [...new Set([...prev, channel])] : prev.filter((c) => c !== channel)));
+  };
+
+  const accessCode = result?.accessCode || invoice.accessCode;
+
+  const copyCode = async () => {
+    if (!accessCode) return;
+    try {
+      await navigator.clipboard.writeText(accessCode);
+      toast(`Erişim kodu kopyalandı: ${accessCode}`);
+    } catch {
+      toast(`Erişim kodu: ${accessCode}`, 'info');
+    }
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!channels.length) {
+      toast('En az bir gönderim kanalı seçin.', 'warning');
+      return;
+    }
+    if (channels.includes('Email') && !email.trim()) {
+      toast('E-posta kanalı için alıcı adresi girin.', 'warning');
+      return;
+    }
+    if (channels.includes('Sms') && !phone.trim()) {
+      toast('SMS kanalı için alıcı telefon numarası girin.', 'warning');
+      return;
+    }
+    setError(null);
+    setSending(true);
+    try {
+      const r = await api.post(`${base}/send`, {
+        channels,
+        email: email.trim() || null,
+        phone: phone.trim() || null,
+      });
+      setResult(r);
+      if (r.sent > 0 && r.failed === 0) toast(`Resmi fatura ve erişim kodu doğrudan iletildi (${r.sent} kanal).`);
+      else if (r.sent > 0) toast(`${r.sent} kanal iletildi, ${r.failed} kanal başarısız.`, 'warning');
+      else if (r.failed > 0) toast('Gönderim başarısız oldu. Ayrıntıyı inceleyin.', 'danger');
+      else toast(`Gönderilemedi: ${(r.skipped || []).join(' ')}`, 'warning');
+    } catch (err) {
+      setError(err);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <Modal title="Resmi faturayı müşteriye gönder" size="md" onClose={sending ? undefined : onClose}>
+      <form onSubmit={submit}>
+        <div className="modal-body d-grid gap-3">
+          <div className="border rounded p-2 px-3 bg-body-tertiary d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+              <div className="fw-semibold">{invoice.documentNumber || invoice.draftNumber}</div>
+              <div className="small text-body-secondary">{invoice.customer?.title} · {fmtMoney(invoice.totals?.payableAmount, invoice.currency)}</div>
+            </div>
+            {accessCode && (
+              <div className="text-end">
+                <div className="small text-body-secondary">Erişim kodu</div>
+                <button type="button" className="btn btn-sm btn-dark mono" onClick={copyCode} title="Kopyala">
+                  {accessCode} <i className="bi bi-clipboard ms-1" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className={`border rounded p-3 ${channels.includes('Email') ? 'border-primary bg-primary-subtle bg-opacity-10' : ''}`}>
+            <div className="form-check">
+              <input className="form-check-input" type="checkbox" id="send-ch-email" checked={channels.includes('Email')}
+                onChange={(e) => toggle('Email', e.target.checked)} disabled={sending} />
+              <label className="form-check-label fw-semibold" htmlFor="send-ch-email">
+                <i className="bi bi-envelope me-1" />E-posta ile gönder
+              </label>
+            </div>
+            <div className="small text-body-secondary mt-1 mb-2">
+              Resmi fatura (PDF, HTML, UBL XML) ve erişim kodu müşteriye doğrudan iletilir.
+            </div>
+            <input type="email" className="form-control" placeholder="ornek@firma.com" aria-label="Alıcı e-posta adresi"
+              value={email} onChange={(e) => setEmail(e.target.value)} disabled={sending} />
+          </div>
+
+          <div className={`border rounded p-3 ${channels.includes('Sms') ? 'border-primary bg-primary-subtle bg-opacity-10' : ''}`}>
+            <div className="form-check">
+              <input className="form-check-input" type="checkbox" id="send-ch-sms" checked={channels.includes('Sms')}
+                onChange={(e) => toggle('Sms', e.target.checked)} disabled={sending} />
+              <label className="form-check-label fw-semibold" htmlFor="send-ch-sms">
+                <i className="bi bi-chat-dots me-1" />SMS ile gönder
+              </label>
+            </div>
+            <div className="small text-body-secondary mt-1 mb-2">
+              Resmi fatura bağlantısı ve 8 haneli erişim kodu SMS olarak doğrudan iletilir.
+            </div>
+            <input type="tel" className="form-control" placeholder="05XX XXX XX XX" aria-label="Alıcı cep telefonu"
+              value={phone} onChange={(e) => setPhone(e.target.value)} disabled={sending} />
+          </div>
+
+          {!invoice.shareable && (
+            <div className="alert alert-warning mb-0 small py-2">
+              Bu fatura henüz taslak/iptal aşamasında olduğu için gönderime kapalı. Göndermek için faturayı onaylayın veya düzenleyin.
+            </div>
+          )}
+
+          <ErrorAlert error={error} />
+
+          {result && (
+            <div className="border rounded p-3 bg-body-tertiary small d-grid gap-2">
+              <div className="fw-semibold">Gönderim sonucu</div>
+              {(result.deliveries || []).map((d) => (
+                <div key={d.id} className="d-flex justify-content-between align-items-start gap-2 border-bottom pb-2">
+                  <div>
+                    <span className="fw-semibold me-1">{d.channel === 'Email' ? 'E-posta' : 'SMS'}</span>
+                    <span className="mono">{d.recipient}</span>
+                    {d.lastError && <div className="text-danger mt-1">{d.lastError}</div>}
+                  </div>
+                  <span className={`badge text-bg-${d.status === 'Sent' ? 'success' : d.status === 'Failed' ? 'danger' : 'secondary'}`}>
+                    {d.status === 'Sent' ? 'İletildi' : d.status === 'Failed' ? 'Başarısız' : d.status}
+                  </span>
+                </div>
+              ))}
+              {result.skipped?.length > 0 && (
+                <div className="text-warning-emphasis">{result.skipped.join(' ')}</div>
+              )}
+              {result.publicUrl && (
+                <div className="input-group input-group-sm">
+                  <span className="input-group-text">Fatura URL</span>
+                  <input className="form-control mono" readOnly value={result.publicUrl} onFocus={(e) => e.target.select()} />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="btn btn-outline-secondary" onClick={onClose} disabled={sending}>Kapat</button>
+          <button type="submit" className="btn btn-primary" disabled={sending || !invoice.shareable}>
+            {sending ? <><span className="spinner-border spinner-border-sm me-2" role="status" />Gönderiliyor…</> : <><i className="bi bi-send me-1" />Resmi faturayı gönder</>}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export const InvoiceDetail = () => <TenantRequired><InvoiceDetailView /></TenantRequired>;
+
+function InvoiceDetailView() {
   const { id } = useParams();
   const session = useSession();
   const dialogs = useDialogs();
   const toast = useToast();
   const navigate = useNavigate();
+  const [sendModalChannels, setSendModalChannels] = useState(null);
 
   const { data, loading, error, reload } = useLoad(async () => {
-    const [invoice, history] = await Promise.all([api.get(`/api/v1/invoices/${id}`), api.get(`/api/v1/invoices/${id}/history`)]);
-    return { invoice, history };
+    const [invoice, history, auditEvents] = await Promise.all([
+      api.get(`/v3/api/invoices/${id}`),
+      api.get(`/v3/api/invoices/${id}/history`),
+      session.can('AuditRead') ? api.get(`/v3/api/audit/events?entityId=${encodeURIComponent(id)}&take=25`).catch(() => []) : Promise.resolve([]),
+    ]);
+    return { invoice, history, auditEvents };
   }, [id]);
 
   if (loading && !data) return <Spinner />;
-  if (error) return <ErrorAlert error={error} />;
+  if (error) return <Card title="Fatura yüklenemedi"><ErrorAlert error={error} /><Link className="btn btn-outline-secondary mt-2" to="/invoices">Faturalara Dön</Link></Card>;
 
-  const { invoice: i, history } = data;
+  const { invoice: i, history, auditEvents = [] } = data;
   const d = i.decision;
   const signed = !!i.signedXmlSha256;
   const p = session.permissions;
@@ -133,8 +295,8 @@ export function InvoiceDetail() {
     && (!a.id.startsWith('portal-') || (p.portalEnabled && session.can('GibPortal')))
     && (!INTEGRATOR_ACTIONS.has(a.id) || p.integratorAvailable)
     && !(selfApprovalBlocked && (a.id === 'approve' || a.id === 'reject')));
-  const base = `/api/v1/invoices/${i.id}`;
-  const portal = `/api/v1/gib-portal/invoices/${i.id}`;
+  const base = `/v3/api/invoices/${i.id}`;
+  const portal = `/v3/api/gib-portal/invoices/${i.id}`;
 
   const showHtml = async (content) => dialogs.show('GİB görünümü', <HtmlPreview className="preview-frame" title="Fatura önizleme" html={content} />, 'xl');
 
@@ -153,7 +315,7 @@ export function InvoiceDetail() {
         await api.post(`${base}/sign`); toast('Fatura imzalandı ve gönderim kuyruğuna alındı.');
         break;
       case 'portal-draft': {
-        const status = await api.get('/api/v1/gib-portal/status');
+        const status = await api.get('/v3/api/gib-portal/status');
         if (!status.connected) {
           toast('Önce GİB e-Arşiv Portal’a bağlanın.', 'warning');
           navigate('/gib-portal');
@@ -251,53 +413,105 @@ export function InvoiceDetail() {
   const showQr = async () => {
     const { blob } = await api.blob(`${base}/qr`);
     const url = URL.createObjectURL(blob);
-    await dialogs.show('GİB karekodu', <div className="text-center"><img className="img-fluid" alt="Fatura karekodu" src={url} /></div>, null);
-    URL.revokeObjectURL(url);
+    try {
+      await dialogs.show('GİB karekodu', <div className="text-center"><img className="img-fluid" alt="Fatura karekodu" src={url} /></div>, null);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   };
 
-  const sendToCustomer = async () => {
-    const f = await dialogs.form({
-      title: 'Faturayı müşteriye gönder', submitText: 'Gönder',
-      fields: [
-        { name: 'channels', label: 'Kanal', type: 'checkboxes', value: [i.customer.email ? 'Email' : null, i.customer.phone ? 'Sms' : null].filter(Boolean), options: [{ value: 'Email', label: 'E-posta (fatura + XML ekli)' }, { value: 'Sms', label: 'SMS (görüntüleme bağlantısı)' }] },
-        { name: 'email', label: 'E-posta', type: 'email', value: i.customer.email || '' },
-        { name: 'phone', label: 'Cep telefonu', type: 'tel', value: i.customer.phone || '' },
-      ],
-    });
-    if (!f) return;
-    if (!f.channels.length) {
-      toast('En az bir kanal seçin.', 'warning');
-      return;
-    }
-    const r = await api.post(`${base}/send`, { channels: f.channels, email: f.email || null, phone: f.phone || null });
-    if (r.queued > 0) toast(`${r.queued} gönderim kuyruğa alındı.${r.skipped.length ? ` ${r.skipped.join(' ')}` : ''}`);
-    else toast(`Gönderilemedi: ${r.skipped.join(' ')}`, 'warning');
-  };
+  const openSendModal = (initialChannels) => setSendModalChannels(initialChannels);
 
   const showInvoice = async () => {
     const content = await api.text(`${base}/preview`);
     await dialogs.show('Fatura', <HtmlPreview className="preview-frame" title="Fatura" html={content} />, 'xl');
   };
 
+  const showXml = async () => {
+    const xml = await api.text(`${base}/ubl`);
+    await dialogs.show('UBL-TR XML Önizleme', (
+      <div>
+        <div className="d-flex justify-content-end gap-2 mb-2">
+          <button type="button" className="btn btn-sm btn-outline-secondary" onClick={async () => {
+            try { await navigator.clipboard.writeText(xml); toast('XML panoya kopyalandı.'); } catch { }
+          }}><i className="bi bi-clipboard me-1" />Kopyala</button>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => download(`${base}/ubl`, `${i.documentNumber || i.draftNumber || i.id}.xml`)}>
+            <i className="bi bi-download me-1" />XML İndir
+          </button>
+        </div>
+        <pre className="small font-monospace border rounded p-3 bg-body-tertiary mb-0" style={{ maxHeight: '60vh', overflow: 'auto', whiteSpace: 'pre-wrap' }}>{xml}</pre>
+      </div>
+    ), 'xl');
+  };
+
+  const showPdfPreview = async () => {
+    const { blob } = await api.blob(`${base}/pdf`);
+    const url = URL.createObjectURL(blob);
+    try {
+      await dialogs.show('PDF Önizleme', (
+        <div>
+          <iframe title="Fatura PDF" src={url} style={{ width: '100%', height: '70vh', border: 0 }} />
+        </div>
+      ), 'xl');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  const printInvoice = async () => {
+    const { blob } = await api.blob(`${base}/pdf`);
+    const url = URL.createObjectURL(blob);
+    const frame = document.createElement('iframe');
+    frame.style.position = 'fixed';
+    frame.style.right = '0';
+    frame.style.bottom = '0';
+    frame.style.width = '0';
+    frame.style.height = '0';
+    frame.style.border = '0';
+    frame.src = url;
+    document.body.appendChild(frame);
+    frame.onload = () => {
+      try {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+      } catch {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      setTimeout(() => {
+        frame.remove();
+        URL.revokeObjectURL(url);
+      }, 60_000);
+    };
+    toast('Yazdırma isteği başlatıldı.');
+  };
+
   const share = async () => {
     const external = i.shareable && session.can('InvoiceFullDocument') && session.can('InvoiceRead');
     const panelUrl = new URL(`#/invoices/${i.id}`, window.location.href).href;
     const link = external ? await api.get(`${base}/share-link`) : null;
-    const url = link?.pdfUrl || (link?.url ? `${link.url}/fatura.pdf` : panelUrl);
+    const url = link?.url || panelUrl;
+    const code = link?.accessCode || i.accessCode;
+    const copyText = external && code ? `${url}\nErişim kodu: ${code}` : url;
     try {
-      await navigator.clipboard.writeText(url);
-      toast(external ? 'Müşteriye iletilebilir PDF bağlantısı kopyalandı.' : 'Fatura panel bağlantısı kopyalandı. Açmak için oturum gerekir.');
+      await navigator.clipboard.writeText(copyText);
+      toast(external ? `Müşteri bağlantısı ve erişim kodu kopyalandı (${code}).` : 'Fatura panel bağlantısı kopyalandı. Açmak için oturum gerekir.');
       return;
     } catch {
       // Selecting the field also works without the clipboard API.
     }
     await dialogs.show('Fatura bağlantısı', (
       <>
-        <p>{external ? 'Müşteriye iletilebilir PDF bağlantısı.' : 'Panel bağlantısı. Açmak için oturum ve fatura erişim yetkisi gerekir.'}</p>
-        <div className="input-group">
+        <p>{external ? 'Müşteriye iletilebilir bağlantı ve yalnızca o faturaya özel 8 haneli erişim kodu.' : 'Panel bağlantısı. Açmak için oturum ve fatura erişim yetkisi gerekir.'}</p>
+        <div className="input-group mb-2">
           <input className="form-control font-monospace small" readOnly value={url} aria-label="Fatura URL’si" onFocus={(e) => e.target.select()} />
           <a className="btn btn-primary" href={url} target="_blank" rel="noopener noreferrer"><i className="bi bi-box-arrow-up-right me-1" />Aç</a>
         </div>
+        {external && code && (
+          <div className="input-group">
+            <span className="input-group-text">Erişim kodu</span>
+            <input className="form-control font-monospace fw-bold" readOnly value={code} aria-label="Erişim kodu" onFocus={(e) => e.target.select()} />
+          </div>
+        )}
       </>
     ), 'lg');
   };
@@ -344,33 +558,52 @@ export function InvoiceDetail() {
         </div>
       )}
 
-      <Card className="mb-4" title="Belge işlemleri">
-        <div className="invoice-actions">
-          <section aria-label="İş akışı">
-            <h2>İş akışı</h2>
-            <div className="d-flex flex-wrap gap-2 align-items-center">
-          {actions.length
-            ? actions.map((a) => <BusyButton key={a.id} className={`btn btn-${a.variant}`} onClick={() => run(a.id)}><i className={`bi bi-${a.icon} me-1`} />{a.id === 'portal-sign' && i.portalReconciliationRequired ? 'GİB durumunu doğrula' : a.label}</BusyButton>)
-            : <span className="text-body-secondary small">{selfApprovalBlocked && i.status === 'AwaitingApproval' ? 'Kendi oluşturduğunuz faturayı başka bir onaylayıcı onaylamalıdır.' : 'Bu aşamada işlem yok.'}</span>}
-            </div>
-          </section>
-          <section aria-label="Belge ve doğrulama">
-            <h2>Belge ve doğrulama</h2>
-            <div className="d-flex flex-wrap gap-2 align-items-center">
-          {signed && session.can('InvoiceFullDocument') && <BusyButton className="btn btn-outline-secondary" onClick={() => download(`${base}/ubl`, `${i.documentNumber || i.id}.xml`)}><i className="bi bi-filetype-xml me-1" />UBL indir</BusyButton>}
-          {signed && !isPortal(i) && session.can('InvoiceFullDocument') && <BusyButton className="btn btn-outline-secondary" onClick={showQr}><i className="bi bi-qr-code me-1" />Karekod</BusyButton>}
-          {signed && isPortal(i) && session.can('GibPortal') && <BusyButton className="btn btn-outline-secondary" onClick={async () => showHtml(await api.text(`${portal}/html`))}><i className="bi bi-file-earmark-richtext me-1" />GİB görünümü</BusyButton>}
-          {signed && session.can('AuditRead') && <BusyButton className="btn btn-outline-secondary" onClick={verify}><i className="bi bi-shield-check me-1" />Kanıt doğrula</BusyButton>}
-          {i.shareable && (session.can('InvoiceCreate') || session.can('InvoiceTransmit')) && <BusyButton className="btn btn-outline-primary" onClick={sendToCustomer}><i className="bi bi-send me-1" />Müşteriye gönder</BusyButton>}
-          {session.can('InvoiceFullDocument') && <>
-            <BusyButton className="btn btn-primary" onClick={() => download(`${base}/pdf`, `${i.documentNumber || i.draftNumber || i.id}.pdf`)}><i className="bi bi-filetype-pdf me-1" />PDF indir</BusyButton>
-            <BusyButton className="btn btn-outline-primary" onClick={showInvoice}><i className="bi bi-eye" aria-hidden="true" />Faturayı görüntüle</BusyButton>
-          </>}
-          <BusyButton className="btn btn-outline-secondary" onClick={share}><i className="bi bi-link-45deg me-1" />URL Kopyala</BusyButton>
-            </div>
-          </section>
+      <div className="card mb-3" style={{ marginTop: '-0.85rem' }}>
+        <div className="card-body py-2 px-3">
+          <div className="invoice-actions">
+            <section aria-label="Belge ve doğrulama">
+              <h2>Belge ve doğrulama</h2>
+              <div className="d-flex flex-wrap gap-2 align-items-center">
+                {session.can('InvoiceFullDocument') && <>
+                  <BusyButton className="btn btn-primary" onClick={() => download(`${base}/pdf`, `${i.documentNumber || i.draftNumber || i.id}.pdf`)}><i className="bi bi-filetype-pdf me-1" />PDF indir</BusyButton>
+                  <BusyButton className="btn btn-outline-primary" onClick={showPdfPreview}><i className="bi bi-file-earmark-pdf me-1" />PDF önizle</BusyButton>
+                  <BusyButton className="btn btn-outline-primary" onClick={showInvoice}><i className="bi bi-eye me-1" aria-hidden="true" />HTML görünüm</BusyButton>
+                  <BusyButton className="btn btn-outline-secondary" onClick={printInvoice}><i className="bi bi-printer me-1" />Yazdır</BusyButton>
+                  <BusyButton className="btn btn-outline-secondary" onClick={showXml}><i className="bi bi-code-slash me-1" />XML önizle</BusyButton>
+                  <BusyButton className="btn btn-outline-secondary" onClick={() => download(`${base}/ubl`, `${i.documentNumber || i.draftNumber || i.id}.xml`)}><i className="bi bi-filetype-xml me-1" />XML indir</BusyButton>
+                  <BusyButton className="btn btn-outline-secondary" onClick={() => download(`${base}/html`, `${i.documentNumber || i.draftNumber || i.id}.html`)}><i className="bi bi-filetype-html me-1" />HTML indir</BusyButton>
+                </>}
+                {i.status === 'Draft' && session.can('InvoiceCreate') && (
+                  <Link className="btn btn-outline-warning" to={`/invoices/${i.id}/edit`}><i className="bi bi-pencil-square me-1" />Taslağı düzenle</Link>
+                )}
+                <button type="button" className="btn btn-success" onClick={() => openSendModal(['Email', 'Sms'])}><i className="bi bi-send me-1" />E-posta / SMS Gönder</button>
+                <BusyButton className="btn btn-outline-secondary" onClick={share}><i className="bi bi-link-45deg me-1" />URL Kopyala</BusyButton>
+                {signed && !isPortal(i) && session.can('InvoiceFullDocument') && <BusyButton className="btn btn-outline-secondary" onClick={showQr}><i className="bi bi-qr-code me-1" />Karekod</BusyButton>}
+                {signed && isPortal(i) && session.can('GibPortal') && <BusyButton className="btn btn-outline-secondary" onClick={async () => showHtml(await api.text(`${portal}/html`))}><i className="bi bi-file-earmark-richtext me-1" />GİB görünümü</BusyButton>}
+                {signed && session.can('AuditRead') && <BusyButton className="btn btn-outline-secondary" onClick={verify}><i className="bi bi-shield-check me-1" />Kanıt doğrula</BusyButton>}
+              </div>
+            </section>
+            <section aria-label="İş akışı">
+              <h2>İş akışı</h2>
+              <div className="d-flex flex-wrap gap-2 align-items-center">
+                {actions.length
+                  ? actions.map((a) => <BusyButton key={a.id} className={`btn btn-${a.variant}`} onClick={() => run(a.id)}><i className={`bi bi-${a.icon} me-1`} />{a.id === 'portal-sign' && i.portalReconciliationRequired ? 'GİB durumunu doğrula' : a.label}</BusyButton>)
+                  : <span className="text-body-secondary small">{selfApprovalBlocked && i.status === 'AwaitingApproval' ? 'Kendi oluşturduğunuz faturayı başka bir onaylayıcı onaylamalıdır.' : 'Bu aşamada işlem yok.'}</span>}
+              </div>
+            </section>
+          </div>
         </div>
-      </Card>
+      </div>
+
+      {sendModalChannels && (
+        <SendInvoiceModal
+          invoice={i}
+          base={base}
+          initialChannels={sendModalChannels}
+          onClose={() => setSendModalChannels(null)}
+          toast={toast}
+        />
+      )}
 
       <div className="row g-4">
         <div className="col-xl-8 d-flex flex-column gap-4">
@@ -408,7 +641,7 @@ export function InvoiceDetail() {
                       <tr><th>Mal/hizmet toplamı</th><td className="num">{fmtMoney(i.totals.lineExtensionAmount, i.currency)}</td></tr>
                       <tr><th>Toplam iskonto</th><td className="num">{fmtMoney(i.totals.allowanceTotalAmount, i.currency)}</td></tr>
                       {i.totals.vatSubtotals.map((s) => (
-                        <tr key={s.percent}><th className="fw-normal">KDV %{fmtNumber(s.percent)} (matrah {fmtMoney(s.taxableAmount, i.currency)})</th><td className="num">{fmtMoney(s.taxAmount, i.currency)}</td></tr>
+                        <tr key={`${s.percent}-${s.exemptionCode || ''}-${s.taxTypeCode || ''}`}><th className="fw-normal">KDV %{fmtNumber(s.percent)} (matrah {fmtMoney(s.taxableAmount, i.currency)})</th><td className="num">{fmtMoney(s.taxAmount, i.currency)}</td></tr>
                       ))}
                       <tr><th>Vergiler dahil toplam</th><td className="num">{fmtMoney(i.totals.taxInclusiveAmount, i.currency)}</td></tr>
                       {i.totals.withholdingTotal > 0 && <tr><th>KDV tevkifatı</th><td className="num">− {fmtMoney(i.totals.withholdingTotal, i.currency)}</td></tr>}
@@ -442,15 +675,31 @@ export function InvoiceDetail() {
               <dt className="col-6">Onaylayan</dt><dd className="col-6">{i.approvedBy || '—'}</dd>
               <dt className="col-6">İmzalayan</dt><dd className="col-6">{i.signedBy || '—'}</dd>
               <dt className="col-6">Sağlayıcı ref.</dt><dd className="col-6 mono">{i.providerReference || '—'}</dd>
-              {i.orderNumber && <><dt className="col-6">Sipariş</dt><dd className="col-6">{i.orderNumber}</dd></>}
+              {i.accessCode && <><dt className="col-6">Erişim kodu</dt><dd className="col-6"><span className="badge text-bg-dark mono user-select-all">{i.accessCode}</span></dd></>}
+              {i.orderNumber && <><dt className="col-6">Sipariş</dt><dd className="col-6">{i.orderId ? <Link to={`/orders/${i.orderId}`}>{i.orderNumber}</Link> : i.orderNumber}</dd></>}
               {i.despatchNumber && <><dt className="col-6">İrsaliye</dt><dd className="col-6">{i.despatchNumber}</dd></>}
+              {i.deliveryMode && (
+                <><dt className="col-6">Teslimat şekli</dt><dd className="col-6">
+                  {i.deliveryMode === 'Cargo' ? 'Kargo gönderimi' : i.deliveryMode === 'Physical' ? 'Fiziksel / elden teslim' : i.deliveryMode === 'Digital' ? 'Dijital / hizmet' : i.deliveryMode}
+                </dd></>
+              )}
+              {i.cargoCarrierName && (
+                <><dt className="col-6">Kargo firması</dt><dd className="col-6">{i.cargoCarrierName}{i.cargoCarrierTaxId ? <span className="d-block text-body-secondary mono">VKN {i.cargoCarrierTaxId}</span> : ''}</dd></>
+              )}
+              {(i.cargoTrackingNumber || i.cargoShipmentId) && (
+                <><dt className="col-6">Kargo takip no</dt><dd className="col-6 mono">
+                  <Link to={i.cargoShipmentId ? `/cargo/shipments/${i.cargoShipmentId}` : '/cargo?tab=shipments'}>
+                    {i.cargoTrackingNumber || 'Gönderiyi aç'}
+                  </Link>
+                </dd></>
+              )}
               {signed && <><dt className="col-6">İmzalı XML SHA-256</dt><dd className="col-6 mono">{i.signedXmlSha256.slice(0, 20)}…</dd></>}
             </dl>
-            {i.notes.length > 0 && (
+            {(i.notes || []).length > 0 && (
               <>
                 <hr />
                 <div className="text-body-secondary small mb-1">Notlar</div>
-                {i.notes.map((n) => <div key={n} className="small">{n}</div>)}
+                {i.notes.map((n, idx) => <div key={`${idx}-${n}`} className="small">{n}</div>)}
               </>
             )}
           </Card>
@@ -469,6 +718,21 @@ export function InvoiceDetail() {
               </>
             )}
           </Card>
+          {auditEvents.length > 0 && (
+            <Card title="Denetim kayıtları" icon="shield-check">
+              <ul className="list-group list-group-flush small">
+                {auditEvents.slice(0, 12).map((ev) => (
+                  <li key={ev.sequence} className="list-group-item px-0 d-flex justify-content-between align-items-start gap-2">
+                    <div>
+                      <div className="fw-semibold">{fmtAuditAction(ev.action)}</div>
+                      <div className="text-body-secondary">{ev.userId || fmtActorType(ev.actorType)}{ev.failureReason ? ` | ${ev.failureReason}` : ''}</div>
+                    </div>
+                    <span className="text-body-secondary text-nowrap">{fmtDate(ev.timestampUtc)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
       </div>
     </>

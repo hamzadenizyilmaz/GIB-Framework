@@ -110,6 +110,8 @@ public sealed class InvoiceLine
 
     public decimal VatRate { get; set; }
 
+    public bool VatIncluded { get; set; }
+
     public string? VatExemptionCode { get; set; }
 
     public string? WithholdingCode { get; set; }
@@ -193,6 +195,8 @@ public sealed class Invoice
 
     public List<string> Notes { get; set; } = [];
 
+    public List<string> Tags { get; set; } = [];
+
     public bool DespatchRequired { get; set; }
 
     public string? DespatchNumber { get; set; }
@@ -200,6 +204,20 @@ public sealed class Invoice
     public DateOnly? DespatchDate { get; set; }
 
     public string? OrderNumber { get; set; }
+
+    public Guid? OrderId { get; set; }
+
+    public Guid? CargoShipmentId { get; set; }
+
+    public string? DeliveryMode { get; set; }
+
+    public string? CargoCarrierCode { get; set; }
+
+    public string? CargoCarrierName { get; set; }
+
+    public string? CargoCarrierTaxId { get; set; }
+
+    public string? CargoTrackingNumber { get; set; }
 
     public string SendingType { get; set; } = "ELEKTRONIK";
 
@@ -209,6 +227,7 @@ public sealed class Invoice
     public bool PortalEvidenceVerified { get; set; }
     public bool PortalSignatureRequested { get; set; }
     public bool PortalApprovalPending { get; set; }
+    public string? AccessCode { get; set; }
 
     public InvoiceTotals Totals { get; set; } = new();
 

@@ -169,9 +169,9 @@ public static class HookCode
             return $default;
         }
 
-        \Hook::add('action:invoice.status_changed', 10, function ($snapshot, $status) {
-            $id = (int) ($snapshot['id'] ?? 0);
-            if ($status !== 'paid' || $id <= 0) {
+        \Hook::add('action:invoice.status_changed', 10, function ($snapshot, $status = '') {
+            $id = (int) (is_array($snapshot) ? ($snapshot['id'] ?? 0) : (is_object($snapshot) ? ($snapshot->id ?? 0) : (is_numeric($snapshot) ? $snapshot : 0)));
+            if (strtolower((string) $status) !== 'paid' || $id <= 0) {
                 return;
             }
 
@@ -183,7 +183,8 @@ public static class HookCode
                 }
                 $currencies = \WISECP\Api\Kernel::internal('Reference/GetCurrencies');
                 $codes = array_column($currencies['data'] ?? [], 'code', 'id');
-                if (($codes[$invoice['currency_id'] ?? 0] ?? null) !== 'TRY') {
+                $curr = strtoupper(trim((string) ($codes[$invoice['currency_id'] ?? 0] ?? '')));
+                if ($curr !== 'TRY' && $curr !== 'TL') {
                     throw new \RuntimeException('WISECP_INVOICE_CURRENCY');
                 }
                 $user = $invoice['user_data'] ?? [];

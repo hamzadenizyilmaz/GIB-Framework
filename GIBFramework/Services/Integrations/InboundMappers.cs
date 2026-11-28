@@ -11,9 +11,14 @@ public sealed record MapResult(InboundOrder? Order, string? IgnoredReason)
 
 public static class InboundMappers
 {
-    public static MapResult Map(Integration integration, JsonElement root, string? topic)
+    public static MapResult Map(Integration integration, JsonElement root, string? topic, bool preferGeneric = false)
     {
         ArgumentNullException.ThrowIfNull(integration);
+        if (preferGeneric)
+        {
+            return Generic(integration, root);
+        }
+
         return integration.Kind switch
         {
             IntegrationKind.WooCommerce => WooCommerce(integration, root),
@@ -101,7 +106,7 @@ public static class InboundMappers
         }
 
         var financialStatus = Str(o, "financial_status");
-        if (financialStatus is not "paid"
+        if (!string.Equals(financialStatus, "paid", StringComparison.OrdinalIgnoreCase)
             && (financialStatus is not null || !string.Equals(topic, "orders/paid", StringComparison.OrdinalIgnoreCase)))
         {
             return MapResult.Ignore("Sipariş henüz ödenmedi.");
@@ -183,12 +188,23 @@ public static class InboundMappers
         {
             IntegrationKind.Whmcs => "WHMCS fatura no",
             IntegrationKind.WiseCp => "WISECP fatura no",
+            IntegrationKind.WooCommerce => "WooCommerce sipariş no",
             _ => "Sipariş no",
         };
         var number = Str(o, "orderNumber") ?? id;
         notes.Insert(0, $"{label}: {number}");
+        var scenario = Str(o, "scenario") ?? Str(o, "profile");
+        var formalize = OptBool(o, "formalize");
+        var tags = Arr(o, "tags")
+            .Where(t => t.ValueKind == JsonValueKind.String)
+            .Select(t => t.GetString()?.Trim())
+            .Where(t => !string.IsNullOrEmpty(t) && t!.Length <= 50)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(16)
+            .Cast<string>()
+            .ToList();
         return new MapResult(new InboundOrder(id, number, Str(o, "currency") ?? "TRY", Bool(o, "pricesIncludeTax"), customer, lines, notes,
-            OptionalAmount(o, "expectedTotal")), null);
+            OptionalAmount(o, "expectedTotal"), scenario, formalize, tags), null);
     }
 
     public static decimal Snap(decimal rate)
@@ -242,7 +258,16 @@ public static class InboundMappers
     }
 
     private static bool Bool(JsonElement e, string name) =>
-        Str(e, name) is { } s && (s.Equals("true", StringComparison.OrdinalIgnoreCase) || s == "1");
+        OptBool(e, name) == true;
+
+    private static bool? OptBool(JsonElement e, string name)
+    {
+        var s = Str(e, name);
+        if (s is null) return null;
+        if (s.Equals("true", StringComparison.OrdinalIgnoreCase) || s == "1") return true;
+        if (s.Equals("false", StringComparison.OrdinalIgnoreCase) || s == "0") return false;
+        return null;
+    }
 
     private static decimal Dec(JsonElement e, string name, decimal fallback = 0) =>
         OptionalAmount(e, name) ?? fallback;

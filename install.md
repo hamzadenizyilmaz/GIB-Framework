@@ -1,4 +1,4 @@
-# GIB Framework 6.1.1 kurulum kılavuzu
+# GIB Framework 6.2.0 kurulum kılavuzu
 
 ## Gereksinimler
 
@@ -12,10 +12,10 @@ Komutları deponun kökünde PowerShell ile çalıştırın.
 ## Yerel kurulum
 
 1. SQL Server hizmetini başlatın. Express örneği için `Get-Service -Name 'MSSQL$SQLEXPRESS'` ile durumu kontrol edin.
-2. Yerel veritabanını kurun. Betik `GIBFramework` veritabanını oluşturur ve şema 7'ye getirir.
+2. Yerel veya uzak boş veritabanında tam kurulumu çalıştırın:
 
    ```powershell
-   sqlcmd -S '.\SQLEXPRESS' -E -C -b -f 65001 -i database/GIBFramework-Local-Install.sql
+   sqlcmd -S '.\SQLEXPRESS' -d 'GIBFramework' -E -C -b -f 65001 -i database/GIBFramework-Install-v7.0.0.sql
    ```
 
 3. JWT anahtarını ve ilk yönetici bilgilerini yerel kullanıcı sırlarına ekleyin. Parola kullanıcı kodunu içermemeli ve uygulamanın parola kurallarını karşılamalıdır.
@@ -60,12 +60,8 @@ Paneli anlık yenilemeyle geliştirmek için API 5097'de çalışırken ikinci t
 
 | Hedef | Betik |
 |---|---|
-| Yerelde kurulum | [GIBFramework-Local-Install.sql](database/GIBFramework-Local-Install.sql) |
-| Plesk'te önceden oluşturulmuş boş veritabanı | [GIBFramework-Plesk-Install.sql](database/GIBFramework-Plesk-Install.sql) |
-| Mevcut şema 4 | Sırayla [06-Upgrade-Schema.sql](database/06-Upgrade-Schema.sql), [07-Upgrade-Schema.sql](database/07-Upgrade-Schema.sql) ve [08-Upgrade-Schema.sql](database/08-Upgrade-Schema.sql) |
-| Mevcut şema 5 | Sırayla [07-Upgrade-Schema.sql](database/07-Upgrade-Schema.sql) ve [08-Upgrade-Schema.sql](database/08-Upgrade-Schema.sql) |
-| Mevcut şema 6 | [08-Upgrade-Schema.sql](database/08-Upgrade-Schema.sql) |
-| Mevcut şema 7 | Uygulama dosyalarını güncelleyin |
+| Sıfırdan tam kurulum (Yerel / Plesk) | [GIBFramework-Install-v7.0.0.sql](database/GIBFramework-Install-v7.0.0.sql) |
+| Mevcut veritabanını yükseltme (tüm eski sürümler) | [GIBFramework-Update-v7.0.0.sql](database/GIBFramework-Update-v7.0.0.sql) |
 
 ### Tarayıcıdan ilk yönetici kurulumu
 
@@ -78,7 +74,7 @@ $installHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([
 
 Uygulamayı yeniden başlatın ve siteyi HTTPS üzerinden açın. SQL hazır ve kurulum anahtarı tanımlıysa ana adres `/install` sayfasına yönlendirir. Firma bilgilerini, platform yöneticisi hesabını ve firma sahibi hesabını girin. Web kurulumu boş bir uygulama veritabanı gerektirir. Bu yöntem için otomatik yönetici ve demo hesabı ayarlarını boş veya kapalı bırakın.
 
-Firma, iki hesap ve kurulum kaydı tek SQL işleminde oluşturulur. İşlem tamamlandığında `/install` ve `/api/v1/install` kapanır. Kurulum kaydı veritabanında kalıcıdır ve uygulama yeniden başlatıldığında korunur. Ardından kurulum özeti ayarını kaldırın.
+Firma, iki hesap ve kurulum kaydı tek SQL işleminde oluşturulur. İşlem tamamlandığında `/install` ve `/v3/api/install` kapanır. Kurulum kaydı veritabanında kalıcıdır ve uygulama yeniden başlatıldığında korunur. Ardından kurulum özeti ayarını kaldırın.
 
 Plesk'te betiği çalıştırmadan önce bağlantının hedef veritabanını seçtiğini doğrulayın. Kurulum ve yükseltme hesabında `ALTER ANY SECURITY POLICY` ve betiklerin gerektirdiği DDL yetkileri bulunmalıdır. Uygulama için ayrı bir SQL hesabı veya IIS uygulama havuzu kimliği kullanın. Üretimde SQL sunucusunun TLS sertifikası doğrulanmalıdır.
 

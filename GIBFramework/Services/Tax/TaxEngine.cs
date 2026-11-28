@@ -48,7 +48,25 @@ public sealed class TaxEngine(TaxCatalog catalog)
                 issues.Add(new("TAX-DISCOUNT", $"{label}: iskonto 0 ile satır tutarı arasında olmalıdır."));
             }
 
-            line.LineExtensionAmount = Round(gross - line.DiscountAmount);
+            if (line.VatIncluded && line.VatRate > 0)
+            {
+
+                var grossInclVat = Round(gross - line.DiscountAmount);
+                var divisor = 1m + (line.VatRate / 100m);
+                line.LineExtensionAmount = Round(grossInclVat / divisor);
+                line.VatAmount = Round(grossInclVat - line.LineExtensionAmount);
+                if (line.DiscountAmount > 0)
+                {
+                    line.DiscountAmount = Round(line.DiscountAmount / divisor);
+                }
+                line.UnitPrice = decimal.Round(line.UnitPrice / divisor, 4, MidpointRounding.AwayFromZero);
+                line.VatIncluded = false;
+            }
+            else
+            {
+                line.LineExtensionAmount = Round(gross - line.DiscountAmount);
+                line.VatAmount = Round(line.LineExtensionAmount * line.VatRate / 100m);
+            }
 
             if (!catalog.IsVatRateAllowed(line.VatRate, date))
             {
@@ -71,7 +89,6 @@ public sealed class TaxEngine(TaxCatalog catalog)
                 issues.Add(new("TAX-EXEMPTION-UNEXPECTED", $"{label}: KDV oranı sıfırdan büyükken istisna kodu kullanılamaz."));
             }
 
-            line.VatAmount = Round(line.LineExtensionAmount * line.VatRate / 100m);
             line.WithholdingPercent = 0;
             line.WithholdingAmount = 0;
 

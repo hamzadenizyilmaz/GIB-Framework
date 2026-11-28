@@ -4,8 +4,17 @@ using GIBFramework.Base.Extensions;
 
 namespace GIBFramework.DAL;
 
-public sealed class SqlConnectionFactory(DatabaseOptions options, ITenantContext tenant)
+public sealed class SqlConnectionFactory
 {
+    private readonly DatabaseOptions options;
+    private readonly ITenantContext tenant;
+
+    public SqlConnectionFactory(DatabaseOptions options, ITenantContext tenant)
+    {
+        this.options = options ?? throw new ArgumentNullException(nameof(options));
+        this.tenant = tenant ?? throw new ArgumentNullException(nameof(tenant));
+        SqlExtensions.DefaultCommandTimeoutSeconds = options.CommandTimeoutSeconds;
+    }
     public Task<SqlConnection> OpenAsync(CancellationToken cancellationToken) =>
         OpenCoreAsync(tenant.TenantId, tenant.IsSystem, cancellationToken);
 

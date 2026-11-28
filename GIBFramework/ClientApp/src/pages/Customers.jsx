@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
-import { api } from '../api.js';
-import { fmtDate } from '../format.js';
+import { Link, useSearchParams } from 'react-router';
+import { api, download } from '../api.js';
+import { fmtDate, fmtMoney } from '../format.js';
 import { validateTaxId } from '../taxid.js';
 import { useSession } from '../session.jsx';
 import { LocationPicker, TaxIdInput } from '../components/inputs.jsx';
 import { BusyButton, Card, Empty, ErrorAlert, Modal, PageHeader, Spinner, useDialogs, useLoad, useToast } from '../components/ui.jsx';
+import { TenantRequired } from './settings/SettingsLayout.jsx';
 
 const REGIMES = [
   ['NotATaxpayer', 'Nihai tüketici'], ['Bilanco', 'Bilanço esası'], ['IsletmeHesabi', 'İşletme hesabı'], ['BasitUsul', 'Basit usul'], ['SerbestMeslek', 'Serbest meslek'],
@@ -31,7 +33,7 @@ function CustomerEditor({ customer, onClose, onSaved }) {
     }
     const body = { ...form, email: form.email || null };
     try {
-      const saved = customer?.id ? await api.put(`/api/v1/customers/${customer.id}`, body) : await api.post('/api/v1/customers', body);
+      const saved = customer?.id ? await api.put(`/v3/api/customers/${customer.id}`, body) : await api.post('/v3/api/customers', body);
       onSaved(saved);
     } catch (err) {
       setError(err);
@@ -105,62 +107,252 @@ function CustomerEditor({ customer, onClose, onSaved }) {
   );
 }
 
-export function Customers() {
+export const Customers = () => <TenantRequired><CustomersView /></TenantRequired>;
+
+function CustomersView() {
   const session = useSession();
   const dialogs = useDialogs();
   const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const tab = ['cards', 'customers', 'suppliers', 'ledger', 'groups', 'risk'].includes(params.get('tab')) ? params.get('tab') : 'cards';
   const [q, setQ] = useState('');
-  const [editing, setEditing] = useState(null);
-  const { data: rows, loading, reload } = useLoad(() => api.get('/api/v1/customers?take=5000'), []);
+  const [editing, setEditing] = useState(() => (params.get('new') === '1' ? {} : null));
+  const [detail, setDetail] = useState(null);
+  const { data: rows, loading, reload } = useLoad(() => api.get('/v3/api/customers?take=5000'), []);
   const canEdit = session.can('CatalogManage');
 
-  const filtered = (rows || []).filter((c) => !q.trim() || `${c.title} ${c.taxId} ${c.email || ''}`.toLocaleLowerCase('tr-TR').includes(q.toLocaleLowerCase('tr-TR')));
+  const filtered = (rows || []).filter((c) => {
+    if (tab === 'customers' && c.regime === 'Supplier') return false;
+    if (tab === 'suppliers' && !(c.notes || '').toLowerCase().includes('kargo') && !(c.notes || '').toLowerCase().includes('tedarik')) return false;
+    return !q.trim() || `${c.title} ${c.taxId} ${c.email || ''}`.toLocaleLowerCase('tr-TR').includes(q.toLocaleLowerCase('tr-TR'));
+  });
 
   return (
     <>
-      <PageHeader icon="person-vcard" title="Cari kartlar" subtitle={rows ? `${rows.length} kayıt · ${rows.filter((c) => c.isEFaturaRegistered).length} e-Fatura mükellefi` : null}
-        actions={canEdit && <button className="btn btn-primary" type="button" onClick={() => setEditing({})}><i className="bi bi-plus-lg me-1" />Yeni cari</button>} />
-      <Card title="Cari arama" className="mb-4">
-        <input className="form-control" placeholder="Unvan, VKN/TCKN veya e-posta ile ara" aria-label="Ara" value={q} onChange={(e) => setQ(e.target.value)} />
+      <PageHeader icon="person-vcard" title="Cari ve Hesap Yönetimi" subtitle={rows ? `${rows.length} kayıt · ${rows.filter((c) => c.isEFaturaRegistered).length} e-Fatura mükellefi` : null}
+        actions={canEdit && ['cards', 'customers', 'suppliers'].includes(tab) && <button className="btn btn-primary" type="button" onClick={() => setEditing({})}><i className="bi bi-plus-lg me-1" />Yeni cari</button>} />
+
+      <ul className="nav nav-pills flex-wrap gap-1 mb-4 p-2 rounded border bg-body-tertiary">
+        {[
+          ['cards', 'person-vcard', 'Cari Kartlar'],
+          ['customers', 'people', 'Müşteriler'],
+          ['suppliers', 'buildings', 'Tedarikçiler'],
+          ['ledger', 'journal-text', 'Cari Hesap Hareketleri'],
+          ['groups', 'collection', 'Cari Grupları'],
+          ['risk', 'shield-exclamation', 'Risk & Limit'],
+        ].map(([k, ic, lb]) => (
+          <li className="nav-item" key={k}>
+            <button type="button" className={`nav-link d-flex align-items-center gap-2 ${tab === k ? 'active' : ''}`}
+              onClick={() => setParams(k === 'cards' ? {} : { tab: k })}>
+              <i className={`bi bi-${ic}`} />{lb}
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      {tab === 'ledger' && <CustomerLedgerPanel customers={rows || []} canEdit={canEdit} />}
+      {(tab === 'groups' || tab === 'risk') && <CustomerExtPanel kind={tab === 'groups' ? 'CustomerGroup' : 'CustomerRisk'} canEdit={canEdit} />}
+
+      {['cards', 'customers', 'suppliers'].includes(tab) && (
+        <>
+          <Card title="Cari arama" className="mb-4">
+            <input className="form-control" placeholder="Unvan, VKN/TCKN veya e-posta ile ara" aria-label="Ara" value={q} onChange={(e) => setQ(e.target.value)} />
+          </Card>
+          <Card title="Cari kayıtları" bodyClass="invoice-table-body">
+            {loading ? <div className="px-3"><Spinner /></div> : filtered.length ? (
+              <div className="table-responsive">
+                <table className="table table-hover align-middle mb-0">
+                  <thead><tr><th>Unvan</th><th>VKN/TCKN</th><th>Adres</th><th>İletişim</th><th>Tür</th><th>Güncelleme</th><th /></tr></thead>
+                  <tbody>
+                    {filtered.map((c) => (
+                      <tr key={c.id} className={c.isActive ? '' : 'opacity-50'}>
+                        <td className="fw-semibold"><Link className="text-decoration-none" to={`/customers/${c.id}`}>{c.title}</Link></td>
+                        <td className="font-monospace">{c.taxId}</td>
+                        <td className="small">{[c.neighborhoodName, c.districtName, c.provinceName].filter(Boolean).join(', ') || '—'}</td>
+                        <td className="small">{c.email || ''}<div>{c.phone || ''}</div></td>
+                        <td>{c.isEFaturaRegistered ? <span className="badge text-bg-primary">e-Fatura</span> : <span className="badge text-bg-info">e-Arşiv</span>}</td>
+                        <td className="small text-body-secondary">{fmtDate(c.updatedAt)}</td>
+                        <td className="text-end">
+                          <div className="btn-group btn-group-sm">
+                            <Link className="btn btn-outline-secondary" title="Cari Detay Sayfası" to={`/customers/${c.id}`}><i className="bi bi-eye me-1" />Detay</Link>
+                            {canEdit && (
+                              <>
+                                <button className="btn btn-outline-primary" type="button" title="Düzenle" onClick={() => setEditing(c)}><i className="bi bi-pencil" /></button>
+                                <BusyButton className="btn btn-outline-danger" title="Sil" onClick={async () => {
+                                  if (!await dialogs.confirm('Cari kartı sil', `"${c.title}" silinsin mi? Kesilmiş faturalar etkilenmez.`, 'Sil', 'danger')) return;
+                                  await api.del(`/v3/api/customers/${c.id}`);
+                                  toast('Cari kart silindi.');
+                                  await reload();
+                                }}><i className="bi bi-trash" /></BusyButton>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <Empty icon="person-vcard">{q ? 'Eşleşen cari yok.' : 'Henüz cari kart yok. Fatura keserken kaydedilen cariler burada görünür.'}</Empty>}
+          </Card>
+        </>
+      )}
+      {editing && (
+        <CustomerEditor customer={editing.id ? editing : null} onClose={() => setEditing(null)}
+          onSaved={async () => { setEditing(null); toast('Cari kart kaydedildi.'); await reload(); }} />
+      )}
+      {detail && (
+        <Modal title={`Cari Detayı — ${detail.title}`} size="md" onClose={() => setDetail(null)}
+          footer={(
+            <div className="modal-footer">
+              {canEdit && <button type="button" className="btn btn-primary" onClick={() => { const c = detail; setDetail(null); setEditing(c); }}><i className="bi bi-pencil me-1" />Düzenle</button>}
+              <button type="button" className="btn btn-outline-secondary" onClick={() => setDetail(null)}>Kapat</button>
+            </div>
+          )}>
+          <div className="modal-body small">
+            <dl className="row mb-0">
+              <dt className="col-5">Unvan</dt><dd className="col-7 fw-semibold">{detail.title}</dd>
+              <dt className="col-5">VKN / TCKN</dt><dd className="col-7 font-monospace">{detail.taxId}</dd>
+              <dt className="col-5">Vergi Dairesi</dt><dd className="col-7">{detail.taxOffice || '—'}</dd>
+              <dt className="col-5">e-Fatura</dt><dd className="col-7">{detail.isEFaturaRegistered ? `Evet (${detail.eFaturaAlias || 'PK kayıtlı'})` : 'Hayır (e-Arşiv)'}</dd>
+              <dt className="col-5">Adres</dt><dd className="col-7">{[detail.street, detail.buildingNumber, detail.neighborhoodName, detail.districtName, detail.provinceName, detail.postalCode].filter(Boolean).join(', ') || '—'}</dd>
+              <dt className="col-5">E-posta</dt><dd className="col-7">{detail.email || '—'}</dd>
+              <dt className="col-5">Telefon</dt><dd className="col-7 font-monospace">{detail.phone || '—'}</dd>
+              <dt className="col-5">Not</dt><dd className="col-7">{detail.notes || '—'}</dd>
+            </dl>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function CustomerLedgerPanel({ customers, canEdit }) {
+  const toast = useToast();
+  const [q, setQ] = useState('');
+  const [form, setForm] = useState({ customerId: '', customerTitle: '', customerTaxId: '', entryDate: new Date().toISOString().slice(0, 10), kind: 'Tahsilat', description: '', debit: 0, credit: 0, currency: 'TRY' });
+  const { data: rows, loading, reload } = useLoad(() => api.get(`/v3/api/catalog-ext/ledger?q=${encodeURIComponent(q)}`), [q]);
+
+  const pickCustomer = (cid) => {
+    const c = customers.find((x) => x.id === cid);
+    setForm((f) => ({ ...f, customerId: cid, customerTitle: c?.title || '', customerTaxId: c?.taxId || '' }));
+  };
+
+  const add = async () => {
+    if (!form.customerTitle.trim() || !form.description.trim()) return toast('Cari ve açıklama girin.', 'error');
+    await api.post('/v3/api/catalog-ext/ledger', {
+      ...form,
+      customerId: form.customerId || null,
+      debit: Number(form.debit) || 0,
+      credit: Number(form.credit) || 0,
+    });
+    setForm((f) => ({ ...f, description: '', debit: 0, credit: 0 }));
+    toast('Cari hesap hareketi eklendi.');
+    await reload();
+  };
+
+  const items = rows || [];
+  const totalDebit = items.reduce((s, r) => s + Number(r.debit || 0), 0);
+  const totalCredit = items.reduce((s, r) => s + Number(r.credit || 0), 0);
+
+  return (
+    <>
+      <Card title="Yeni Cari Hareket İşle (Borç / Alacak)" className="mb-4"
+        actions={(
+          <div className="d-flex gap-2">
+            <button type="button" className="btn btn-sm btn-outline-success" onClick={() => download(`/v3/api/catalog-ext/ledger/export?format=xlsx&q=${encodeURIComponent(q)}`, 'cari-ekstre.xlsx')}><i className="bi bi-file-earmark-excel me-1" />Excel</button>
+            <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => download(`/v3/api/catalog-ext/ledger/export?format=pdf&q=${encodeURIComponent(q)}`, 'cari-ekstre.pdf')}><i className="bi bi-file-earmark-pdf me-1" />PDF</button>
+          </div>
+        )}>
+        {canEdit && (
+          <div className="row g-2 align-items-end">
+            <div className="col-md-3">
+              <label className="form-label small">Kayıtlı Cariden Seç</label>
+              <select className="form-select form-select-sm" value={form.customerId} onChange={(e) => pickCustomer(e.target.value)}>
+                <option value="">Manuel Unvan</option>
+                {customers.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+              </select>
+            </div>
+            <div className="col-md-3"><label className="form-label small">Cari Unvan *</label><input className="form-control form-control-sm" value={form.customerTitle} onChange={(e) => setForm((f) => ({ ...f, customerTitle: e.target.value }))} /></div>
+            <div className="col-md-2"><label className="form-label small">Tarih</label><input className="form-control form-control-sm" type="date" value={form.entryDate} onChange={(e) => setForm((f) => ({ ...f, entryDate: e.target.value }))} /></div>
+            <div className="col-md-2"><label className="form-label small">İşlem Türü</label>
+              <select className="form-select form-select-sm" value={form.kind} onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value }))}>
+                <option value="Tahsilat">Tahsilat (Alacak)</option>
+                <option value="Ödeme">Ödeme (Borç)</option>
+                <option value="Açılış Fişi">Açılış / Devir</option>
+                <option value="Fatura">Fatura</option>
+              </select>
+            </div>
+            <div className="col-md-2"><label className="form-label small">Açıklama *</label><input className="form-control form-control-sm" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} /></div>
+            <div className="col-md-2"><label className="form-label small">Borç</label><input className="form-control form-control-sm" type="number" min="0" step="0.01" value={form.debit} onChange={(e) => setForm((f) => ({ ...f, debit: e.target.value }))} /></div>
+            <div className="col-md-2"><label className="form-label small">Alacak</label><input className="form-control form-control-sm" type="number" min="0" step="0.01" value={form.credit} onChange={(e) => setForm((f) => ({ ...f, credit: e.target.value }))} /></div>
+            <div className="col-md-2"><BusyButton className="btn btn-sm btn-primary w-100" onClick={add}>İşle</BusyButton></div>
+            <div className="col-md-6 text-end small">Toplam Borç: <strong>{fmtMoney(totalDebit)}</strong> · Alacak: <strong>{fmtMoney(totalCredit)}</strong> · Bakiye: <strong>{fmtMoney(totalDebit - totalCredit)}</strong></div>
+          </div>
+        )}
       </Card>
-      <Card title="Cari kayıtları" bodyClass="invoice-table-body">
-        {loading ? <div className="px-3"><Spinner /></div> : filtered.length ? (
+      <Card title="Cari Hesap Hareketleri" bodyClass="invoice-table-body"
+        actions={<input className="form-control form-control-sm" style={{ width: 220 }} placeholder="Cari veya açıklama ara..." value={q} onChange={(e) => setQ(e.target.value)} />}>
+        {loading ? <Spinner /> : items.length ? (
           <div className="table-responsive">
             <table className="table table-hover align-middle mb-0">
-              <thead><tr><th>Unvan</th><th>VKN/TCKN</th><th>Adres</th><th>İletişim</th><th>Tür</th><th>Güncelleme</th><th /></tr></thead>
+              <thead><tr><th>Tarih</th><th>Cari</th><th>Tür</th><th>Açıklama</th><th className="num">Borç</th><th className="num">Alacak</th><th /></tr></thead>
               <tbody>
-                {filtered.map((c) => (
-                  <tr key={c.id} className={c.isActive ? '' : 'opacity-50'}>
-                    <td className="fw-semibold">{c.title}</td>
-                    <td className="font-monospace">{c.taxId}</td>
-                    <td className="small">{[c.neighborhoodName, c.districtName, c.provinceName].filter(Boolean).join(', ') || '—'}</td>
-                    <td className="small">{c.email || ''}<div>{c.phone || ''}</div></td>
-                    <td>{c.isEFaturaRegistered ? <span className="badge text-bg-primary">e-Fatura</span> : <span className="badge text-bg-info">e-Arşiv</span>}</td>
-                    <td className="small text-body-secondary">{fmtDate(c.updatedAt)}</td>
-                    <td className="text-end">
-                      {canEdit && (
-                        <div className="btn-group btn-group-sm">
-                          <button className="btn btn-outline-primary" type="button" title="Düzenle" onClick={() => setEditing(c)}><i className="bi bi-pencil" /></button>
-                          <BusyButton className="btn btn-outline-danger" title="Sil" onClick={async () => {
-                            if (!await dialogs.confirm('Cari kartı sil', `"${c.title}" silinsin mi? Kesilmiş faturalar etkilenmez.`, 'Sil', 'danger')) return;
-                            await api.del(`/api/v1/customers/${c.id}`);
-                            toast('Cari kart silindi.');
-                            await reload();
-                          }}><i className="bi bi-trash" /></BusyButton>
-                        </div>
-                      )}
-                    </td>
+                {items.map((x) => (
+                  <tr key={x.id}>
+                    <td className="small">{x.entryDate}</td>
+                    <td><div className="fw-semibold small">{x.customerTitle}</div><div className="small text-body-secondary font-monospace">{x.customerTaxId || ''}</div></td>
+                    <td><span className="badge text-bg-light border">{x.kind}</span></td>
+                    <td className="small">{x.description}</td>
+                    <td className="num small">{fmtMoney(x.debit, x.currency)}</td>
+                    <td className="num small">{fmtMoney(x.credit, x.currency)}</td>
+                    <td className="text-end">{canEdit && <BusyButton className="btn btn-sm btn-outline-danger" onClick={async () => { await api.del(`/v3/api/catalog-ext/ledger/${x.id}`); await reload(); }}><i className="bi bi-trash" /></BusyButton>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        ) : <Empty icon="person-vcard">{q ? 'Eşleşen cari yok.' : 'Henüz cari kart yok. Fatura keserken kaydedilen cariler burada görünür.'}</Empty>}
+        ) : <Empty icon="journal-text" text="Henüz cari hesap hareketi yok." />}
       </Card>
-      {editing && (
-        <CustomerEditor customer={editing.id ? editing : null} onClose={() => setEditing(null)}
-          onSaved={async () => { setEditing(null); toast('Cari kart kaydedildi.'); await reload(); }} />
-      )}
     </>
+  );
+}
+
+function CustomerExtPanel({ kind, canEdit }) {
+  const toast = useToast();
+  const [name, setName] = useState('');
+  const [extra, setExtra] = useState('');
+  const { data: items, loading, reload } = useLoad(() => api.get(`/v3/api/catalog-ext/items/${kind}`), [kind]);
+  const isGroup = kind === 'CustomerGroup';
+
+  const add = async () => {
+    if (!name.trim()) return;
+    await api.post(`/v3/api/catalog-ext/items/${kind}`, { name, code: kind, data: { detail: extra }, isActive: true });
+    setName('');
+    setExtra('');
+    toast('Kayıt eklendi.');
+    await reload();
+  };
+
+  return (
+    <Card title={isGroup ? 'Cari Grupları' : 'Cari Risk & Kredi Limit Tanımları'}>
+      {canEdit && (
+        <div className="row g-2 mb-3">
+          <div className="col-md-4"><input className="form-control" placeholder={isGroup ? 'Grup adı (ör. Bayiler / VIP)' : 'Cari / Risk kuralı adı'} value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div className="col-md-6"><input className="form-control" placeholder={isGroup ? 'İskonto oranı veya açıklama' : 'Kredi limiti (ör. 250.000 TL) ve vade şartı'} value={extra} onChange={(e) => setExtra(e.target.value)} /></div>
+          <div className="col-md-2"><BusyButton className="btn btn-primary w-100" onClick={add}>Ekle</BusyButton></div>
+        </div>
+      )}
+      {loading ? <Spinner /> : (items || []).length ? (
+        <ul className="list-group">
+          {items.map((x) => (
+            <li key={x.id} className="list-group-item d-flex justify-content-between align-items-center">
+              <div><div className="fw-semibold">{x.name}</div><div className="small text-body-secondary">{x.data?.detail || ''}</div></div>
+              {canEdit && <BusyButton className="btn btn-sm btn-outline-danger" onClick={async () => { await api.del(`/v3/api/catalog-ext/items/${x.id}`); await reload(); }}>Sil</BusyButton>}
+            </li>
+          ))}
+        </ul>
+      ) : <Empty icon="collection" text="Henüz kayıt eklenmedi." />}
+    </Card>
   );
 }

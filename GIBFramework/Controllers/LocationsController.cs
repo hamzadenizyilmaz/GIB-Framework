@@ -5,7 +5,7 @@ using GIBFramework.Services.Locations;
 namespace GIBFramework.Controllers;
 
 [ApiController]
-[Route("api/v1/locations")]
+[Route("v3/api/locations")]
 [Authorize]
 public sealed class LocationsController(LocationService locations) : ControllerBase
 {

@@ -2,18 +2,18 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api.js';
 import { fmtDate, ROLE_LABELS } from '../../format.js';
-import { BusyButton, Card, Empty, Modal, Spinner, useDialogs, useLoad, useToast } from '../../components/ui.jsx';
+import { BusyButton, Card, Empty, ErrorAlert, Modal, Spinner, useDialogs, useLoad, useToast } from '../../components/ui.jsx';
 import { SettingsLayout, TenantRequired } from './SettingsLayout.jsx';
 
 function ApiKeys() {
   const dialogs = useDialogs();
   const toast = useToast();
   const [created, setCreated] = useState(null);
-  const { data, loading, reload } = useLoad(async () => {
+  const { data, loading, error, reload } = useLoad(async () => {
     const [keys, roles, security] = await Promise.all([
-      api.get('/api/v1/api-keys'),
-      api.get('/api/v1/api-keys/roles'),
-      api.get('/api/v1/settings/security').catch(() => null),
+      api.get('/v3/api/api-keys'),
+      api.get('/v3/api/api-keys/roles'),
+      api.get('/v3/api/settings/security').catch(() => null),
     ]);
     return { keys, roles, maxDays: security?.policy?.apiKeyMaxDays || null };
   }, []);
@@ -39,7 +39,7 @@ function ApiKeys() {
       toast('En az bir yetki seçin.', 'warning');
       return;
     }
-    setCreated(await api.post('/api/v1/api-keys', { name: f.name, roles: f.roles, expiresInDays: f.expiresInDays ? Number(f.expiresInDays) : null }));
+    setCreated(await api.post('/v3/api/api-keys', { name: f.name, roles: f.roles, expiresInDays: f.expiresInDays ? Number(f.expiresInDays) : null }));
     await reload();
   };
 
@@ -51,8 +51,9 @@ function ApiKeys() {
           {data && <BusyButton className="btn btn-primary btn-pill px-4" onClick={create}><i className="bi bi-plus-lg me-1" />Yeni anahtar</BusyButton>}
         </>
       )}>
+      <ErrorAlert error={error} />
       <Card bodyClass="">
-        {loading ? <div className="px-3"><Spinner /></div> : data.keys.length ? (
+        {loading ? <div className="px-3"><Spinner /></div> : data?.keys?.length ? (
           <div className="table-responsive">
             <table className="table align-middle mb-0">
               <thead><tr><th>Uygulama</th><th>Anahtar</th><th>Yetkiler</th><th>Son kullanım</th><th>Durum</th><th /></tr></thead>
@@ -73,7 +74,7 @@ function ApiKeys() {
                         {!k.revokedAt && (
                           <BusyButton className="btn btn-sm btn-outline-danger" onClick={async () => {
                             if (!await dialogs.confirm('Anahtarı iptal et', `"${k.name}" anahtarıyla yapılan istekler hemen reddedilir.`, 'İptal et', 'danger')) return;
-                            await api.del(`/api/v1/api-keys/${k.id}`);
+                            await api.del(`/v3/api/api-keys/${k.id}`);
                             toast('API anahtarı iptal edildi.', 'warning');
                             await reload();
                           }}>İptal et</BusyButton>

@@ -19,12 +19,10 @@
 
 Gelir İdaresi Başkanlığı e-Fatura ve e-Arşiv süreçleri için çok amaçlı faturalama platformu.
 
-İletişim: info@hamzadenizyilmaz.com.tr
-
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
 ![SQL Server](https://img.shields.io/badge/SQL%20Server-2019%2B-CC2927?logo=microsoftsqlserver&logoColor=white)
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-6.1.0-0778E6)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.0.0-0778E6)
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/hamzadenizyilmaz/gib-framework)
 
 [Proje sitesi](https://framework.hamzadenizyilmaz.com.tr) &nbsp;|&nbsp;
@@ -284,10 +282,10 @@ anahtarları ASP.NET Core Data Protection ile şifrelenerek saklanır.
 | Trendyol | Sipariş paketleri (Order V2) belirlenen aralıkla sorgulanır | Fatura bağlantısı `seller-invoice-links` servisine iletilir |
 | Hepsiburada | Faturası yüklenmemiş paketler sorgulanır | Fatura bağlantısı ilgili pakete eklenir |
 | n11 | Sipariş paketleri REST servisi üzerinden sorgulanır | Fatura bağlantısı `SaveLinkSellerInvoice` ile kaydedilir |
-| WooCommerce | `order.updated` webhook, `X-WC-Webhook-Signature` doğrulaması | Siparişe müşteriye görünen fatura notu |
+| WooCommerce | [WooCommerce WordPress eklentisi](module/woocommerce/README.md) (`X-GibFramework-Signature`) veya eklentisiz `order.updated` webhook (`X-WC-Webhook-Signature`) | İmzalı callback (`?gibframework_callback=1` ile durum ve 8 haneli erişim kodu bildirimi) veya sipariş notu |
 | Shopify | `orders/paid` webhook, `X-Shopify-Hmac-Sha256` doğrulaması | İmzalı webhook |
 | WHMCS | [WHMCS eklentisi](module/whmcs/README.md) veya bağımsız `InvoicePaid` kancası | İmzalı webhook (eklentide kuyruk + cron yeniden deneme ve `callback.php` ile durum bildirimi) |
-| WISECP | Fatura durum değişikliği kancası (hazır PHP kanca dosyası) | İmzalı webhook |
+| WISECP | [WISECP eklentisi](module/wisecp/README.md) veya bağımsız `hooks.php` kancası | İmzalı webhook (`?gibframework_callback=1` ile durum ve 8 haneli erişim kodu bildirimi) |
 | Özel uygulama | Genel sipariş şeması, `X-GibFramework-Signature` doğrulaması | İmzalı webhook |
 
 Pazaryerlerine iletilen bağlantı HTTPS üzerinden sunulan ve `.pdf` uzantısıyla biten kalıcı PDF adresidir. Aynı sipariş ikinci kez
@@ -296,7 +294,7 @@ faturalanmaz.
 Özel uygulama isteği:
 
 ```http
-POST /api/v1/hooks/{entegrasyonId}
+POST /v3/api/hooks/{entegrasyonId}
 Content-Type: application/json
 X-GibFramework-Signature: sha256=<HMAC-SHA256(imza anahtarı, istek gövdesi)>
 
@@ -319,12 +317,12 @@ Giden webhook gövdesi ve PHP, Node.js ve C# imza doğrulama örnekleri panelde 
 | Kullanıcı işlemleri | Hesap, fatura onayı ve imzası ile GİB portalı Bearer oturumu gerektirir |
 | Tekrarlanabilirlik | Fatura oluşturma isteklerinde `Idempotency-Key` başlığı zorunludur |
 | Hata biçimi | RFC 7807 (`application/problem+json`), her yanıtta `X-Correlation-Id` |
-| Sayfalama | `GET /api/v1/invoices/page?take=50&skip=0` |
-| Özet ve görevler | `GET /api/v1/invoices/overview` ve `GET /api/v1/invoices/tasks/{task}` |
+| Sayfalama | `GET /v3/api/invoices/page?take=50&skip=0` |
+| Özet ve görevler | `GET /v3/api/invoices/overview` ve `GET /v3/api/invoices/tasks/{task}` |
 | Sağlık | `/health` süreç canlılığını, `/health/ready` hazırlığı bildirir |
 
 ```bash
-curl -H "X-Api-Key: gfk_..." "https://framework.hamzadenizyilmaz.com.tr/api/v1/invoices/page?take=50"
+curl -H "X-Api-Key: gfk_..." "https://framework.hamzadenizyilmaz.com.tr/v3/api/invoices/page?take=50"
 ```
 
 ## Güvenlik
@@ -363,7 +361,7 @@ dotnet publish GIBFramework/GIBFramework.csproj -c Release -r win-x64 --self-con
 
 IIS/Plesk uygulama havuzuna .NET 10 Hosting Bundle ile gelen ASP.NET Core Module V2 gerekir. Uygulama havuzunda `ASPNETCORE_ENVIRONMENT=Production` tanımlayın ve gizli değerleri dağıtım ortamından verin. Üretim ayarlarını tamamladıktan sonra HTTPS üzerinden `/health` ve `/health/ready` uçlarını doğrulayın. Sistem ekranı hazırlık nedenini ve denetim süresini gösterir.
 
-Bu güncelleme SQL şema 7 ile çalışır. Panel HTTPS üzerinden HttpOnly oturum çerezi kullanır. API anahtarıyla çalışan istemciler `/api/v1/auth/permissions` ve atanmış makine işlemlerini kullanabilir. Hesap, fatura onayı, imza ve portal işlemleri için kullanıcı oturumu gerekir. Portal kayıtlarının dış bağlantıları doğrulanmış düzenleme kanıtı gerektirir. IIS ve ters proxy erişim günlüklerinde `/f/` yollarındaki bağlantı belirteçlerini ve hassas sorgu dizelerini kaydetmeyin.
+Bu güncelleme SQL şema 7 ile çalışır. Panel HTTPS üzerinden HttpOnly oturum çerezi kullanır. API anahtarıyla çalışan istemciler `/v3/api/auth/permissions` ve atanmış makine işlemlerini kullanabilir. Hesap, fatura onayı, imza ve portal işlemleri için kullanıcı oturumu gerekir. Portal kayıtlarının dış bağlantıları doğrulanmış düzenleme kanıtı gerektirir. IIS ve ters proxy erişim günlüklerinde `/f/` yollarındaki bağlantı belirteçlerini ve hassas sorgu dizelerini kaydetmeyin.
 
 Şema 4 için 06 numaralı, şema 5 için 07 numaralı, şema 6 için 08 numaralı yükseltmeden başlayın ve kalan betikleri sırayla çalıştırın. Kurulumdan sonra `dbo.SchemaInfo` tablosundaki son sürüm 7 ve `dbo.TenantIsolation` politikası etkin olmalıdır. Temiz kurulumda `/install`, ilk firmayı, platform yöneticisini ve firma sahibini oluşturur. Kurulum adresi işlem tamamlanınca kapanır. [Kurulum adımları](install.md#tarayıcıdan-ilk-yönetici-kurulumu)
 
@@ -392,20 +390,10 @@ Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde 
 
 | Dosya | İçerik |
 |---|---|
-| `00-Local-Database.sql` | Yerel `GIBFramework` veritabanını oluşturma ve seçme |
-| `01-Users-Tenants-Invoices-Schema.sql` | Tablolar ve indeksler |
-| `02-Invoice-Audit-Protection-Triggers.sql` | Değişiklik ve silme engelleri |
-| `03-Tenant-Row-Security.sql` | Temel firma satır güvenliği politikası |
-| `04-System-Seed-Data.sql` | Şema sürümü, iller, duyurular |
-| `05-Tax-Office-Seed-Data.sql` | GİB vergi daireleri (860 birim) |
-| `06-Upgrade-Schema.sql` | Şema 4 → 5 yükseltmesi, eksik RLS kuralları ve kuyruk indeksleri |
-| `07-Upgrade-Schema.sql` | Şema 5 → 6 yükseltmesi, denetim indeksleri |
-| `08-Upgrade-Schema.sql` | Şema 6 → 7 yükseltmesi, parola sıfırlama talep kuyruğu |
-| `GIBFramework-Local-Install.sql` | Yerel temiz kurulum için birleşik betik |
-| `GIBFramework-Plesk-Install.sql` | Plesk'te seçili boş veritabanına temiz kurulum |
-| `Build-Kurulum.ps1` | Birleşik SQL dosyalarını numaralı kaynaklardan üretir |
+| `GIBFramework-Install-v7.0.0.sql` | Boş hedef veritabanı için tam kurulum (tüm tablolar, trigger'lar, RLS, 860 vergi dairesi, seed verileri ve ERP modülleri) |
+| `GIBFramework-Update-v7.0.0.sql` | Mevcut eski sürüm veritabanlarını tek seferde en güncel v7.0.0 şemasına yükselten idempotent güncelleme betiği |
 
-Numaralı kurulumda betikleri sırasıyla aynı hedef veritabanında çalıştırın. Yerel temiz kurulumda `00` ile başlayın. Sağlayıcının açtığı boş veritabanında `01` ile başlayın. Bir hata oluştuğunda yürütmeyi durdurun. `sqlcmd` ile çalıştırırken `-b` kullanın. Şema 5 yükseltmesi tek işlemde uygulanır. Uygulama başlangıcında şema sürümü doğrulanır.
+Boş veritabanında doğrudan `database/GIBFramework-Install-v7.0.0.sql` betiğini çalıştırın. Mevcut bir kurulumu güncelliyorsanız `database/GIBFramework-Update-v7.0.0.sql` betiğini çalıştırın (`sqlcmd` ile `-b -f 65001` kullanın). Uygulama başlangıcında şema sürümü doğrulanır.
 
 ## Proje yapısı
 
@@ -425,17 +413,6 @@ GIBFramework/
   ClientApp/        React panel
 database/           SQL kurulum scriptleri
 ```
-## Sorumluluk Reddi Beyanı
-
-**GIB Framework**, T.C. Gelir İdaresi Başkanlığı (GİB) tarafından geliştirilmiş, onaylanmış veya resmî olarak desteklenen bir yazılım değildir.
-
-Yazılım, GNU GPL v3 lisansı kapsamında **“OLDUĞU GİBİ” (AS IS)** ve herhangi bir garanti verilmeksizin sunulmaktadır.
-
-Projenin e-Fatura, e-Arşiv, GİB portalı, REST API ve üçüncü taraf entegrasyonlarıyla kullanımından doğabilecek teknik, mali, hukuki ve vergisel riskler hakkında ayrıntılı bilgi için aşağıdaki belgeyi okuyunuz.
-
-**[Sorumluluk Reddi Beyanı (DISCLAIMER.md)](./DISCLAIMER.md)**
-
-Canlı ortamda kullanımdan önce gerekli teknik ve mevzuatsal uygunluk kontrolleri yapılmalıdır.
 
 ## Lisans ve iletişim
 

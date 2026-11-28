@@ -12,7 +12,7 @@ public sealed record MessagingTestRequest(MessageChannel Channel, [Required, Str
 public sealed record TemplatePreviewRequest([Required, StringLength(60)] string Key, MessageChannel Channel, [StringLength(300)] string? Subject, [Required, StringLength(20000)] string Body);
 
 [ApiController]
-[Route("api/v1/messaging")]
+[Route("v3/api/messaging")]
 [Authorize(Policy = Policies.MessagingManage)]
 public sealed class MessagingController(
     MessagingSettingsService settings,
@@ -50,7 +50,6 @@ public sealed class MessagingController(
             throw new ValidationFailedException("MESSAGING_TEST", "Deneme mesajı oluşturulamadı.", result.Skipped);
         }
 
-        // Mesaj kilitlenmeden gönderilirse sonuç kaydedilemez ("Gönderilemedi" görünür) ve kuyruk aynı mesajı tekrar gönderir.
         var message = await messages.ClaimByIdAsync(tenantId, result.MessageIds[0], clock.UtcNow, TimeSpan.FromMinutes(5), ct)
             ?? throw new NotFoundException("Mesaj bulunamadı.");
         message.Attempts = int.MaxValue;
@@ -184,7 +183,7 @@ public sealed class MessagingController(
 }
 
 [ApiController]
-[Route("api/v1/tenants")]
+[Route("v3/api/tenants")]
 public sealed class TenantLogoController(TenantLogoRepository logos, ITenantContext context, IAuditTrail audit, IClock clock) : ControllerBase
 {
     private const int MaxBytes = 512 * 1024;
@@ -207,7 +206,7 @@ public sealed class TenantLogoController(TenantLogoRepository logos, ITenantCont
     {
         var tenantId = context.RequireTenant();
         var info = await logos.InfoAsync(tenantId, ct);
-        return Ok(new { hasLogo = info is not null, sha256 = info?.Sha256, updatedAt = info?.UpdatedAt, url = info is null ? null : $"/api/v1/tenants/{tenantId}/logo?v={info.Value.Sha256[..12]}" });
+        return Ok(new { hasLogo = info is not null, sha256 = info?.Sha256, updatedAt = info?.UpdatedAt, url = info is null ? null : $"/v3/api/tenants/{tenantId}/logo?v={info.Value.Sha256[..12]}" });
     }
 
     [HttpPut("current/logo")]

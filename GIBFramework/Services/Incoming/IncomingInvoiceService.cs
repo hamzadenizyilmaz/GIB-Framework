@@ -34,7 +34,8 @@ public sealed class IncomingInvoiceService(
         XmlDocument doc;
         try
         {
-            doc = UblInvoiceReader.LoadSecure(new MemoryStream(xml));
+            using var xmlStream = new MemoryStream(xml);
+            doc = UblInvoiceReader.LoadSecure(xmlStream);
         }
         catch (XmlException ex)
         {
@@ -95,7 +96,7 @@ public sealed class IncomingInvoiceService(
         };
 
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         await repository.InsertAsync(incoming, scope, ct);
         var manifest = await vault.StoreAsync(tenantId, incoming.Id, incoming.IssueDate.Year, "received",
             [
@@ -122,7 +123,7 @@ public sealed class IncomingInvoiceService(
         invoice.Status = accept ? IncomingStatus.Accepted : IncomingStatus.Declined;
         invoice.DecidedBy = context.RequireUser();
         invoice.DecidedAt = clock.UtcNow;
-        var scope = await connections.BeginAsync(conn, ct);
+        await using var scope = await connections.BeginAsync(conn, ct);
         await repository.UpdateDecisionAsync(invoice, scope, ct);
         await audit.AppendAsync(new AuditEntry(accept ? "INCOMING_ACCEPTED" : "INCOMING_DECLINED", "IncomingInvoice", id.ToString()), scope, ct);
         await scope.Transaction.CommitAsync(ct);

@@ -126,6 +126,28 @@ public static class PdfInvoiceRenderer
             meta.Add(("İrsaliye no", invoice.DespatchNumber));
         }
 
+        if (!string.IsNullOrWhiteSpace(invoice.DeliveryMode))
+        {
+            var deliveryLabel = invoice.DeliveryMode switch
+            {
+                "Cargo" => "Kargo Gönderimi",
+                "Physical" => "Fiziksel / Elden Teslim",
+                "Digital" => "Dijital / Hizmet",
+                _ => invoice.DeliveryMode,
+            };
+            meta.Add(("Teslimat", deliveryLabel));
+        }
+
+        if (!string.IsNullOrWhiteSpace(invoice.CargoCarrierName))
+        {
+            meta.Add(("Kargo firması", invoice.CargoCarrierName));
+        }
+
+        if (!string.IsNullOrWhiteSpace(invoice.CargoTrackingNumber))
+        {
+            meta.Add(("Takip no", invoice.CargoTrackingNumber));
+        }
+
         meta.Add(("Para birimi", cur + (invoice.ExchangeRate is { } rate ? $" (kur {rate.ToString("N4", Tr)})" : string.Empty)));
 
         var by = y + 6;
@@ -240,10 +262,17 @@ public static class PdfInvoiceRenderer
         var words = InvoicePrintDetails.TryAmountInWords(invoice);
         var bankRows = InvoicePrintDetails.BankRows(invoice);
         var printableNotes = bankRows.Count == 0 ? invoice.Notes : invoice.Notes.Where(note => !InvoicePrintDetails.IsBankNote(note)).ToList();
-        if (printableNotes.Count > 0 || words is not null)
+        var extraLegalNotes = new List<string>();
+        if (invoice.DocumentType == EDocumentType.EArsiv)
+        {
+            extraLegalNotes.Add("e-Arşiv izni kapsamında elektronik ortamda iletilmiştir.");
+            if (InvoicePrintDetails.IsDespatchSubstitute(invoice))
+                extraLegalNotes.Add("İrsaliye yerine geçer.");
+        }
+        if (printableNotes.Count > 0 || words is not null || extraLegalNotes.Count > 0)
         {
             y += 8;
-            IEnumerable<string> notes = words is null ? printableNotes : new[] { $"Yalnız: {words}" }.Concat(printableNotes);
+            IEnumerable<string> notes = (words is null ? Array.Empty<string>() : new[] { $"Yalnız: {words}" }).Concat(printableNotes).Concat(extraLegalNotes);
             var noteLines = notes.SelectMany(n => PdfText.Wrap(n, Right - Left - 10, 8.3)).ToList();
             if (y + 16 > Bottom)
             {

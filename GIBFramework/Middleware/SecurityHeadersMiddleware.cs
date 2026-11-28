@@ -3,8 +3,8 @@ namespace GIBFramework.Middleware;
 public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnvironment environment)
 {
     private const string AppPolicy =
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; "
-        + "connect-src 'self'; frame-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self'; object-src 'none'; "
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
+        + "connect-src 'self'; frame-src 'self' about: blob:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self'; object-src 'none'; "
         + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     private const string DocsPolicy =
@@ -12,10 +12,9 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnviron
         + "img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; worker-src 'self' blob:; "
         + "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
-    // The hash covers the inline bridge script in wwwroot/preview/frame.html.
     private const string PreviewFramePolicy =
-        "default-src 'none'; script-src 'sha256-Os+r7YYcyjuI5F8akxHBfoJRIHHEmbezZEz+2AkRZYU='; style-src 'unsafe-inline'; img-src data:; font-src data:; "
-        + "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts";
+        "default-src 'none'; script-src 'sha256-tbAsqh0gwkaRha5sMaoRZsD7vDhrftZS1hzp+9h0uJA='; style-src 'unsafe-inline'; img-src data:; font-src data:; "
+        + "frame-src 'self' about:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 
     private const string PermissionsPolicy =
         "accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(self), geolocation=(), gyroscope=(), "
@@ -28,7 +27,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnviron
         var request = context.Request;
         var isDocs = request.Path.StartsWithSegments("/swagger", StringComparison.OrdinalIgnoreCase)
             || request.Path.StartsWithSegments("/redoc", StringComparison.OrdinalIgnoreCase);
-        var isApi = request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase);
+        var isApi = request.Path.StartsWithSegments("/v3/api", StringComparison.OrdinalIgnoreCase);
         var isPreviewFrame = request.Path.Equals("/preview/frame.html", StringComparison.OrdinalIgnoreCase);
 
         context.Response.OnStarting(() =>
@@ -45,7 +44,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnviron
             headers["Referrer-Policy"] = "no-referrer";
             headers["Permissions-Policy"] = PermissionsPolicy;
             headers["Cross-Origin-Opener-Policy"] = "same-origin";
-            headers["Cross-Origin-Resource-Policy"] = "same-origin";
+            headers["Cross-Origin-Resource-Policy"] = isPreviewFrame ? "cross-origin" : "same-origin";
             headers["Origin-Agent-Cluster"] = "?1";
             headers["X-Permitted-Cross-Domain-Policies"] = "none";
             headers["X-DNS-Prefetch-Control"] = "off";

@@ -13,7 +13,7 @@ const DELIVERY = {
 };
 
 function useCatalog() {
-  return useLoad(() => api.get('/api/v1/integrations/catalog'), []);
+  return useLoad(() => api.get('/v3/api/integrations/catalog'), []);
 }
 
 async function copy(text, toast) {
@@ -40,7 +40,7 @@ function IntegrationsHome() {
   const dialogs = useDialogs();
   const navigate = useNavigate();
   const { data: catalog, loading: lc, error: catalogError } = useCatalog();
-  const { data: list, loading: ll, error: listError } = useLoad(() => api.get('/api/v1/integrations'), []);
+  const { data: list, loading: ll, error: listError } = useLoad(() => api.get('/v3/api/integrations'), []);
   if (lc || ll) return <Spinner />;
   if (catalogError || listError) return <ErrorAlert error={catalogError || listError} />;
   const info = Object.fromEntries(catalog.kinds.map((k) => [k.kind, k]));
@@ -49,7 +49,7 @@ function IntegrationsHome() {
     const k = info[kind];
     const f = await dialogs.form({ title: `${k.label} entegrasyonu`, submitText: 'Oluştur', fields: [{ name: 'name', label: 'Ad', required: true, min: 2, value: k.label }] });
     if (!f) return;
-    const created = await api.post('/api/v1/integrations', { kind, name: f.name, isActive: false, settings: {}, secrets: {}, events: [] });
+    const created = await api.post('/v3/api/integrations', { kind, name: f.name, isActive: false, settings: {}, secrets: {}, events: [] });
     navigate(`/settings/integrations/${created.id}`);
   };
 
@@ -136,7 +136,7 @@ function FieldInput({ field, value, onChange, hasSecret, secretValue, onSecret }
 
 function SetupCard({ id, info }) {
   const toast = useToast();
-  const { data, loading, error, reload } = useLoad(() => api.get(`/api/v1/integrations/${id}/setup`), [id]);
+  const { data, loading, error, reload } = useLoad(() => api.get(`/v3/api/integrations/${id}/setup`), [id]);
   const [show, setShow] = useState(false);
   if (loading) return <Card title="Kurulum" icon="tools"><Spinner /></Card>;
   if (error || !data) return <Card title="Kurulum" icon="tools"><ErrorAlert error={error || { message: 'Kurulum bilgileri alınamadı.' }} /></Card>;
@@ -159,7 +159,7 @@ function SetupCard({ id, info }) {
             <button className="btn btn-outline-secondary" type="button" aria-label="Kopyala" onClick={() => copy(data.signingSecret, toast)}><i className="bi bi-clipboard" /></button>
             {(!info.inbound || info.fields.some((f) => f.key === 'signingSecret' && f.type === 'generated')) && (
               <BusyButton className="btn btn-outline-danger" title="Yeni anahtar üret" onClick={async () => {
-                await api.post(`/api/v1/integrations/${id}/rotate-secret`);
+                await api.post(`/v3/api/integrations/${id}/rotate-secret`);
                 toast('Yeni imza anahtarı üretildi; karşı sistemi güncelleyin.', 'warning');
                 await reload();
               }}><i className="bi bi-arrow-repeat" /></BusyButton>
@@ -193,7 +193,7 @@ function SyncCard({ id, info, item, onSynced }) {
     <Card title="Eşitleme" icon="arrow-repeat" className="mb-4"
       actions={(
         <BusyButton className="btn btn-sm btn-primary btn-pill px-3" disabled={!item.isActive} onClick={async () => {
-          const r = await api.post(`/api/v1/integrations/${id}/sync`);
+          const r = await api.post(`/v3/api/integrations/${id}/sync`);
           setResult(r);
           if (r.error) toast(r.error, 'danger');
           else toast(`${r.created} yeni sipariş faturalandı, ${r.skipped} sipariş zaten aktarılmış.`);
@@ -219,10 +219,10 @@ function SyncCard({ id, info, item, onSynced }) {
 function Deliveries({ id, refreshKey }) {
   const toast = useToast();
   const [open, setOpen] = useState(null);
-  const { data, loading, reload } = useLoad(() => api.get(`/api/v1/integrations/${id}/deliveries`), [id, refreshKey]);
+  const { data, loading, error, reload } = useLoad(() => api.get(`/v3/api/integrations/${id}/deliveries`), [id, refreshKey]);
   return (
     <Card title="Kayıtlar" icon="arrow-left-right" bodyClass="" actions={<BusyButton className="btn btn-sm btn-outline-secondary" onClick={reload}><i className="bi bi-arrow-clockwise" /></BusyButton>}>
-      {loading ? <div className="px-3"><Spinner /></div> : data.length ? (
+      {error ? <div className="p-3"><ErrorAlert error={error} /></div> : loading ? <div className="px-3"><Spinner /></div> : data?.length ? (
         <div className="table-responsive">
           <table className="table table-hover align-middle mb-0 table-click">
             <thead><tr><th>Zaman</th><th>Yön</th><th>Olay</th><th>Durum</th><th>HTTP</th><th>Ayrıntı</th><th /></tr></thead>
@@ -237,7 +237,7 @@ function Deliveries({ id, refreshKey }) {
                   <td className="small text-truncate" style={{ maxWidth: '16rem' }}>{d.error || d.externalId || ''}</td>
                   <td className="text-end" onClick={(e) => e.stopPropagation()}>
                     {((d.status === 'Failed' && d.direction === 'Out') || (d.eventType === 'marketplace.import' && ['Failed', 'Pending'].includes(d.status))) && (
-                      <BusyButton className="btn btn-sm btn-outline-primary" title="Yeniden işle" aria-label="Yeniden işle" onClick={async () => { await api.post(`/api/v1/integrations/${id}/deliveries/${d.id}/retry`); await reload(); toast('Kayıt güncellendi.'); }}>
+                      <BusyButton className="btn btn-sm btn-outline-primary" title="Yeniden işle" aria-label="Yeniden işle" onClick={async () => { await api.post(`/v3/api/integrations/${id}/deliveries/${d.id}/retry`); await reload(); toast('Kayıt güncellendi.'); }}>
                         <i className="bi bi-arrow-repeat" />
                       </BusyButton>
                     )}
@@ -274,7 +274,7 @@ function IntegrationEditor() {
   const toast = useToast();
   const dialogs = useDialogs();
   const { data: catalog, error: catalogError } = useCatalog();
-  const { data: item, loading, error, reload } = useLoad(() => api.get(`/api/v1/integrations/${id}`), [id]);
+  const { data: item, loading, error, reload } = useLoad(() => api.get(`/v3/api/integrations/${id}`), [id]);
   const [form, setForm] = useState(null);
   const [saveError, setSaveError] = useState(null);
   const [refresh, setRefresh] = useState(0);
@@ -293,7 +293,7 @@ function IntegrationEditor() {
   const save = async () => {
     setSaveError(null);
     try {
-      await api.post(`/api/v1/integrations/${id}/update`, { kind: item.kind, ...form });
+      await api.post(`/v3/api/integrations/${id}/update`, { kind: item.kind, ...form });
       toast('Entegrasyon kaydedildi.');
       await reload();
       setRefresh((x) => x + 1);
@@ -309,13 +309,13 @@ function IntegrationEditor() {
         <div className="d-flex flex-wrap gap-2">
           <BusyButton className="btn btn-sm btn-outline-primary btn-pill" disabled={!item.isActive || !item.settings.webhookUrl}
             title="Kayıtlı giden bildirim adresini test eder" onClick={async () => {
-            const d = await api.post(`/api/v1/integrations/${id}/test`);
+            const d = await api.post(`/v3/api/integrations/${id}/test`);
             toast(d.status === 'Succeeded' ? `Deneme başarılı (HTTP ${d.httpStatus}).` : `Deneme başarısız: ${d.error || d.httpStatus}`, d.status === 'Succeeded' ? 'success' : 'danger');
             setRefresh((x) => x + 1);
           }}><i className="bi bi-broadcast me-1" />Giden bildirimi dene</BusyButton>
           <BusyButton className="btn btn-sm btn-outline-danger btn-pill" onClick={async () => {
             if (!await dialogs.confirm('Entegrasyonu sil', `"${item.name}" ve kayıtları silinsin mi? Oluşturulmuş faturalar etkilenmez.`, 'Sil', 'danger')) return;
-            await api.post(`/api/v1/integrations/${id}/delete`);
+            await api.post(`/v3/api/integrations/${id}/delete`);
             toast('Entegrasyon silindi.', 'warning');
             navigate('/settings/integrations');
           }}><i className="bi bi-trash me-1" aria-hidden="true" />Sil</BusyButton>

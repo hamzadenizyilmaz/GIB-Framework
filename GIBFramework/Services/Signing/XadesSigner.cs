@@ -89,28 +89,38 @@ public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock
             var chainCertificates = signed.KeyInfo.OfType<KeyInfoX509Data>()
                 .SelectMany(d => d.Certificates?.OfType<X509Certificate2>() ?? [])
                 .ToArray();
-            var cert = chainCertificates.FirstOrDefault();
-            if (cert is null)
+            try
             {
-                return new SignatureVerification(true, false, null, "İmzada X509 sertifikası yok.");
-            }
+                var cert = chainCertificates.FirstOrDefault();
+                if (cert is null)
+                {
+                    return new SignatureVerification(true, false, null, "İmzada X509 sertifikası yok.");
+                }
 
-            var valid = signed.CheckSignature(cert, verifySignatureOnly: true);
-            if (!valid)
+                var valid = signed.CheckSignature(cert, verifySignatureOnly: true);
+                if (!valid)
+                {
+                    return new SignatureVerification(true, false, cert.Subject, "Belge imzasının bütünlüğü doğrulanamadı.");
+                }
+
+                var requireTrust = requireTrustedCertificate || !(environment.IsDevelopment() || environment.IsEnvironment("Demo"));
+                if (!requireTrust)
+                {
+                    return new SignatureVerification(true, true, cert.Subject, null, IntegrityValid: true);
+                }
+
+                var trusted = IsTrusted(cert, chainCertificates);
+                return new SignatureVerification(true, trusted, cert.Subject,
+                    trusted ? null : "Sertifika zinciri, geçerlilik veya iptal durumu doğrulanamadı.",
+                    IntegrityValid: true, CertificateTrusted: trusted);
+            }
+            finally
             {
-                return new SignatureVerification(true, false, cert.Subject, "Belge imzasının bütünlüğü doğrulanamadı.");
+                foreach (var c in chainCertificates)
+                {
+                    c.Dispose();
+                }
             }
-
-            var requireTrust = requireTrustedCertificate || !(environment.IsDevelopment() || environment.IsEnvironment("Demo"));
-            if (!requireTrust)
-            {
-                return new SignatureVerification(true, true, cert.Subject, null, IntegrityValid: true);
-            }
-
-            var trusted = IsTrusted(cert, chainCertificates);
-            return new SignatureVerification(true, trusted, cert.Subject,
-                trusted ? null : "Sertifika zinciri, geçerlilik veya iptal durumu doğrulanamadı.",
-                IntegrityValid: true, CertificateTrusted: trusted);
         }
         catch (CryptographicException ex)
         {

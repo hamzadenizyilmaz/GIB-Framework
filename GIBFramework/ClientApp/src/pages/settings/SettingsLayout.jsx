@@ -53,9 +53,10 @@ export const SETTINGS = [
     items: [
       { to: '/settings/account', icon: 'person-lock', label: 'Hesabım ve 2FA', text: 'Şifre, iki adımlı doğrulama, oturumlar' },
       { to: '/settings/security', icon: 'shield-lock', label: 'Güvenlik politikası', text: '2FA, oturum ve ağ erişimi', policy: 'SecurityManage' },
+      { to: '/settings/security/shield', icon: 'shield-shaded', label: 'Güvenlik kalkanı & ban', text: 'Sadece yerel ağ, kopyalama koruması ve spam IP yasağı', policy: 'SecurityManage' },
       { to: '/settings/security/ip-access', icon: 'shield', label: 'IP Erişimi', text: 'IP adresleri ve ağ erişim kuralları', policy: 'IpAccessManage' },
-      { to: '/settings/security/outbound-network', icon: 'globe2', label: 'Dış bağlantı izinleri', text: 'Webhook ve SMTP için izinli sunucular', policy: 'PlatformAdmin' },
-      { to: '/settings/audit', icon: 'shield-check', label: 'Denetim izi', text: 'Hash zincirli işlem kayıtları', policy: 'AuditRead' },
+      { to: '/settings/security/outbound-network', icon: 'globe2', label: 'Dış bağlantı izinleri', text: 'Webhook ve bildirimler için izinli sunucular', policy: 'PlatformAdmin' },
+      { to: '/settings/audit', icon: 'shield-check', label: 'Denetim izi', text: 'Hash zincirli kullanıcı ve sistem işlem kayıtları', policy: 'AuditRead' },
     ],
   },
   {
@@ -67,7 +68,9 @@ export const SETTINGS = [
   {
     group: 'Sistem',
     items: [
+      { to: '/settings/backup', icon: 'cloud-arrow-up', label: 'Yedekleme & geri yükleme', text: '12 depolama hedefi, şifreli yedekleme ve geri dönüş', policy: 'BackupManage' },
       { to: '/settings/system', icon: 'activity', label: 'Sistem durumu', text: 'Sürüm, veritabanı, kayıtlar, güvenlik başlıkları', policy: 'SystemRead' },
+      { to: '/settings/system-settings', icon: 'sliders', label: 'Sistem ayarları', text: 'Alan adı, güvenlik izolasyonu, GİB, imza ve servis ayarları', policy: 'PlatformAdmin' },
       { to: '/settings/tenants', icon: 'buildings', label: 'Firmalar', text: 'Firma oluşturma ve seçme', policy: 'PlatformAdmin' },
       { to: '/settings/announcements', icon: 'megaphone', label: 'Duyurular', text: 'Açılır pencere duyuruları', policy: 'PlatformAdmin' },
     ],
@@ -149,7 +152,7 @@ export function useTenantSettings() {
   const [state, setState] = useState({ loading: true, data: null, error: null });
   const load = useCallback(async () => {
     try {
-      setState({ loading: false, data: await api.get('/api/v1/settings'), error: null });
+      setState({ loading: false, data: await api.get('/v3/api/settings'), error: null });
     } catch (error) {
       setState({ loading: false, data: null, error });
     }
@@ -158,7 +161,7 @@ export function useTenantSettings() {
 
   const save = async (patch) => {
     const current = state.data;
-    const saved = await api.put('/api/v1/settings', {
+    const saved = await api.put('/v3/api/settings', {
       defaults: current.defaults,
       noteTemplates: current.noteTemplates,
       bankAccounts: current.bankAccounts,

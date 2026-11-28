@@ -13,27 +13,35 @@ public static class InvoiceMapper
             DeliveryDate = request.DeliveryDate,
             Profile = request.Profile,
             TypeCode = request.TypeCode,
-            Currency = request.Currency.ToUpperInvariant(),
+            Currency = request.Currency.Trim().ToUpperInvariant(),
             ExchangeRate = request.ExchangeRate,
             Customer = request.Customer.ToParty(),
             Lines = [.. request.Lines.Select(l => new InvoiceLine
             {
-                ProductCode = string.IsNullOrWhiteSpace(l.ProductCode) ? null : l.ProductCode.Trim(),
-                Name = l.Name,
-                Description = l.Description,
+                ProductCode = Clean(l.ProductCode),
+                Name = l.Name.Trim(),
+                Description = Clean(l.Description),
                 Quantity = l.Quantity,
-                UnitCode = l.UnitCode,
+                UnitCode = string.IsNullOrWhiteSpace(l.UnitCode) ? "C62" : l.UnitCode.Trim().ToUpperInvariant(),
                 UnitPrice = l.UnitPrice,
                 DiscountAmount = l.DiscountAmount,
                 VatRate = l.VatRate,
-                VatExemptionCode = string.IsNullOrWhiteSpace(l.VatExemptionCode) ? null : l.VatExemptionCode,
-                WithholdingCode = string.IsNullOrWhiteSpace(l.WithholdingCode) ? null : l.WithholdingCode,
+                VatIncluded = l.VatIncluded,
+                VatExemptionCode = Clean(l.VatExemptionCode),
+                WithholdingCode = Clean(l.WithholdingCode),
             })],
-            Notes = [.. request.Notes.Where(n => !string.IsNullOrWhiteSpace(n))],
+            Notes = [.. (request.Notes ?? []).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim())],
             DespatchRequired = request.DespatchRequired,
-            DespatchNumber = request.DespatchNumber,
+            DespatchNumber = Clean(request.DespatchNumber),
             DespatchDate = request.DespatchDate,
-            OrderNumber = request.OrderNumber,
+            OrderNumber = Clean(request.OrderNumber),
+            OrderId = request.OrderId,
+            CargoShipmentId = request.CargoShipmentId,
+            DeliveryMode = Clean(request.DeliveryMode),
+            CargoCarrierCode = Clean(request.CargoCarrierCode),
+            CargoCarrierName = Clean(request.CargoCarrierName),
+            CargoCarrierTaxId = Clean(request.CargoCarrierTaxId),
+            CargoTrackingNumber = Clean(request.CargoTrackingNumber),
             SendingType = request.SendingType,
         };
     }
@@ -48,21 +56,23 @@ public static class InvoiceMapper
             Kind = taxId.Length == 11 ? PartyKind.NaturalPerson : dto.Kind,
             Regime = taxId == TaxIdentifier.AnonymousConsumer ? BookkeepingRegime.NotATaxpayer : dto.Regime,
             Title = dto.Title.Trim(),
-            FirstName = dto.FirstName,
-            FamilyName = dto.FamilyName,
-            TaxOffice = dto.TaxOffice,
-            Neighborhood = string.IsNullOrWhiteSpace(dto.Neighborhood) ? null : dto.Neighborhood.Trim(),
-            Street = dto.Street,
-            BuildingNumber = dto.BuildingNumber,
-            District = dto.District,
-            City = dto.City,
-            PostalCode = dto.PostalCode,
-            Country = dto.Country,
-            Email = dto.Email,
-            Phone = dto.Phone,
-            Alias = dto.Alias,
+            FirstName = Clean(dto.FirstName),
+            FamilyName = Clean(dto.FamilyName),
+            TaxOffice = Clean(dto.TaxOffice),
+            Neighborhood = Clean(dto.Neighborhood),
+            Street = Clean(dto.Street),
+            BuildingNumber = Clean(dto.BuildingNumber),
+            District = Clean(dto.District),
+            City = dto.City.Trim(),
+            PostalCode = Clean(dto.PostalCode),
+            Country = string.IsNullOrWhiteSpace(dto.Country) ? "Türkiye" : dto.Country.Trim(),
+            Email = Clean(dto.Email),
+            Phone = Clean(dto.Phone),
+            Alias = Clean(dto.Alias),
         };
     }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public static Tenant ToTenant(this CreateTenantRequest request, DateTimeOffset now)
     {
@@ -82,7 +92,7 @@ public static class InvoiceMapper
         };
     }
 
-    public static InvoiceView ToView(this Invoice invoice, bool maskPersonalData)
+    public static InvoiceView ToView(this Invoice invoice, bool maskPersonalData, string? accessCode = null, bool? shareable = null)
     {
         ArgumentNullException.ThrowIfNull(invoice);
         var d = invoice.Decision;
@@ -106,6 +116,7 @@ public static class InvoiceMapper
             Customer = maskPersonalData ? Mask(invoice.Customer) : invoice.Customer,
             Lines = invoice.Lines,
             Notes = invoice.Notes,
+            Tags = invoice.Tags,
             Totals = invoice.Totals,
             Decision = d is null ? null : new DecisionView(d.DecisionId, d.DocumentType, d.Validation, d.RoutingRuleVersion, d.LegalBasis, d.Explanation, d.Findings, d.UsesUnapprovedRules, d.RuleSetHash),
             LastError = invoice.LastError,
@@ -116,12 +127,20 @@ public static class InvoiceMapper
             SignedBy = invoice.SignedBy,
             SignedAt = invoice.SignedAt,
             SignedXmlSha256 = invoice.SignedXmlSha256,
-            Shareable = Services.Messaging.InvoiceDocumentService.IsShareable(invoice),
+            Shareable = shareable ?? Services.Messaging.InvoiceDocumentService.IsShareable(invoice),
             PortalReconciliationRequired = invoice.PortalSignatureRequested || invoice.PortalApprovalPending,
             IssuanceChannel = invoice.IssuanceChannel,
             PortalEnvironment = invoice.PortalEnvironment,
             DespatchNumber = invoice.DespatchNumber,
             OrderNumber = invoice.OrderNumber,
+            OrderId = invoice.OrderId,
+            CargoShipmentId = invoice.CargoShipmentId,
+            DeliveryMode = invoice.DeliveryMode,
+            CargoCarrierCode = invoice.CargoCarrierCode,
+            CargoCarrierName = invoice.CargoCarrierName,
+            CargoCarrierTaxId = invoice.CargoCarrierTaxId,
+            CargoTrackingNumber = invoice.CargoTrackingNumber,
+            AccessCode = maskPersonalData ? null : accessCode ?? invoice.AccessCode,
             UpdatedAt = invoice.UpdatedAt,
         };
     }
@@ -133,10 +152,31 @@ public static class InvoiceMapper
             return party;
         }
 
-        var masked = JsonDefaults.Deserialize<InvoiceParty>(JsonDefaults.Serialize(party));
-        masked.TaxId = id.Masked();
-        masked.Email = masked.Email is null ? null : "***";
-        masked.Phone = masked.Phone is null ? null : "***";
-        return masked;
+        return new InvoiceParty
+        {
+            TaxId = id.Masked(),
+            Kind = party.Kind,
+            Regime = party.Regime,
+            Title = party.Title,
+            FirstName = party.FirstName,
+            FamilyName = party.FamilyName,
+            TaxOffice = party.TaxOffice,
+            Neighborhood = party.Neighborhood,
+            Street = party.Street,
+            BuildingNumber = party.BuildingNumber,
+            District = party.District,
+            City = party.City,
+            PostalCode = party.PostalCode,
+            Country = party.Country,
+            Email = party.Email is null ? null : "***",
+            Phone = party.Phone is null ? null : "***",
+            Alias = party.Alias,
+            IsEFaturaRegistered = party.IsEFaturaRegistered,
+            IsEArchiveRegistered = party.IsEArchiveRegistered,
+            Website = party.Website,
+            Fax = party.Fax,
+            TradeRegistryNumber = party.TradeRegistryNumber,
+            MersisNumber = party.MersisNumber,
+        };
     }
 }
