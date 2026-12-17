@@ -119,7 +119,7 @@ public static class Policies
     {
         [ApiKeyManage] = [Roles.TenantOwner],
         [AuditRead] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.SecurityOfficer, Roles.ComplianceOfficer, Roles.ArchiveAuditor, Roles.ReadOnlyAuditor],
-        [BackupManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner],
+        [BackupManage] = [Roles.PlatformSuperAdmin],
         [CargoManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.IntegratorManager, Roles.AccountingManager, Roles.InvoiceCreator],
         [CargoRead] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.IntegratorManager, Roles.AccountingManager, Roles.Accountant, Roles.InvoiceCreator, Roles.ReadOnlyAuditor],
         [CatalogManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.InvoiceCreator, Roles.ApiClient],

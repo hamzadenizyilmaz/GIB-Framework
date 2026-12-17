@@ -76,6 +76,8 @@ public sealed class SecurityOptions
 
     public string DataProtectionKeysPath { get; set; } = "keys";
 
+    public string InvoiceLinkSigningKey { get; set; } = string.Empty;
+
     public int LoginRateLimitPerMinute { get; set; } = 10;
 }
 

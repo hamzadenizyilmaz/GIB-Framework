@@ -7,7 +7,7 @@ namespace GIBFramework.Controllers;
 
 [ApiController]
 [Route("v3/api/backups")]
-[Authorize(Policy = Policies.BackupManage)]
+[Authorize(Policy = Policies.BackupManage, Roles = Roles.PlatformSuperAdmin)]
 public sealed class BackupController(BackupService backups, IAuditTrail audit, ITenantContext context) : ControllerBase
 {
     [HttpGet("providers")]

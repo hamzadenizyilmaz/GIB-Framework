@@ -143,7 +143,7 @@ export function Audit() {
                         {e.failureReason && <><dt>Hata nedeni</dt><dd>{e.failureReason}</dd></>}
                         <dt>IP adresi</dt><dd>{e.ip || '—'}</dd>
                         <dt>İz kimliği</dt><dd className="text-break">{e.traceId || e.correlationId || '—'}</dd>
-                        <dt>İşlem verisi</dt><dd><pre className="text-wrap text-break mb-0">{formatAuditData(e.dataJson)}</pre></dd>
+                        <dt>İşlem ayrıntıları</dt><dd><AuditDataView value={e.dataJson} /></dd>
                       </dl>
                     ), 'lg')}>Aç</button></td>
                   </tr>
@@ -158,9 +158,187 @@ export function Audit() {
   );
 }
 
-function formatAuditData(value) {
-  try { return value ? JSON.stringify(JSON.parse(value), null, 2) : '—'; }
-  catch { return value; }
+const METHOD_LABELS = {
+  GET: 'Görüntüleme (GET)',
+  POST: 'İşlem / Oluşturma (POST)',
+  PUT: 'Güncelleme (PUT)',
+  PATCH: 'Kısmi güncelleme (PATCH)',
+  DELETE: 'Silme (DELETE)',
+};
+
+const STATUS_LABELS = {
+  200: '200 — Başarılı',
+  201: '201 — Oluşturuldu',
+  202: '202 — Kabul edildi',
+  204: '204 — Başarılı',
+  400: '400 — Geçersiz istek',
+  401: '401 — Oturum geçersiz',
+  403: '403 — Yetkisiz erişim',
+  404: '404 — Kayıt bulunamadı',
+  409: '409 — İşlem çakışması',
+  422: '422 — Doğrulama hatası',
+  429: '429 — İstek sınırı aşıldı',
+  500: '500 — Sunucu hatası',
+};
+
+const OPERATION_LABELS = {
+  Status: 'Durum sorgulama',
+  List: 'Listeleme',
+  Page: 'Sayfalı listeleme',
+  Get: 'Detay görüntüleme',
+  Create: 'Yeni kayıt oluşturma',
+  Update: 'Güncelleme',
+  Delete: 'Silme',
+  Download: 'Dosya indirme',
+  Export: 'Dışa aktarma',
+  Overview: 'Özet görüntüleme',
+  Verify: 'Doğrulama',
+  Login: 'Oturum açma',
+  Logout: 'Oturum kapatma',
+  RunNow: 'Yedekleme başlatma',
+  Restore: 'Yedek geri yükleme',
+  RestoreUpload: 'Dosyadan yedek geri yükleme',
+  Upload: 'Dosya yükleme',
+  Info: 'Bilgi görüntüleme',
+  Preview: 'Önizleme',
+  Send: 'Gönderme',
+  Approve: 'Onaylama',
+  Reject: 'Reddetme',
+  Cancel: 'İptal etme',
+  Sign: 'İmzalama',
+  Test: 'Bağlantı testi',
+  TestConfig: 'Yedekleme bağlantı testi',
+  Sync: 'Senkronizasyon',
+};
+
+const ROUTE_SECTION_LABELS = [
+  ['v3/api/gib-portal', 'GİB e-Arşiv Portalı'],
+  ['v3/api/invoices', 'Faturalar'],
+  ['v3/api/incoming', 'Gelen Faturalar'],
+  ['v3/api/customers', 'Cariler'],
+  ['v3/api/products', 'Ürünler'],
+  ['v3/api/orders', 'Siparişler'],
+  ['v3/api/cargo', 'Kargo Yönetimi'],
+  ['v3/api/reports', 'Raporlar'],
+  ['v3/api/backups', 'Yedekleme ve Geri Yükleme'],
+  ['v3/api/audit', 'Denetim İzi'],
+  ['v3/api/users', 'Kullanıcılar'],
+  ['v3/api/tenants', 'Firma Yönetimi'],
+  ['v3/api/auth', 'Kimlik Doğrulama'],
+  ['v3/api/certificates', 'İmza Sertifikası'],
+  ['v3/api/settings', 'Ayarlar'],
+  ['v3/api/security', 'Güvenlik'],
+  ['v3/api/messaging', 'E-posta ve SMS'],
+  ['v3/api/integrations', 'Entegrasyonlar'],
+  ['v3/api/announcements', 'Duyurular'],
+  ['v3/api/locations', 'İl ve İlçe Kayıtları'],
+  ['v3/api/tax-offices', 'Vergi Daireleri'],
+  ['v3/api/compliance', 'Mevzuat ve Kurallar'],
+  ['v3/api/documents-archive', 'Belge Arşivi'],
+  ['v3/api/system', 'Sistem Durumu'],
+];
+
+const FIELD_LABELS = {
+  label: 'Yapılan işlem',
+  operation: 'İşlem türü',
+  method: 'İstek yöntemi',
+  route: 'Bölüm / adres',
+  status: 'Sonuç kodu',
+  query: 'Sorgu ölçütleri',
+  name: 'Ad',
+  provider: 'Sağlayıcı',
+  fileName: 'Dosya adı',
+  sizeBytes: 'Dosya boyutu',
+  scope: 'Kapsam',
+  tableCount: 'Tablo sayısı',
+  recordCount: 'Kayıt sayısı',
+  format: 'Dosya biçimi',
+  count: 'Adet',
+  reason: 'Neden',
+  userCode: 'Kullanıcı kodu',
+  displayName: 'Ad soyad',
+  email: 'E-posta',
+  phone: 'Telefon',
+  documentNumber: 'Belge numarası',
+  trackingNumber: 'Takip numarası',
+  carrier: 'Kargo firması',
+  amount: 'Tutar',
+  total: 'Toplam',
+  currency: 'Para birimi',
+  ip: 'IP adresi',
+  rule: 'Kural',
+  host: 'Sunucu',
+  enabled: 'Etkin',
+  isActive: 'Aktif',
+};
+
+function fmtRoute(route) {
+  if (!route) return '';
+  const clean = String(route).replace(/^\/+/, '');
+  const matched = ROUTE_SECTION_LABELS.find(([prefix]) => clean.startsWith(prefix));
+  return matched ? `${matched[1]} (/${clean})` : `/${clean}`;
+}
+
+function fmtBytes(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n)) return String(bytes);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function fmtLabelText(text) {
+  if (!text) return '';
+  return String(text).replace(/\(([A-Za-z0-9_]+)\)/g, (_, op) => (OPERATION_LABELS[op] ? `— ${OPERATION_LABELS[op]}` : '')).trim();
+}
+
+function fmtFieldValue(key, val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (key === 'method') return METHOD_LABELS[String(val).toUpperCase()] || String(val);
+  if (key === 'status') return STATUS_LABELS[Number(val)] || String(val);
+  if (key === 'operation') return OPERATION_LABELS[val] || String(val);
+  if (key === 'route') return fmtRoute(val);
+  if (key === 'label') return fmtLabelText(val);
+  if (key === 'sizeBytes') return fmtBytes(val);
+  if (key === 'actorRoles' && Array.isArray(val)) return val.map((r) => ROLE_LABELS[r] || r).join(', ');
+  if (typeof val === 'boolean') return val ? 'Evet' : 'Hayır';
+  if (Array.isArray(val)) return val.length ? val.map((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item))).join(', ') : null;
+  if (typeof val === 'object') {
+    const entries = Object.entries(val).filter(([, v]) => v !== null && v !== undefined && v !== '');
+    return entries.length ? entries.map(([k, v]) => `${FIELD_LABELS[k] || k}: ${v}`).join(' | ') : null;
+  }
+  return String(val);
+}
+
+function AuditDataView({ value }) {
+  const parsed = auditData(value);
+  if (!parsed) return <span className="text-body-secondary">Ek ayrıntı yok.</span>;
+  if (typeof parsed !== 'object') return <span>{String(parsed)}</span>;
+
+  const source = parsed.details && typeof parsed.details === 'object'
+    ? { ...Object.fromEntries(Object.entries(parsed).filter(([k]) => k !== 'details' && k !== 'actorRoles')), ...parsed.details }
+    : Object.fromEntries(Object.entries(parsed).filter(([k]) => k !== 'actorRoles'));
+
+  const rows = Object.entries(source)
+    .map(([key, val]) => [FIELD_LABELS[key] || key, fmtFieldValue(key, val)])
+    .filter(([, text]) => text !== null && text !== '');
+
+  if (!rows.length) return <span className="text-body-secondary">Ek ayrıntı yok.</span>;
+
+  return (
+    <div className="border rounded p-2 bg-body-tertiary">
+      <table className="table table-sm table-borderless mb-0 small">
+        <tbody>
+          {rows.map(([label, text]) => (
+            <tr key={label}>
+              <th className="text-body-secondary fw-medium text-nowrap pe-3" style={{ width: '1%' }}>{label}</th>
+              <td className="text-break">{text}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 function auditData(value) {
@@ -170,6 +348,14 @@ function auditData(value) {
 function auditOperation(value) {
   const data = auditData(value);
   const details = data?.details || data;
-  if (details?.label) return `${details.label} (${details.method || ''} ${details.route || ''})`.trim();
-  return details?.method && details?.route ? `${details.method} ${details.route}` : '';
+  if (!details || typeof details !== 'object') return '';
+  const section = details.route
+    ? (ROUTE_SECTION_LABELS.find(([prefix]) => String(details.route).replace(/^\/+/, '').startsWith(prefix))?.[1] || '')
+    : '';
+  const op = details.operation ? (OPERATION_LABELS[details.operation] || '') : '';
+  const cleanLabel = details.label ? fmtLabelText(details.label) : '';
+  if (section && op) return `${section} — ${op}`;
+  if (section && cleanLabel) return `${section} — ${cleanLabel}`;
+  if (cleanLabel) return cleanLabel;
+  return section;
 }

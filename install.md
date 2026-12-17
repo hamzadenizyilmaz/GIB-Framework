@@ -1,4 +1,4 @@
-# GIB Framework 6.2.0 kurulum kılavuzu
+# GIB Framework 7.1.0 kurulum kılavuzu
 
 ## Gereksinimler
 
@@ -105,8 +105,9 @@ pwsh -File database/Build-Kurulum.ps1 -Check
 | Ortam değişkeni | Değer veya açıklama |
 |---|---|
 | `ASPNETCORE_ENVIRONMENT` | `Production` |
-| `ConnectionStrings__GibFramework` | Üretim SQL bağlantı dizesi |
+| `ConnectionStrings__GibFramework` | Üretim SQL bağlantı dizesi (`Encrypt=True;TrustServerCertificate=False` zorunludur) |
 | `Jwt__Issuer` / `Jwt__SigningKey` | Ortama özel issuer ve en az 32 baytlık rastgele gizli anahtar |
+| `Security__InvoiceLinkSigningKey` | Fatura paylaşım bağlantıları için `Jwt__SigningKey`'den bağımsız en az 32 baytlık rastgele gizli anahtar (üretimde zorunludur) |
 | `Bootstrap__AdminUserCode` / `Bootstrap__AdminPassword` | Yalnızca ilk kurulum için yönetici bilgileri |
 | `App__PublicUrl` / `AllowedHosts` | Panelin HTTPS kök adresi ve noktalı virgülle ayrılmış izinli sunucu adları. Liste boşsa HTTPS kök adresinin alan adı kullanılır. |
 | `Demo__Enabled` / `Compliance__AllowUnapprovedRules` | `false` |

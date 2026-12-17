@@ -12,7 +12,15 @@ export function useTenantLogo(tenantId) {
       const request = new AbortController();
       controller = request;
       try {
-        const { blob } = await api.blob(`/v3/api/tenants/${tenantId}/logo`, { signal: request.signal });
+        const info = await api.get('/v3/api/tenants/current/logo-info', { signal: request.signal });
+        if (request.signal.aborted) return;
+        if (!info?.hasLogo || !info?.url) {
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          objectUrl = undefined;
+          setLogo(null);
+          return;
+        }
+        const { blob } = await api.blob(info.url, { signal: request.signal });
         if (request.signal.aborted) return;
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = URL.createObjectURL(blob);

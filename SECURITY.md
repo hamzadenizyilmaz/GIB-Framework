@@ -4,8 +4,8 @@
 
 | Sürüm | Güvenlik güncellemesi |
 |---|---|
-| 6.0.0 | Güncel güvenlik düzeltmeleri |
-| 5.x ve öncesi | 6.0.0'a yükseltin |
+| 7.1.0 | Güncel güvenlik düzeltmeleri |
+| 7.0.0 ve öncesi | 7.1.0'a yükseltin |
 
 ## Açık bildirimi
 
@@ -39,6 +39,7 @@ Bildirimde aşağıdaki bilgilere yer verin:
 
 ## Yayın ve sır yönetimi
 
-- Bağlantı parolasını ve JWT anahtarını dağıtım ortamından sağlayın. Ortama özel ayar dosyalarını, Data Protection anahtarlarını, günlükleri ve kanıt dosyalarını paylaşılan arşivlere eklemeyin.
+- Bağlantı parolasını, JWT imzalama anahtarını (`Jwt__SigningKey`) ve fatura bağlantı imzalama anahtarını (`Security__InvoiceLinkSigningKey`) dağıtım ortamından (ortam değişkeni veya anahtar kasası) sağlayın; iki anahtar birbirinden bağımsız olmalıdır. Ortama özel ayar dosyalarını, Data Protection anahtarlarını, günlükleri ve kanıt dosyalarını paylaşılan arşivlere eklemeyin.
+- Üretimde SQL bağlantısında `Encrypt=True;TrustServerCertificate=False` zorunludur; uygulama bu koşul sağlanmadığında başlamayı reddeder.
 - Data Protection ve kanıt dizinlerine uygulama havuzu kimliğinin ve yetkili operatörlerin erişimini tanımlayın. Sürüm değişiminde mevcut anahtar dizinini koruyun. Bir sır ifşa olduysa ilgili sırları değiştirin ve eski erişimi iptal edin.
 - SQL şema yükseltmesini gerekli RLS yetkisi olan yönetici hesabıyla çalıştırın. Üretimde HTTPS, doğrulanmış SQL sertifika zinciri, bilinen proxy adresleri ve izinli giden bağlantı hedefleri kullanın.

@@ -2,14 +2,18 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>7.0.0</Version>
-    <AssemblyVersion>7.0.0.0</AssemblyVersion>
-    <FileVersion>7.0.0.0</FileVersion>
-    <InformationalVersion>7.0.0</InformationalVersion>
+    <Version>7.1.0</Version>
+    <AssemblyVersion>7.1.0.0</AssemblyVersion>
+    <FileVersion>7.1.0.0</FileVersion>
+    <InformationalVersion>7.1.0</InformationalVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>GIBFramework</RootNamespace>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en;tr</SatelliteResourceLanguages>
     <UserSecretsId>gibframework-6b1f2a8e-4c1e-4f7a-9d2b-0c9e5d7a1b33</UserSecretsId>
@@ -28,8 +32,9 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
-    <PackageReference Include="SSH.NET" Version="*" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="9.0.6" />
     <PackageReference Include="Swashbuckle.AspNetCore.ReDoc" Version="9.0.6" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
@@ -40,6 +45,7 @@
   <ItemGroup>
     <Content Remove="ClientApp\**" />
     <Content Remove="wwwroot\app\**" />
+    <Content Remove="keys\**;evidence\**;logs\**;App_Data\**" />
     <None Remove="ClientApp\**" />
     <None Include="ClientApp\**" Exclude="ClientApp\node_modules\**" />
     <ClientAppSource Include="ClientApp\src\**;ClientApp\vendor\**;ClientApp\index.html;ClientApp\vite.config.js;ClientApp\package.json;ClientApp\package-lock.json" />

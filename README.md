@@ -22,7 +22,7 @@ Gelir İdaresi Başkanlığı e-Fatura ve e-Arşiv süreçleri için çok amaçl
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
 ![SQL Server](https://img.shields.io/badge/SQL%20Server-2019%2B-CC2927?logo=microsoftsqlserver&logoColor=white)
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.0.0-0778E6)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.1.0-0778E6)
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/hamzadenizyilmaz/gib-framework)
 
 [Proje sitesi](https://framework.hamzadenizyilmaz.com.tr) &nbsp;|&nbsp;
@@ -60,8 +60,7 @@ Gelir İdaresi Başkanlığı e-Fatura ve e-Arşiv süreçleri için çok amaçl
 12. [Güvenlik](#güvenlik)
 13. [Canlı ortama alma](#canlı-ortama-alma)
 14. [Veritabanı](#veritabanı)
-15. [Proje yapısı](#proje-yapısı)
-16. [Lisans ve iletişim](#lisans-ve-iletişim)
+15. [Lisans ve iletişim](#lisans-ve-iletişim)
 
 ## Genel bakış
 
@@ -394,25 +393,6 @@ Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde 
 | `GIBFramework-Update-v7.0.0.sql` | Mevcut eski sürüm veritabanlarını tek seferde en güncel v7.0.0 şemasına yükselten idempotent güncelleme betiği |
 
 Boş veritabanında doğrudan `database/GIBFramework-Install-v7.0.0.sql` betiğini çalıştırın. Mevcut bir kurulumu güncelliyorsanız `database/GIBFramework-Update-v7.0.0.sql` betiğini çalıştırın (`sqlcmd` ile `-b -f 65001` kullanın). Uygulama başlangıcında şema sürümü doğrulanır.
-
-## Proje yapısı
-
-```text
-GIBFramework/
-  Base/             Ortak tipler, sabitler, servis kayıtları
-  Contracts/        Servis sözleşmeleri
-  Controllers/      REST uç noktaları
-  DAL/              ADO.NET depoları, şema doğrulama, başlangıç verileri
-  DTOs/             İstek ve yanıt modelleri
-  Infrastructure/   Arka plan işçileri, imza sağlayıcıları, GİB portal istemcisi, kanıt kasası, Swagger
-  Mapper/           Model dönüşümleri
-  Middleware/       Güvenlik başlıkları, kiracı bağlamı, hata işleme
-  Models/           Alan modelleri
-  Options/          Yapılandırma sınıfları
-  Services/         Fatura, imza, UBL, PDF, mesajlaşma ve entegrasyon servisleri
-  ClientApp/        React panel
-database/           SQL kurulum scriptleri
-```
 
 ## Lisans ve iletişim
 

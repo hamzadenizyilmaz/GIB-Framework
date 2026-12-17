@@ -7,8 +7,10 @@ using GIBFramework.Services.Orders;
 using GIBFramework.Services.Reports;
 using GIBFramework.Services.Security;
 using Microsoft.AspNetCore.Authentication;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
+using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using System.Text.Json.Serialization;
@@ -91,6 +93,40 @@ public static class ServiceCollectionExtensions
         {
             throw new InvalidOperationException(
                 "Geliştirme dışı ortamlarda Jwt:DevTokenEnabled kapalı olmalı ve Jwt:SigningKey gizli yönetiminden gelen en az 32 karakterlik bir anahtar olmalıdır.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(security.InvoiceLinkSigningKey))
+        {
+            var invoiceKeyBytes = Encoding.UTF8.GetBytes(security.InvoiceLinkSigningKey);
+            var jwtKeyBytes = Encoding.UTF8.GetBytes(jwt.SigningKey);
+            if (invoiceKeyBytes.Length < 32
+                || (!environment.IsDevelopment() && security.InvoiceLinkSigningKey.Contains("DEV-ONLY", StringComparison.Ordinal)))
+            {
+                throw new InvalidOperationException(
+                    "Security:InvoiceLinkSigningKey en az 32 baytlık rastgele bir gizli anahtar olmalıdır.");
+            }
+
+            if (invoiceKeyBytes.Length == jwtKeyBytes.Length
+                && CryptographicOperations.FixedTimeEquals(invoiceKeyBytes, jwtKeyBytes))
+            {
+                throw new InvalidOperationException(
+                    "Security:InvoiceLinkSigningKey, Jwt:SigningKey ile aynı olamaz (anahtar ayrımı zorunludur).");
+            }
+        }
+        else if (!localMode)
+        {
+            throw new InvalidOperationException(
+                "Üretim ortamında fatura bağlantıları için Jwt:SigningKey'den bağımsız, en az 32 baytlık Security:InvoiceLinkSigningKey tanımlanmalıdır.");
+        }
+
+        if (!localMode && !string.IsNullOrWhiteSpace(database.ConnectionString))
+        {
+            var sqlBuilder = new SqlConnectionStringBuilder(database.ConnectionString);
+            if (sqlBuilder.Encrypt == SqlConnectionEncryptOption.Optional || sqlBuilder.TrustServerCertificate)
+            {
+                throw new InvalidOperationException(
+                    "Üretim ortamında SQL bağlantısında Encrypt=True (veya Strict) olmalı ve TrustServerCertificate=False (sunucu TLS sertifikası doğrulaması açık) olmalıdır.");
+            }
         }
 
         if (!environment.IsDevelopment() && !demoHost && (compliance.AllowUnapprovedRules || signing.Mode == SigningMode.DevSelfSigned))

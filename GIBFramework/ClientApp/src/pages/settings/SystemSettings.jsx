@@ -75,7 +75,9 @@ export function CertificateSettings() {
   return (
     <SettingsLayout icon="patch-check" title="İmza sertifikası" subtitle="UBL-TR belgelerini XAdES ile imzalayan mali mühür / e-imza sertifikası">
       <ErrorAlert error={error} />
-      {loading ? <Spinner /> : cert && (
+      {loading ? <Spinner /> : cert?.configured === false ? (
+        <div className="alert alert-info mb-0">{cert.title || 'İmza sertifikası henüz yapılandırılmadı.'}</div>
+      ) : cert && (
         <div className="row g-4">
           <div className="col-xl-7"><Card title="Sertifika" icon="patch-check"><CertificateBody cert={cert} /></Card></div>
           <div className="col-xl-5">
@@ -108,7 +110,7 @@ export function SystemSettings() {
       const [status, tkgm, cert] = await Promise.all([
         api.get('/v3/api/system/status', { signal }),
         api.get('/v3/api/locations/status', { signal }).catch(() => null),
-        api.get('/v3/api/certificates/current', { signal }).catch(() => null),
+        api.get('/v3/api/certificates/current', { signal }).then((c) => (c?.configured === false ? null : c)).catch(() => null),
       ]);
       if (status?.application?.serverTime) {
         const srv = Date.parse(status.application.serverTime);

@@ -3,6 +3,26 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimini ve [Anlamsal Sürümleme](https://semver.org/lang/tr/)
 kurallarını izler.
 
+## **[7.1.0] - 2026-12-17**
+
+Güvenlik güncellemeleri, paket iyileştirmeleri ve panel düzeltmeleri sürümü (`#3`, `#4`, `#7`).
+
+### Güvenlik ve paket güncellemeleri
+
+- Fatura paylaşım bağlantılarının imzalama anahtarı (`Security:InvoiceLinkSigningKey`), oturum anahtarından (`Jwt:SigningKey`) ayrıldı; üretim ortamında iki anahtarın farklı ve en az 32 bayt olması başlangıçta zorunlu hale getirildi (`#3`).
+- `SSH.NET` paketi `2026.0.1` sürümüne sabitlendi; kilit dosyası (`packages.lock.json`, `--locked-mode`) ve NuGet paket güvenlik kontrolü (`NuGetAuditMode=all`) etkinleştirildi (`#4`).
+- Sistem yedekleme ve geri yükleme uç noktaları (`/v3/api/backups`, `Policies.BackupManage`) yalnızca `PlatformSuperAdmin` rolüne sınırlandı; yedekleme isteklerinde firma değiştirme başlığı (`X-GibFramework-TenantId`) kapatıldı (`#7`).
+- Üretim ortamında SQL Server bağlantısında şifreleme (`Encrypt=True`) ve geçerli sunucu sertifikası doğrulaması (`TrustServerCertificate=False`) zorunlu kılındı.
+- Firma logosu uç noktası (`TenantLogoController`) yalnızca aktif firmanın logosunu döndürecek ve ortak önbelleklerde saklanmayacak (`Cache-Control: private`, `Vary`) şekilde güncellendi.
+- `Microsoft.Bcl.Cryptography` `10.0.16` ve paneldeki `react-router` `7.18.8` sürümüne yükseltilerek bilinen paket güvenlik açıkları giderildi.
+- Otomatik gizli bilgi ve paket taraması için `.github/workflows/security.yml` ile `.github/dependabot.yml` eklendi.
+
+### Panel ve demo iyileştirmeleri
+
+- Denetim izi ayrıntı penceresindeki ham JSON görünümü kaldırılarak tamamen Türkçe ve okunabilir tablo görünümüne geçirildi.
+- Logo veya imza sertifikası henüz tanımlı değilken oluşan gereksiz `404` istekleri giderildi (`useTenantLogo.js`, `GET /v3/api/certificates/current`).
+- Demo ortamına yalnızca `Demo` / `Development` modunda oluşan `platform` (`PlatformSuperAdmin`) hesabı eklendi.
+
 ## **[7.0.0] - 2026-11-28**
 
 Bu ana sürüm, `6.0.0` ile `6.9.0` arasında geliştirilen fatura, **Kargonomi** ve taşıyıcı entegrasyonları, sipariş, raporlama, yedekleme, güvenlik ve Türkçe arayüz çalışmalarını tek bir kararlı üretim paketinde birleştirir.

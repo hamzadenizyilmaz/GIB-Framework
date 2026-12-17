@@ -29,14 +29,15 @@ public sealed partial class DemoDataSeeder(
     internal static bool IsDemoHost(IHostEnvironment host) =>
         host.IsDevelopment() || host.IsEnvironment(Base.Extensions.ServiceCollectionExtensions.DemoEnvironment);
 
-    private static readonly (string UserCode, string DisplayName, string[] Roles)[] DemoUsers =
+    private static readonly (string UserCode, string DisplayName, string[] Roles, bool PlatformScope)[] DemoUsers =
     [
-        ("yonetici", "Genel Müdür", [Roles.TenantOwner]),
-        ("firmaadmin", "Firma Yöneticisi", [Roles.CompanyAdmin]),
-        ("onay", "Muhasebe Müdürü", [Roles.AccountingManager]),
-        ("muhasebe", "Muhasebe Uzmanı", [Roles.Accountant, Roles.InvoiceCreator]),
-        ("imza", "İmza Yetkilisi", [Roles.InvoiceSigner, Roles.IntegratorManager]),
-        ("denetci", "Denetçi", [Roles.ArchiveAuditor, Roles.ReadOnlyAuditor]),
+        ("platform", "Platform Yöneticisi", [Roles.PlatformSuperAdmin], true),
+        ("yonetici", "Genel Müdür", [Roles.TenantOwner], false),
+        ("firmaadmin", "Firma Yöneticisi", [Roles.CompanyAdmin], false),
+        ("onay", "Muhasebe Müdürü", [Roles.AccountingManager], false),
+        ("muhasebe", "Muhasebe Uzmanı", [Roles.Accountant, Roles.InvoiceCreator], false),
+        ("imza", "İmza Yetkilisi", [Roles.InvoiceSigner, Roles.IntegratorManager], false),
+        ("denetci", "Denetçi", [Roles.ArchiveAuditor, Roles.ReadOnlyAuditor], false),
     ];
 
     public async Task EnsureAsync(CancellationToken ct)
@@ -79,11 +80,12 @@ public sealed partial class DemoDataSeeder(
             Log.TenantCreated(logger, tenant.Name, tenant.Id);
         }
 
-        foreach (var (userCode, displayName, roles) in DemoUsers)
+        foreach (var (userCode, displayName, roles, platformScope) in DemoUsers)
         {
+            var targetTenantId = platformScope ? (Guid?)null : tenant.Id;
             if (await users.FindByCodeAsync(userCode, ct) is { } existing)
             {
-                if (existing.TenantId == tenant.Id && (!existing.Roles.Order().SequenceEqual(roles.Order()) || existing.DisplayName != displayName))
+                if (existing.TenantId == targetTenantId && (!existing.Roles.Order().SequenceEqual(roles.Order()) || existing.DisplayName != displayName))
                 {
                     existing.Roles = [.. roles];
                     existing.DisplayName = displayName;
@@ -98,7 +100,7 @@ public sealed partial class DemoDataSeeder(
             var user = new UserAccount
             {
                 Id = Guid.CreateVersion7(now),
-                TenantId = tenant.Id,
+                TenantId = targetTenantId,
                 UserCode = UserRepository.Normalize(userCode),
                 DisplayName = displayName,
                 Roles = [.. roles],

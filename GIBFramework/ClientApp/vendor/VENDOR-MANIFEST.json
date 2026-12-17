@@ -1,0 +1,35 @@
+{
+  "updatedUtc": "2026-12-16T23:51:43Z",
+  "files": [
+    {
+      "path": "bootstrap/LICENSE",
+      "bytes": 1093,
+      "sha256": "4620c84ad5ce8602ff65640ed6b7c8b78ebb9e036584f0ebc1ccc88206a4bb51"
+    },
+    {
+      "path": "bootstrap/css/bootstrap.min.css",
+      "bytes": 231889,
+      "sha256": "cc346858a86f9459a9d2d06e641ff982a6682c5d125a21bcd58963ea714dd3db"
+    },
+    {
+      "path": "bootstrap-icons/bootstrap-icons.min.css",
+      "bytes": 86824,
+      "sha256": "773a21de92ae2b2bb1c32ab68b2fd24de643f1ef718f7658d9d5f9d9e73f4e32"
+    },
+    {
+      "path": "bootstrap-icons/LICENSE",
+      "bytes": 1093,
+      "sha256": "0fb3e11bd57e896c5a512afd64864d28a37de45d19835016c87ca1ad19ead969"
+    },
+    {
+      "path": "bootstrap-icons/fonts/bootstrap-icons.woff",
+      "bytes": 180288,
+      "sha256": "f55513b7b591cb84a3b87ff0e34ea24d4831d6fedc22e54b911ca64b5b544a15"
+    },
+    {
+      "path": "bootstrap-icons/fonts/bootstrap-icons.woff2",
+      "bytes": 134044,
+      "sha256": "6c75710364a1ca5604267716f6d28997b26319fdb078cf11e0b42ab66ff2ea61"
+    }
+  ]
+}

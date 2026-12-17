@@ -24,6 +24,7 @@ public sealed class TenantContextMiddleware(RequestDelegate next, IpAccessPolicy
             }
             if (context.User.IsInRole(Roles.PlatformSuperAdmin)
                 && !context.Request.Path.StartsWithSegments("/v3/api/settings/ip-access", StringComparison.OrdinalIgnoreCase)
+                && !context.Request.Path.StartsWithSegments("/v3/api/backups", StringComparison.OrdinalIgnoreCase)
                 && context.Request.Headers.TryGetValue(GibFrameworkHeaders.TenantId, out var value))
             {
                 if (!Guid.TryParse(value.ToString(), out var overrideId) || overrideId == Guid.Empty)

@@ -117,7 +117,7 @@ export function Dashboard() {
     const [groups, page, cert, portal, locations] = await Promise.all([
       canRead ? api.get('/v3/api/invoices/overview') : null,
       canRead ? api.get('/v3/api/invoices/page?take=8') : null,
-      api.get('/v3/api/certificates/current').catch(() => null),
+      api.get('/v3/api/certificates/current').then((c) => (c?.configured === false ? null : c)).catch(() => null),
       session.can('GibPortal') && tenantId ? api.get('/v3/api/gib-portal/status').catch(() => null) : null,
       api.get('/v3/api/locations/status').catch(() => null),
     ]);

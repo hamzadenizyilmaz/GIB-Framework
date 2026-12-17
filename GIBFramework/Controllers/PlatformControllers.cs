@@ -284,6 +284,7 @@ public sealed class DocumentsController(ISigningCertificateProvider certificates
             var cert = certificates.GetSigningCertificate();
             return Ok(new
             {
+                configured = true,
                 mode = certificates.Mode,
                 cert.Subject,
                 cert.Issuer,
@@ -296,7 +297,7 @@ public sealed class DocumentsController(ISigningCertificateProvider certificates
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
         {
-            return NotFound(new { code = "CERTIFICATE_NOT_CONFIGURED", title = ex.Message });
+            return Ok(new { configured = false, mode = certificates.Mode, code = "CERTIFICATE_NOT_CONFIGURED", title = ex.Message });
         }
     }
 }

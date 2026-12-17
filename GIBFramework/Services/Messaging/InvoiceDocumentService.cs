@@ -16,6 +16,7 @@ public sealed class InvoiceDocumentService(
     IEvidenceVault vault,
     IDataProtectionProvider dataProtection,
     JwtOptions jwt,
+    SecurityOptions security,
     AppOptions app,
     ProviderOptions providers,
     IHostEnvironment host)
@@ -68,10 +69,15 @@ public sealed class InvoiceDocumentService(
 
     private ITimeLimitedDataProtector UnlockProtector => dataProtection.CreateProtector("GIBFramework.PublicAccess.v1").ToTimeLimitedDataProtector();
 
+    private string ResolveLinkSigningKey() =>
+        !string.IsNullOrWhiteSpace(security.InvoiceLinkSigningKey)
+            ? security.InvoiceLinkSigningKey
+            : "gf-dev-invoice-link|" + jwt.SigningKey;
+
     public string ResolveAccessCode(Invoice invoice)
     {
         ArgumentNullException.ThrowIfNull(invoice);
-        return AccessCode.Normalize(invoice.AccessCode) ?? AccessCode.DeriveLegacy(jwt.SigningKey, invoice.TenantId, invoice.Id);
+        return AccessCode.Normalize(invoice.AccessCode) ?? AccessCode.DeriveLegacy(ResolveLinkSigningKey(), invoice.TenantId, invoice.Id);
     }
 
     public string BuildUnlockToken(Guid invoiceId, TimeSpan? lifetime = null)
@@ -175,7 +181,7 @@ public sealed class InvoiceDocumentService(
         var data = new byte[1 + rawInvoiceId.Length];
         data[0] = flags;
         Buffer.BlockCopy(rawInvoiceId, 0, data, 1, rawInvoiceId.Length);
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes("gf-short-inv-v2|" + jwt.SigningKey));
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes("gf-short-inv-v2|" + ResolveLinkSigningKey()));
         return hmac.ComputeHash(data)[..3];
     }
 
@@ -184,7 +190,7 @@ public sealed class InvoiceDocumentService(
         var seed = new byte[1 + tag.Length];
         seed[0] = flags;
         tag.CopyTo(seed.AsSpan(1));
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes("gf-short-mask-v2|" + jwt.SigningKey));
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes("gf-short-mask-v2|" + ResolveLinkSigningKey()));
         return hmac.ComputeHash(seed);
     }
 

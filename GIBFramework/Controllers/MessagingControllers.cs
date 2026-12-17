@@ -193,9 +193,12 @@ public sealed class TenantLogoController(TenantLogoRepository logos, ITenantCont
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(PublicInvoiceController.RateLimitPolicy)]
     public async Task<IActionResult> Get(Guid tenantId, CancellationToken ct)
     {
-        if (context.TenantId != tenantId || await logos.GetAsync(tenantId, ct) is not { } logo)
+        if (tenantId == Guid.Empty || context.TenantId is not { } activeTenant || activeTenant != tenantId
+            || await logos.GetAsync(activeTenant, ct) is not { } logo)
             return NotFound();
 
+        Response.Headers.CacheControl = "private, max-age=300";
+        Response.Headers.Vary = "Cookie, Authorization";
         Response.Headers.ETag = $"\"{logo.Sha256}\"";
         return File(logo.Data, logo.ContentType);
     }
