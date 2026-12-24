@@ -16,8 +16,11 @@ public sealed class PdfPage
 
     private readonly StringBuilder _content = new();
 
-    internal PdfPage(bool landscape = false)
+    private readonly PdfFallback _fallback;
+
+    internal PdfPage(PdfFallback fallback, bool landscape = false)
     {
+        _fallback = fallback;
         PageWidth = landscape ? Height : Width;
         PageHeight = landscape ? Width : Height;
     }
@@ -34,8 +37,24 @@ public sealed class PdfPage
         }
 
         var (r, g, b) = color ?? (gray, gray, gray);
-        _content.Append(CultureInfo.InvariantCulture, $"BT /{(bold ? "F2" : "F1")} {N(size)} Tf {N(r)} {N(g)} {N(b)} rg {N(x)} {N(PageHeight - top - size)} Td ")
-            .Append(PdfText.Literal(text)).Append(" Tj ET\n");
+        var value = PdfText.Prepare(text);
+        var font = bold ? "F2" : "F1";
+        _content.Append(CultureInfo.InvariantCulture, $"BT /{font} {N(size)} Tf {N(r)} {N(g)} {N(b)} rg {N(x)} {N(PageHeight - top - size)} Td ");
+        var start = 0;
+        var offset = 0;
+        foreach (var rune in value.EnumerateRunes())
+        {
+            if (!PdfText.IsBase(rune))
+            {
+                if (offset > start) _content.Append(PdfText.Literal(value[start..offset])).Append(" Tj");
+                _fallback.Append(_content, rune, N(size));
+                _content.Append(CultureInfo.InvariantCulture, $" /{font} {N(size)} Tf ");
+                start = offset + rune.Utf16SequenceLength;
+            }
+            offset += rune.Utf16SequenceLength;
+        }
+        if (start < value.Length) _content.Append(PdfText.Literal(value[start..])).Append(" Tj");
+        _content.Append(" ET\n");
     }
 
     public void TextRight(double right, double top, string text, double size, bool bold = false, double gray = 0.12) =>
@@ -91,6 +110,7 @@ public sealed class PdfPage
 
 public sealed class PdfBuilder
 {
+    private readonly PdfFallback _fallback = new();
     private readonly List<PdfPage> _pages = [];
     private readonly Dictionary<string, PdfImage> _images = new(StringComparer.Ordinal);
 
@@ -102,7 +122,7 @@ public sealed class PdfBuilder
 
     public PdfPage AddPage(bool landscape = false)
     {
-        var page = new PdfPage(landscape);
+        var page = new PdfPage(_fallback, landscape);
         _pages.Add(page);
         return page;
     }
@@ -148,6 +168,7 @@ public sealed class PdfBuilder
         Set(font2, $"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding {encoding} 0 R /ToUnicode {unicodeMap} 0 R >>");
         Set(info, $"<< /Title {PdfText.Utf16(Title)} /Author {PdfText.Utf16(Author)} /Producer {PdfText.Utf16("GIB Framework")} /CreationDate (D:{DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}Z) >>");
 
+        var fallbackFonts = _fallback.Embed(Reserve, Set, SetStream);
         var imageIds = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var (name, image) in _images)
         {
@@ -173,7 +194,7 @@ public sealed class PdfBuilder
             SetStream(contentId, "/Filter /FlateDecode", Deflate(Encoding.Latin1.GetBytes(page.Content)));
             var xobjects = page.Images.Count == 0 ? string.Empty
                 : " /XObject << " + string.Join(" ", page.Images.Select(n => $"/{n} {imageIds[n]} 0 R")) + " >>";
-            Set(pageId, string.Create(CultureInfo.InvariantCulture, $"<< /Type /Page /Parent {pagesId} 0 R /MediaBox [0 0 {page.PageWidth:0.##} {page.PageHeight:0.##}] /Resources << /Font << /F1 {font1} 0 R /F2 {font2} 0 R >>{xobjects} >> /Contents {contentId} 0 R >>"));
+            Set(pageId, string.Create(CultureInfo.InvariantCulture, $"<< /Type /Page /Parent {pagesId} 0 R /MediaBox [0 0 {page.PageWidth:0.##} {page.PageHeight:0.##}] /Resources << /Font << /F1 {font1} 0 R /F2 {font2} 0 R{fallbackFonts} >>{xobjects} >> /Contents {contentId} 0 R >>"));
             kids.Add(pageId);
         }
 
@@ -274,6 +295,9 @@ public static class PdfText
         (text ?? string.Empty).Normalize(NormalizationForm.FormC).Replace("\u20BA", "TL", StringComparison.Ordinal).Replace('\u2212', '-').Replace('\u00A0', ' ')
             .Replace('\t', ' ').Replace("\r", string.Empty, StringComparison.Ordinal).Replace('\n', ' ');
 
+    internal static bool IsBase(Rune rune) => rune.IsBmp && (rune.Value < 128 || Special.ContainsKey((char)rune.Value)
+        || (rune.Value is >= 160 and <= 255 && !Replaced.Contains((byte)rune.Value)));
+
     public static byte[] Encode(string text)
     {
         var s = Prepare(text);
@@ -284,7 +308,7 @@ public static class PdfText
             bytes[i] = Special.TryGetValue(c, out var b) ? b
                 : c < 0x80 ? (byte)c
                 : c is >= ' ' and <= 'ÿ' && !Replaced.Contains((byte)c) ? (byte)c
-                : (byte)'?';
+                : throw new ValidationFailedException("PDF_ENCODING", "Tek baytlı PDF kodlaması bu karakteri desteklemiyor.", []);
         }
 
         return bytes;
@@ -329,8 +353,14 @@ public static class PdfText
     {
         var table = bold ? Bold : Regular;
         double units = 0;
-        foreach (var c in Prepare(text))
+        foreach (var rune in Prepare(text).EnumerateRunes())
         {
+            if (!IsBase(rune))
+            {
+                units += PdfFallback.Width(rune);
+                continue;
+            }
+            char c = (char)rune.Value;
             units += c switch
             {
                 >= ' ' and <= '~' => table[c - 32],
@@ -368,20 +398,20 @@ public static class PdfText
                     current.Clear();
                 }
 
-                var piece = word;
-                while (Measure(piece, size, bold) > width && piece.Length > 1)
+                double used = 0;
+                foreach (var rune in word.EnumerateRunes())
                 {
-                    var cut = piece.Length - 1;
-                    while (cut > 1 && Measure(piece[..cut], size, bold) > width)
+                    string next = rune.ToString();
+                    double advance = Measure(next, size, bold);
+                    if (used + advance > width && current.Length > 0)
                     {
-                        cut--;
+                        lines.Add(current.ToString());
+                        current.Clear();
+                        used = 0;
                     }
-
-                    lines.Add(piece[..cut]);
-                    piece = piece[cut..];
+                    current.Append(next);
+                    used += advance;
                 }
-
-                current.Append(piece);
             }
 
             lines.Add(current.ToString());

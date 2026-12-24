@@ -51,7 +51,7 @@ function OrdersView() {
     foreignOnly: params.get('foreignOnly') === 'true',
     q: params.get('q') || '',
   });
-  const [selectedIds, setSelectedIds] = useState([]);
+  const [selection, setSelectedIds] = useState([]);
   const [detailOrder, setDetailOrder] = useState(null);
   const [showCreate, setShowCreate] = useState(urlTab === 'new');
 
@@ -73,6 +73,10 @@ function OrdersView() {
     Object.entries(filters).forEach(([k, v]) => { if (v) qs.set(k, String(v)); });
     return api.get(`/v3/api/orders?${qs}`);
   }, [filters, urlTab]);
+
+  const visibleIds = new Set((orders || []).map((o) => o.id));
+  const selectedIds = selection.filter((id) => visibleIds.has(id));
+  useEffect(() => { setSelectedIds([]); }, [filters, urlTab]);
 
   const toggleAll = (checked) => {
     setSelectedIds(checked ? (orders || []).map((o) => o.id) : []);
@@ -121,14 +125,19 @@ function OrdersView() {
   const isSyncView = urlTab === 'sync-logs' || urlTab === 'failed-imports';
   const rows = isSyncView ? [] : (orders || []);
   const syncRows = isSyncView ? (orders || []).filter((l) => urlTab !== 'failed-imports' || l.status === 'Failed' || (l.httpStatus && l.httpStatus >= 400)) : [];
-  const totalVolume = rows.reduce((sum, o) => sum + Number(o.payableAmount || 0), 0);
+  const totals = new Map();
+  for (const order of rows) {
+    const currency = order.currency || 'TRY';
+    totals.set(currency, (totals.get(currency) || 0) + Number(order.payableAmount || 0));
+  }
+  const totalVolume = [...totals].map(([currency, amount]) => fmtMoney(amount, currency)).join(' / ') || fmtMoney(0);
 
   return (
     <>
       <PageHeader
         icon="bag-check"
         title={urlTab === 'failed-imports' ? 'Hatalı Sipariş Aktarımları' : urlTab === 'sync-logs' ? 'Sipariş Senkronizasyon Geçmişi' : 'Sipariş Yönetimi'}
-        subtitle={isSyncView ? `${syncRows.length} entegrasyon kaydı` : `${rows.length} sipariş · Toplam hacim ${fmtMoney(totalVolume)} · Fatura & Kargo 1-1 uyumlu`}
+        subtitle={isSyncView ? `${syncRows.length} entegrasyon kaydı` : `${rows.length} sipariş · Toplam hacim ${totalVolume} · Fatura & Kargo 1-1 uyumlu`}
         actions={(
           <div className="d-flex flex-wrap gap-2">
             <button type="button" className="btn btn-outline-success" onClick={() => exportFile('xlsx')}><i className="bi bi-file-earmark-excel me-1" />Excel</button>
@@ -237,7 +246,7 @@ function OrdersView() {
                     <tr>
                       <th style={{ width: 32 }}>
                         <input className="form-check-input" type="checkbox" aria-label="Tümünü seç"
-                          checked={selectedIds.length > 0 && selectedIds.length === rows.length}
+                          checked={rows.length > 0 && rows.every((o) => selectedIds.includes(o.id))}
                           onChange={(e) => toggleAll(e.target.checked)} />
                       </th>
                       <th>Sipariş No / Kanal</th>
@@ -362,6 +371,10 @@ function CreateOrderModal({ onClose, onSaved }) {
       setError({ message: 'Müşteri adı ve en az bir ürün kalemi zorunludur.' });
       return;
     }
+    if (form.items.some((i) => !Number.isFinite(Number(i.quantity)) || Number(i.quantity) <= 0)) {
+      setError({ message: 'Sipariş miktarı sıfırdan büyük olmalıdır.' });
+      return;
+    }
     try {
       await api.post('/v3/api/orders', {
         orderNumber: form.orderNumber || null,
@@ -380,11 +393,11 @@ function CreateOrderModal({ onClose, onSaved }) {
         items: form.items.map((it) => ({
           productCode: it.productCode || null,
           name: it.name,
-          quantity: Number(it.quantity) || 1,
+          quantity: Number(it.quantity),
           unitCode: it.unitCode,
           unitPrice: Number(it.unitPrice) || 0,
           discountAmount: Number(it.discountAmount) || 0,
-          vatRate: Number(it.vatRate) || 20,
+          vatRate: it.vatRate == null || it.vatRate === '' ? 20 : Number(it.vatRate),
         })),
         notes: form.notes || null,
       });

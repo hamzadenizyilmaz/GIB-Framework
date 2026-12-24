@@ -1,10 +1,11 @@
 using GIBFramework.Base.Extensions;
 using GIBFramework.DAL.Tenants;
 using GIBFramework.Infrastructure.Tenancy;
+using GIBFramework.Services.Security;
 
 namespace GIBFramework.Middleware;
 
-public sealed class TenantContextMiddleware(RequestDelegate next, IpAccessPolicy ipAccess, AppOptions appOptions)
+public sealed class TenantContextMiddleware(RequestDelegate next, IpAccessPolicy ipAccess, SecurityShieldService shield, AppOptions appOptions)
 {
     public async Task InvokeAsync(HttpContext context, RequestTenantContext tenant, ITenantRepository tenants)
     {
@@ -14,10 +15,11 @@ public sealed class TenantContextMiddleware(RequestDelegate next, IpAccessPolicy
         if (context.User.Identity?.IsAuthenticated == true)
         {
             var tenantId = context.User.GetTenantId();
-            var exemptPublic = appOptions.ExemptPublicInvoiceFromIpList
+            var exemptPublic = (appOptions.ExemptPublicInvoiceFromIpList || shield.GetSettings().AllowPublicInvoiceLinksInOnlyLocal)
                 && context.Request.Path.StartsWithSegments("/f", StringComparison.OrdinalIgnoreCase);
             if (!exemptPublic && tenantId is { } ownTenant && !ipAccess.Allows(context.Connection.RemoteIpAddress, ownTenant))
             {
+                context.Items["IpAccessRejected"] = true;
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 await context.Response.WriteAsJsonAsync(new { code = "TENANT_IP_ACCESS_DENIED", title = "Bu IP adresinden firmanızın paneline erişilemez." });
                 return;

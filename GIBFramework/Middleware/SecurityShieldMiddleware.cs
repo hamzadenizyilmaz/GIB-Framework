@@ -49,16 +49,20 @@ public sealed class SecurityShieldMiddleware(
             return;
         }
 
+        var isPublicInvoicePath = context.Request.Path.StartsWithSegments("/f", StringComparison.OrdinalIgnoreCase);
+        var isLocalOrLan = shield.IsLocalOrLan(ip, loopbackOnly: false);
+        var isAllowedByIpList = ipAccess.IsExplicitlyAllowed(ip);
+
         if (settings.OnlyLocalMode)
         {
-            var isPublicInvoice = settings.AllowPublicInvoiceLinksInOnlyLocal
-                && !settings.StrictLoopbackOnly
-                && context.Request.Path.StartsWithSegments("/f", StringComparison.OrdinalIgnoreCase);
-            var isAllowedByIpList = !settings.StrictLoopbackOnly && ipAccess.IsExplicitlyAllowed(ip);
+            // When AllowPublicInvoiceLinksInOnlyLocal is enabled, customer /f/... links are always exempted
+            // (including when StrictLoopbackOnly is enabled).
+            var isPublicInvoice = settings.AllowPublicInvoiceLinksInOnlyLocal && isPublicInvoicePath;
+            var isAllowedForOnlyLocal = !settings.StrictLoopbackOnly && isAllowedByIpList;
 
-            if (!isPublicInvoice && !shield.IsLocalOrLan(ip, settings.StrictLoopbackOnly) && !isAllowedByIpList)
+            if (!isPublicInvoice && !shield.IsLocalOrLan(ip, settings.StrictLoopbackOnly) && !isAllowedForOnlyLocal)
             {
-                logger.LogWarning("Dış IP erişimi engellendi (Only-Local / IP Listesi dışı): {Ip} -> {Path}", ip, path);
+                logger.LogWarning("Dış IP erişimi engellendi (Only-Local / IP Listesi dışı): {Ip} -> {Path}", IpAccessPolicy.FormatAddress(ip), path);
                 await RejectAsync(context, StatusCodes.Status403Forbidden, "ACCESS_DENIED", "Sisteme erişiminiz yok.");
                 return;
             }
@@ -71,6 +75,10 @@ public sealed class SecurityShieldMiddleware(
             return;
         }
 
+        var hasApiAuth = context.Request.Headers.ContainsKey("X-Api-Key") || context.Request.Headers.ContainsKey("Authorization");
+        var isHealth = context.Request.Path.StartsWithSegments("/health", StringComparison.OrdinalIgnoreCase);
+        var isAsset = context.Request.Path.StartsWithSegments("/app/assets", StringComparison.OrdinalIgnoreCase);
+
         if (settings.AntiWebCopyEnabled)
         {
             if (AlwaysBlockedCopierAgents.Any(sig => ua.Contains(sig, StringComparison.OrdinalIgnoreCase)))
@@ -80,11 +88,9 @@ public sealed class SecurityShieldMiddleware(
                 return;
             }
 
-            var hasApiAuth = context.Request.Headers.ContainsKey("X-Api-Key") || context.Request.Headers.ContainsKey("Authorization");
-            var isHealth = context.Request.Path.StartsWithSegments("/health", StringComparison.OrdinalIgnoreCase);
-            if (!hasApiAuth && !isHealth
-                && (context.Request.Path.StartsWithSegments("/app", StringComparison.OrdinalIgnoreCase)
-                    || context.Request.Path == "/" || context.Request.Path.StartsWithSegments("/f", StringComparison.OrdinalIgnoreCase))
+            // Do NOT block customer /f/... invoice links with ScraperAgentsOnUi (mobile download managers / previewers use okhttp, java/, etc.)
+            if (!hasApiAuth && !isHealth && !isPublicInvoicePath
+                && (context.Request.Path.StartsWithSegments("/app", StringComparison.OrdinalIgnoreCase) || context.Request.Path == "/")
                 && ScraperAgentsOnUi.Any(sig => ua.Contains(sig, StringComparison.OrdinalIgnoreCase)))
             {
                 await shield.RecordStrikeAsync(ip, "Scraper", $"Yetkisiz içerik kazıma aracı ({ua})", path, ua, immediateBan: false, CancellationToken.None);
@@ -92,9 +98,8 @@ public sealed class SecurityShieldMiddleware(
                 return;
             }
 
-            if (context.User.Identity?.IsAuthenticated != true
-                && !isHealth
-                && !context.Request.Path.StartsWithSegments("/app/assets", StringComparison.OrdinalIgnoreCase)
+            // Skip velocity check for authenticated API callers, health probes, static assets, local/LAN, and explicitly allowed IPs.
+            if (!hasApiAuth && !isHealth && !isAsset && !isLocalOrLan && !isAllowedByIpList
                 && shield.CheckVelocityExceeded(ip, maxRequestsPer15Sec: 60))
             {
                 await shield.RecordStrikeAsync(ip, "CrawlerBurst", "Kısa sürede olağan dışı tarama / kopyalama hızı algılandı", path, ua, immediateBan: false, CancellationToken.None);
@@ -106,9 +111,17 @@ public sealed class SecurityShieldMiddleware(
         await next(context);
 
         var status = context.Response.StatusCode;
+        var ipAccessRejected = context.Items.ContainsKey("IpAccessRejected");
+        // Do NOT auto-ban trusted IPs, authenticated/Bearer callers, /f/... customer links (which have dedicated 5-attempt code lockout),
+        // or requests already rejected by IpAccessPolicy.
         if (status is StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden or StatusCodes.Status404NotFound
             && context.User.Identity?.IsAuthenticated != true
-            && !context.Request.Path.StartsWithSegments("/app/assets", StringComparison.OrdinalIgnoreCase)
+            && !hasApiAuth
+            && !isAsset
+            && !isPublicInvoicePath
+            && !isLocalOrLan
+            && !isAllowedByIpList
+            && !ipAccessRejected
             && !path.Equals("/favicon.ico", StringComparison.OrdinalIgnoreCase)
             && !path.Equals("/robots.txt", StringComparison.OrdinalIgnoreCase))
         {

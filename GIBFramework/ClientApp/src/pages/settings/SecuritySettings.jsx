@@ -16,15 +16,18 @@ function OptionSelect({ id, value, onChange, options, render, emptyLabel, disabl
   return (
     <select className="form-select" id={id} disabled={disabled} value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}>
       {emptyLabel && <option value="">{emptyLabel}</option>}
+      {value != null && !options.includes(value) && <option value={value}>{render(value)} (özel)</option>}
       {options.map((o) => <option key={o} value={o}>{render(o)}</option>)}
     </select>
   );
 }
 
 function MfaCoverage() {
-  const { data: users, loading } = useLoad(() => api.get('/v3/api/users'), []);
+  const { data: users, loading, error } = useLoad(() => api.get('/v3/api/users'), []);
   if (loading) return <Spinner />;
+  if (error || !Array.isArray(users)) return <div role="alert">Kullanıcı listesi alınamadı. 2FA kapsamı bilinmiyor.</div>;
   const active = (users || []).filter((u) => u.isActive);
+  if (!active.length) return <div>Aktif kullanıcı yok.</div>;
   const missing = active.filter((u) => !u.totpEnabled);
   const pct = active.length ? Math.round(((active.length - missing.length) / active.length) * 100) : 0;
   return (
@@ -156,42 +159,91 @@ export function IpAccessSettings() {
   const [entry, setEntry] = useState('');
   const [kind, setKind] = useState('allow');
   const [entryError, setEntryError] = useState('');
+  const [saveError, setSaveError] = useState(null);
+
   useEffect(() => {
     if (data) setForm({ enabled: Boolean(data.enabled), allow: data.allow || [], deny: data.deny || [] });
   }, [data]);
+
+  const dirty = Boolean(data && form && (
+    Boolean(data.enabled) !== Boolean(form.enabled)
+    || JSON.stringify(data.allow || []) !== JSON.stringify(form.allow)
+    || JSON.stringify(data.deny || []) !== JSON.stringify(form.deny)
+  ));
+
   const save = async () => {
-    const result = await api.put('/v3/api/settings/ip-access', form);
-    setForm({ enabled: result.enabled, allow: result.allow, deny: result.deny });
-    toast('IP erişim ayarları kaydedildi.');
+    setSaveError(null);
+    try {
+      const result = await api.put('/v3/api/settings/ip-access', form);
+      setForm({ enabled: result.enabled, allow: result.allow, deny: result.deny });
+      toast('IP erişim ayarları kaydedildi ve anında devreye alındı.');
+      await reload();
+    } catch (err) {
+      setSaveError(err);
+    }
   };
-  const add = (event) => {
-    event.preventDefault();
-    const value = entry.trim();
+
+  const addValue = (raw, targetKind) => {
+    const value = raw.trim();
     if (!value) return;
     if (form.allow.includes(value) || form.deny.includes(value)) {
       setEntryError('Bu adres zaten listede.');
       return;
     }
-    setForm({ ...form, [kind]: [...form[kind], value] });
+    setSaveError(null);
+    setForm({ ...form, [targetKind]: [...form[targetKind], value] });
     setEntry('');
     setEntryError('');
   };
+
+  const add = (event) => {
+    event.preventDefault();
+    addValue(entry, kind);
+  };
+
   const rules = form ? [...form.allow.map((value) => ({ value, kind: 'allow' })), ...form.deny.map((value) => ({ value, kind: 'deny' }))] : [];
+  const clientIpInAllow = Boolean(data?.clientIp && form?.allow?.includes(data.clientIp));
 
   return <SettingsLayout icon="shield" title="IP Erişimi" parent={['Güvenlik politikası', '/settings/security']}
     subtitle={data?.scope === 'Platform' ? 'Site genelinde geçerli kurallar' : 'Firmanızın panel ve API erişim kuralları'}
-    actions={form && <BusyButton className="btn btn-primary" onClick={save}>IP ayarlarını kaydet</BusyButton>}>
-  <Card title="İzin ve engel listeleri">
-    <ErrorAlert error={error} />
-    {error && <BusyButton className="btn btn-outline-secondary" onClick={reload}>Tekrar dene</BusyButton>}
+    actions={form && (
+      <div className="d-flex align-items-center gap-2">
+        {dirty && <span className="badge text-bg-warning">Kaydedilmemiş değişiklik</span>}
+        <BusyButton className="btn btn-primary" onClick={save}><i className="bi bi-save me-1" />IP ayarlarını kaydet</BusyButton>
+      </div>
+    )}>
+  <Card title="İzin ve engel listeleri" icon="hdd-network">
+    <ErrorAlert error={error || saveError} />
+    {error && <BusyButton className="btn btn-outline-secondary mb-3" onClick={reload}>Tekrar dene</BusyButton>}
     {loading && <Spinner />}
     {form && <>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 alert alert-light border small mb-3">
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          {data?.clientIp && <span>Mevcut IP adresiniz: <strong className="font-monospace user-select-all">{data.clientIp}</strong></span>}
+          <span className={`badge ${data?.exemptPublicInvoiceLinks ? 'text-bg-success' : 'text-bg-secondary'}`}>
+            /f/... müşteri linkleri: {data?.exemptPublicInvoiceLinks ? 'İstisna (Açık)' : 'Kısıtlı'}
+          </span>
+        </div>
+        {data?.clientIp && !clientIpInAllow && (
+          <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => addValue(data.clientIp, 'allow')}>
+            <i className="bi bi-plus-circle me-1" />Mevcut IP’mi izin listesine ekle
+          </button>
+        )}
+      </div>
+
+      {data?.scope === 'Tenant' && (data?.platformIpAccessEnabled || data?.onlyLocalMode) && (
+        <div className="alert alert-info small py-2 mb-3">
+          <i className="bi bi-info-circle me-1" />
+          Platform düzeyinde {data.onlyLocalMode ? 'Only-Local koruması' : 'IP erişim denetimi'} etkin. Yeni dış IP adreslerinin panele ulaşabilmesi için Platform yöneticisinin de ilgili IP’ye izin vermesi gerekir.
+        </div>
+      )}
+
       <div className="form-check form-switch mb-3">
         <input id="ip-active" className="form-check-input" type="checkbox" checked={form.enabled}
-          onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
-        <label htmlFor="ip-active" className="form-check-label">IP erişim denetimini etkinleştir</label>
+          onChange={(e) => { setSaveError(null); setForm({ ...form, enabled: e.target.checked }); }} />
+        <label htmlFor="ip-active" className="form-check-label fw-semibold">IP erişim denetimini etkinleştir</label>
       </div>
-      {data?.clientIp && <p className="small">Mevcut IP adresiniz <span className="font-monospace user-select-all">{data.clientIp}</span></p>}
+
       <form className="row g-2 align-items-end mb-3" onSubmit={add}>
         <div className="col-sm-6">
           <label htmlFor="ip-rule" className="form-label">IP adresi veya CIDR</label>
@@ -204,7 +256,7 @@ export function IpAccessSettings() {
             <option value="allow">İzin ver</option><option value="deny">Engelle</option>
           </select>
         </div>
-        <div className="col-auto"><button type="submit" className="btn btn-outline-primary">Kural ekle</button></div>
+        <div className="col-auto"><button type="submit" className="btn btn-outline-primary"><i className="bi bi-plus-lg me-1" />Kural ekle</button></div>
       </form>
       {entryError && <p role="alert" className="text-danger small">{entryError}</p>}
       <div className="table-responsive">
@@ -212,15 +264,22 @@ export function IpAccessSettings() {
           <thead><tr><th>IP adresi veya ağ</th><th>Kural</th><th className="text-end">İşlem</th></tr></thead>
           <tbody>{rules.length ? rules.map((rule, index) => <tr key={`${rule.kind}-${rule.value}-${index}`}>
             <td className="font-monospace">{rule.value}</td>
-            <td>{rule.kind === 'allow' ? 'İzin ver' : 'Engelle'}</td>
+            <td>
+              <span className={`badge ${rule.kind === 'allow' ? 'text-bg-success' : 'text-bg-danger'}`}>
+                {rule.kind === 'allow' ? 'İzin ver' : 'Engelle'}
+              </span>
+            </td>
             <td className="text-end">
               <button type="button" className="btn btn-sm btn-outline-danger" aria-label={`${rule.value} kuralını kaldır`}
-                onClick={() => setForm({ ...form, [rule.kind]: form[rule.kind].filter((value) => value !== rule.value) })}>Kaldır</button>
+                onClick={() => { setSaveError(null); setForm({ ...form, [rule.kind]: form[rule.kind].filter((value) => value !== rule.value) }); }}>Kaldır</button>
             </td>
           </tr>) : <tr><td colSpan={3} className="text-body-secondary">Henüz IP kuralı eklenmedi.</td></tr>}</tbody>
         </table>
       </div>
-      <p className="form-text mb-0">Engel listesi önceliklidir. İzin listesine bir adres eklediğinizde yalnızca listedeki adresler erişebilir.</p>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 form-text mb-0">
+        <span>Engel listesi önceliklidir. İzin listesine bir adres eklediğinizde yalnızca listedeki adresler erişebilir. Eklenen kurallar “IP ayarlarını kaydet” düğmesine basınca devreye girer.</span>
+        <Link to="/settings/shield" className="text-decoration-none">Güvenlik Kalkanı →</Link>
+      </div>
     </>}
   </Card>
   </SettingsLayout>;

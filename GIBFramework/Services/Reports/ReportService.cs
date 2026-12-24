@@ -24,6 +24,14 @@ public sealed class ReportService(SqlConnectionFactory connections)
     private const string CargoEffectiveCostSql = "COALESCE(ActualCost, ConfirmedPrice, QuotedPrice, 0)";
     private const string ActiveCargoFilterSql = "Status NOT IN (N'İptal Edildi', N'Taslak')";
 
+    private static DateTimeOffset? DayBoundary(DateOnly? value, bool exclusive = false)
+    {
+        if (value is not { } day || (exclusive && day == DateOnly.MaxValue)) return null;
+        if (exclusive) day = day.AddDays(1);
+        if (day == DateOnly.MinValue) return DateTimeOffset.MinValue;
+        return new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3));
+    }
+
     public async Task<ReportResult> BuildAsync(Guid tenantId, string key, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var k = (key ?? "summary").Trim().ToLowerInvariant();
@@ -48,16 +56,14 @@ public sealed class ReportService(SqlConnectionFactory connections)
 
     private static async Task<ReportResult> PatronSummaryAsync(SqlConnection conn, Guid tenantId, string key, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
-        var invCount = 0; var invTotal = 0m; var ordCount = 0; var ordTotal = 0m; var cargoCount = 0; var cargoCost = 0m;
-        var fromDt = from?.ToDateTime(TimeOnly.MinValue);
-        var toDt = to?.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var invCount = 0; var invTotal = 0m; var ordCount = 0; var orderVolumes = new List<string>(); var cargoCount = 0; var cargoCost = 0m;
+        var fromDt = DayBoundary(from);
+        var toDt = DayBoundary(to, true);
 
         await using (var cmd = conn.Command($"""
             SELECT
-                (SELECT COUNT(*) FROM dbo.Invoices WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Rejected') AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
-                (SELECT ISNULL(SUM(ROUND(PayableAmount * {SignedFxSql}, 2)), 0) FROM dbo.Invoices WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Rejected') AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
-                (SELECT COUNT(*) FROM dbo.Orders WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Returned') AND (@fd IS NULL OR OrderedAt >= @fd) AND (@td IS NULL OR OrderedAt < @td)),
-                (SELECT ISNULL(SUM(PayableAmount - RefundAmount), 0) FROM dbo.Orders WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Returned') AND (@fd IS NULL OR OrderedAt >= @fd) AND (@td IS NULL OR OrderedAt < @td)),
+                (SELECT COUNT(*) FROM dbo.Invoices WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted') AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
+                (SELECT ISNULL(SUM(ROUND(PayableAmount * {SignedFxSql}, 2)), 0) FROM dbo.Invoices WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted') AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
                 (SELECT COUNT(*) FROM dbo.CargoShipments WHERE TenantId = @t AND {ActiveCargoFilterSql} AND (@fd IS NULL OR CreatedAt >= @fd) AND (@td IS NULL OR CreatedAt < @td)),
                 (SELECT ISNULL(SUM({CargoEffectiveCostSql}), 0) FROM dbo.CargoShipments WHERE TenantId = @t AND {ActiveCargoFilterSql} AND (@fd IS NULL OR CreatedAt >= @fd) AND (@td IS NULL OR CreatedAt < @td));
             """))
@@ -67,8 +73,22 @@ public sealed class ReportService(SqlConnectionFactory connections)
             if (await r.ReadAsync(ct))
             {
                 invCount = r.GetInt32(0); invTotal = r.GetDecimal(1);
-                ordCount = r.GetInt32(2); ordTotal = r.GetDecimal(3);
-                cargoCount = r.GetInt32(4); cargoCost = r.GetDecimal(5);
+                cargoCount = r.GetInt32(2); cargoCost = r.GetDecimal(3);
+            }
+        }
+        await using (var byCurrency = conn.Command("""
+            SELECT Currency, COUNT(*), SUM(PayableAmount - RefundAmount)
+            FROM dbo.Orders WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Returned')
+              AND (@fd IS NULL OR OrderedAt >= @fd) AND (@td IS NULL OR OrderedAt < @td)
+            GROUP BY Currency ORDER BY Currency
+            """))
+        {
+            byCurrency.With("@t", tenantId).With("@fd", fromDt).With("@td", toDt);
+            await using var reader = await byCurrency.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                ordCount += reader.GetInt32(1);
+                orderVolumes.Add($"{reader.GetDecimal(2):N2} {reader.GetString(0)}");
             }
         }
 
@@ -77,7 +97,7 @@ public sealed class ReportService(SqlConnectionFactory connections)
             SELECT FORMAT(IssueDate, 'yyyy-MM') AS Period, DocumentType, TypeCode, COUNT(*) AS Cnt,
                    ISNULL(SUM(ROUND(PayableAmount * {SignedFxSql}, 2)), 0) AS TotalTry
             FROM dbo.Invoices
-            WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Rejected')
+            WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted')
               AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)
             GROUP BY FORMAT(IssueDate, 'yyyy-MM'), DocumentType, TypeCode
             ORDER BY Period DESC, DocumentType
@@ -96,7 +116,7 @@ public sealed class ReportService(SqlConnectionFactory connections)
             [
                 new("Geçerli Fatura", $"{invCount} adet", "primary"),
                 new("Net Fatura Cirosu (TRY)", $"{invTotal:N2} TL", "success"),
-                new("Net Sipariş Hacmi", $"{ordCount} ({ordTotal:N2} TL)", "info"),
+                new("Net Sipariş Hacmi", $"{ordCount} adet · {(orderVolumes.Count == 0 ? "—" : string.Join(" / ", orderVolumes))}", "info"),
                 new("Aktif Kargo & Maliyet", $"{cargoCount} ({cargoCost:N2} TL)", "warning"),
             ],
             ["Dönem", "Belge Türü", "Fatura Tipi", "Adet", "Net Tutar (TRY)"],
@@ -110,12 +130,12 @@ public sealed class ReportService(SqlConnectionFactory connections)
         await using var cmd = conn.Command($"""
             SELECT ISNULL(JSON_VALUE(l.value, '$.productCode'), '-') AS Code,
                    ISNULL(JSON_VALUE(l.value, '$.name'), 'Kalem') AS Name,
-                   ISNULL(SUM(TRY_CAST(JSON_VALUE(l.value, '$.quantity') AS decimal(18,2)) * CASE WHEN i.TypeCode = 'IADE' THEN -1.0 ELSE 1.0 END), 0) AS Qty,
+                   ISNULL(SUM(TRY_CAST(JSON_VALUE(l.value, '$.quantity') AS decimal(28,8)) * CASE WHEN i.TypeCode = 'IADE' THEN -1.0 ELSE 1.0 END), 0) AS Qty,
                    ISNULL(SUM(ROUND(TRY_CAST(JSON_VALUE(l.value, '$.lineExtensionAmount') AS decimal(18,2)) * {InvSignedFxSql}, 2)), 0) AS NetTotal,
                    ISNULL(SUM(ROUND(TRY_CAST(JSON_VALUE(l.value, '$.vatAmount') AS decimal(18,2)) * {InvSignedFxSql}, 2)), 0) AS VatTotal
             FROM dbo.Invoices i
             CROSS APPLY OPENJSON(i.ContentJson, '$.lines') l
-            WHERE i.TenantId = @t AND i.Status NOT IN ('Cancelled', 'Rejected')
+            WHERE i.TenantId = @t AND i.Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted')
               AND (@f IS NULL OR i.IssueDate >= @f) AND (@to IS NULL OR i.IssueDate <= @to)
             GROUP BY JSON_VALUE(l.value, '$.productCode'), JSON_VALUE(l.value, '$.name')
             ORDER BY Qty {orderDir}
@@ -134,7 +154,7 @@ public sealed class ReportService(SqlConnectionFactory connections)
             _ => "Ürün Satış Analizi",
         };
         return new ReportResult(key, title, "İadeler düşülmüş ve TRY kur dönüşümlü net faturalı ürün satış performansı",
-            [new("Çeşit", $"{rows.Count} ürün", "primary"), new("Net Miktar", $"{totalQty:N2}", "info"), new("Net Satış (TRY)", $"{totalNet:N2} TL", "success")],
+            [new("Çeşit", $"{rows.Count} ürün", "primary"), new("Net Miktar", $"{totalQty:0.########}", "info"), new("Net Satış (TRY)", $"{totalNet:N2} TL", "success")],
             ["Ürün Kodu", "Mal / Hizmet", "Net Miktar", "Net Tutar (TRY)", "Net KDV (TRY)"],
             rows);
     }
@@ -142,8 +162,8 @@ public sealed class ReportService(SqlConnectionFactory connections)
     private static async Task<ReportResult> SalesChannelRegionAsync(SqlConnection conn, Guid tenantId, string key, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var rows = new List<IReadOnlyList<object?>>();
-        var fromDt = from?.ToDateTime(TimeOnly.MinValue);
-        var toDt = to?.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var fromDt = DayBoundary(from);
+        var toDt = DayBoundary(to, true);
 
         if (key == "sales-regions")
         {
@@ -152,7 +172,7 @@ public sealed class ReportService(SqlConnectionFactory connections)
                        COUNT(*) AS Cnt,
                        ISNULL(SUM(ROUND(PayableAmount * {SignedFxSql}, 2)), 0) AS Total
                 FROM dbo.Invoices
-                WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Rejected')
+                WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted')
                   AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)
                 GROUP BY ISNULL(NULLIF(JSON_VALUE(ContentJson, '$.customer.city'), ''), 'Belirtilmedi')
                 ORDER BY Total DESC
@@ -167,25 +187,25 @@ public sealed class ReportService(SqlConnectionFactory connections)
 
         await using var ocmd = conn.Command("""
             SELECT Channel, ISNULL(StoreName, 'Merkez') AS Store, COUNT(*) AS Cnt,
-                   ISNULL(SUM(PayableAmount - RefundAmount), 0) AS Total
+                   ISNULL(SUM(PayableAmount - RefundAmount), 0) AS Total, Currency
             FROM dbo.Orders
             WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Returned')
               AND (@fd IS NULL OR OrderedAt >= @fd) AND (@td IS NULL OR OrderedAt < @td)
-            GROUP BY Channel, StoreName ORDER BY Total DESC
+            GROUP BY Channel, StoreName, Currency ORDER BY Currency, Total DESC
             """);
         ocmd.With("@t", tenantId).With("@fd", fromDt).With("@td", toDt);
         await using var or = await ocmd.ExecuteReaderAsync(ct);
-        while (await or.ReadAsync(ct)) rows.Add([or.GetString(0), or.GetString(1), or.GetInt32(2), or.GetDecimal(3)]);
+        while (await or.ReadAsync(ct)) rows.Add([or.GetString(0), or.GetString(1), or.GetInt32(2), or.GetDecimal(3), or.GetString(4)]);
         return new ReportResult(key, "Mağaza ve Kanal İstatistikleri", "İptal ve iadeler hariç satış kanalı ve mağaza dağılımı",
-            [new("Aktif Kanal", $"{rows.Count} kanal", "primary")],
-            ["Kanal", "Mağaza", "Aktif Sipariş", "Net Toplam (TL)"], rows);
+            [new("Aktif Kanal", $"{rows.Select(row => row[0]).Distinct().Count()} kanal", "primary")],
+            ["Kanal", "Mağaza", "Aktif Sipariş", "Net Toplam", "Para Birimi"], rows);
     }
 
     private static async Task<ReportResult> FinanceReportAsync(SqlConnection conn, Guid tenantId, string key, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var rows = new List<IReadOnlyList<object?>>();
-        var fromDt = from?.ToDateTime(TimeOnly.MinValue);
-        var toDt = to?.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var fromDt = DayBoundary(from);
+        var toDt = DayBoundary(to, true);
 
         if (key == "finance-vat")
         {
@@ -195,7 +215,7 @@ public sealed class ReportService(SqlConnectionFactory connections)
                        ROUND(ISNULL(TRY_CAST(JSON_VALUE(ContentJson, '$.totals.vatTotal') AS decimal(18,2)), 0) * {SignedFxSql}, 2) AS Kdv,
                        ROUND(PayableAmount * {SignedFxSql}, 2) AS PayableTry
                 FROM dbo.Invoices
-                WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Rejected')
+                WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted')
                   AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)
                 ORDER BY IssueDate DESC
                 """);
@@ -218,19 +238,19 @@ public sealed class ReportService(SqlConnectionFactory connections)
         {
             await using var pcmd = conn.Command("""
                 SELECT ISNULL(PaymentMethod, 'Belirtilmedi'), ISNULL(PaymentStatus, 'Paid'), COUNT(*),
-                       ISNULL(SUM(PayableAmount - RefundAmount), 0)
+                       ISNULL(SUM(PayableAmount - RefundAmount), 0), Currency
                 FROM dbo.Orders
                 WHERE TenantId = @t AND Status NOT IN ('Cancelled')
                   AND (@fd IS NULL OR OrderedAt >= @fd) AND (@td IS NULL OR OrderedAt < @td)
-                GROUP BY PaymentMethod, PaymentStatus
-                ORDER BY SUM(PayableAmount - RefundAmount) DESC
+                GROUP BY PaymentMethod, PaymentStatus, Currency
+                ORDER BY Currency, SUM(PayableAmount - RefundAmount) DESC
                 """);
             pcmd.With("@t", tenantId).With("@fd", fromDt).With("@td", toDt);
             await using var r = await pcmd.ExecuteReaderAsync(ct);
-            while (await r.ReadAsync(ct)) rows.Add([r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetDecimal(3)]);
+            while (await r.ReadAsync(ct)) rows.Add([r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetDecimal(3), r.GetString(4)]);
             return new ReportResult(key, "Ödeme Yöntemi Analizi", "İadeler düşülmüş tahsilat kanallarına ve ödeme durumuna göre dağılım",
-                [new("Ödeme Kanalı", $"{rows.Count} yöntem", "primary")],
-                ["Ödeme Yöntemi", "Ödeme Durumu", "İşlem Adedi", "Net Toplam (TL)"], rows);
+                [new("Ödeme Kanalı", $"{rows.Select(row => row[0]).Distinct().Count()} yöntem", "primary")],
+                ["Ödeme Yöntemi", "Ödeme Durumu", "İşlem Adedi", "Net Toplam", "Para Birimi"], rows);
         }
 
         if (key is "finance-commissions" or "finance-settlements")
@@ -241,23 +261,24 @@ public sealed class ReportService(SqlConnectionFactory connections)
                        ISNULL(SUM(RefundAmount), 0),
                        ISNULL(SUM(CommissionTotal), 0),
                        ISNULL(SUM(ShippingCost), 0),
-                       ISNULL(SUM(PayableAmount - RefundAmount - CommissionTotal - ShippingCost), 0)
+                       ISNULL(SUM(PayableAmount - RefundAmount - CommissionTotal - ShippingCost), 0), Currency
                 FROM dbo.Orders
                 WHERE TenantId = @t AND Status NOT IN ('Cancelled')
                   AND (@fd IS NULL OR OrderedAt >= @fd) AND (@td IS NULL OR OrderedAt < @td)
-                GROUP BY Channel, StoreName
-                ORDER BY SUM(PayableAmount) DESC
+                GROUP BY Channel, StoreName, Currency
+                ORDER BY Currency, SUM(PayableAmount) DESC
                 """);
             ccmd.With("@t", tenantId).With("@fd", fromDt).With("@td", toDt);
             await using var r = await ccmd.ExecuteReaderAsync(ct);
-            while (await r.ReadAsync(ct)) rows.Add([r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.GetDecimal(6), r.GetDecimal(7)]);
-            var totComm = FinancialCalculator.RoundMoney(rows.Sum(x => Convert.ToDecimal(x[5] ?? 0m)));
-            var totNet = FinancialCalculator.RoundMoney(rows.Sum(x => Convert.ToDecimal(x[7] ?? 0m)));
+            while (await r.ReadAsync(ct)) rows.Add([r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetDecimal(3), r.GetDecimal(4), r.GetDecimal(5), r.GetDecimal(6), r.GetDecimal(7), r.GetString(8)]);
+            string Totals(int index) => rows.Count == 0 ? "—" : string.Join(" / ",
+                rows.GroupBy(row => (string)row[8]!).Select(group =>
+                    $"{FinancialCalculator.RoundMoney(group.Sum(row => (decimal)row[index]!)):N2} {group.Key}"));
             return new ReportResult(key,
                 key == "finance-commissions" ? "Komisyon Raporu" : "Hakediş ve Mutabakat Raporu",
                 "Satış kanalı bazlı brüt ciro, iadeler, komisyon kesintileri, kargo ve net hakediş",
-                [new("Toplam Komisyon", $"{totComm:N2} TL", "warning"), new("Net Hakediş", $"{totNet:N2} TL", "success")],
-                ["Kanal", "Mağaza", "Sipariş", "Brüt Tutar (TL)", "İade (TL)", "Komisyon (TL)", "Kargo (TL)", "Net Hakediş (TL)"], rows);
+                [new("Toplam Komisyon", Totals(5), "warning"), new("Net Hakediş", Totals(7), "success")],
+                ["Kanal", "Mağaza", "Sipariş", "Brüt Tutar", "İade", "Komisyon", "Kargo", "Net Hakediş", "Para Birimi"], rows);
         }
 
         if (key == "finance-pnl")
@@ -269,13 +290,13 @@ public sealed class ReportService(SqlConnectionFactory connections)
             await using (var kcmd = conn.Command($"""
                 SELECT
                     (SELECT ISNULL(SUM(ROUND(ISNULL(TRY_CAST(JSON_VALUE(ContentJson, '$.totals.taxExclusiveAmount') AS decimal(18,2)), 0) * {FxFactorSql}, 2)), 0)
-                     FROM dbo.Invoices WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Rejected') AND TypeCode <> 'IADE' AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
+                     FROM dbo.Invoices WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted') AND TypeCode <> 'IADE' AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
                     (SELECT ISNULL(SUM(ROUND(ISNULL(TRY_CAST(JSON_VALUE(ContentJson, '$.totals.taxExclusiveAmount') AS decimal(18,2)), 0) * {FxFactorSql}, 2)), 0)
-                     FROM dbo.Invoices WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Rejected') AND TypeCode = 'IADE' AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
+                     FROM dbo.Invoices WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted') AND TypeCode = 'IADE' AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
                     (SELECT ISNULL(SUM(ROUND(ISNULL(TRY_CAST(JSON_VALUE(ContentJson, '$.totals.vatTotal') AS decimal(18,2)), 0) * {FxFactorSql}, 2)), 0)
-                     FROM dbo.Invoices WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Rejected') AND TypeCode <> 'IADE' AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
+                     FROM dbo.Invoices WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted') AND TypeCode <> 'IADE' AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
                     (SELECT ISNULL(SUM(ROUND(ISNULL(TRY_CAST(JSON_VALUE(ContentJson, '$.totals.vatTotal') AS decimal(18,2)), 0) * {FxFactorSql}, 2)), 0)
-                     FROM dbo.Invoices WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Rejected') AND TypeCode = 'IADE' AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
+                     FROM dbo.Invoices WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted') AND TypeCode = 'IADE' AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)),
                     (SELECT ISNULL(SUM(CostTotal), 0) FROM dbo.Orders WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Returned') AND (@fd IS NULL OR OrderedAt >= @fd) AND (@td IS NULL OR OrderedAt < @td)),
                     (SELECT COUNT(*) FROM dbo.Orders WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Returned') AND (@fd IS NULL OR OrderedAt >= @fd) AND (@td IS NULL OR OrderedAt < @td)),
                     (SELECT COUNT(*) FROM dbo.Orders WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Returned') AND CostTotal <= 0 AND (@fd IS NULL OR OrderedAt >= @fd) AND (@td IS NULL OR OrderedAt < @td)),
@@ -379,7 +400,7 @@ public sealed class ReportService(SqlConnectionFactory connections)
                 SELECT IssueDate, ISNULL(DocumentNumber, DraftNumber), ISNULL(JSON_VALUE(ContentJson, '$.customer.title'), CustomerTaxId),
                        TypeCode, ROUND(PayableAmount * {FxFactorSql}, 2), 'TRY'
                 FROM dbo.Invoices
-                WHERE TenantId = @t AND Status NOT IN ('Cancelled', 'Rejected')
+                WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted')
                   AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)
                 ORDER BY IssueDate DESC
                 """);
@@ -462,7 +483,7 @@ public sealed class ReportService(SqlConnectionFactory connections)
                   AND NOT EXISTS (
                       SELECT 1 FROM dbo.Invoices i
                       CROSS APPLY OPENJSON(i.ContentJson, '$.lines') l
-                      WHERE i.TenantId = @t AND i.Status NOT IN ('Cancelled', 'Rejected') AND i.TypeCode <> 'IADE'
+                      WHERE i.TenantId = @t AND i.Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted') AND i.TypeCode <> 'IADE'
                         AND i.IssueDate >= DATEADD(day, -90, CAST(GETUTCDATE() AS date))
                         AND (JSON_VALUE(l.value, '$.productCode') = p.Code OR JSON_VALUE(l.value, '$.name') = p.Name)
                   )
@@ -494,8 +515,8 @@ public sealed class ReportService(SqlConnectionFactory connections)
     private static async Task<ReportResult> OrdersCargoReportAsync(SqlConnection conn, Guid tenantId, string key, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var rows = new List<IReadOnlyList<object?>>();
-        var fromDt = from?.ToDateTime(TimeOnly.MinValue);
-        var toDt = to?.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var fromDt = DayBoundary(from);
+        var toDt = DayBoundary(to, true);
 
         if (key is "ops-cargo" or "ops-cargo-cost" or "ops-delivery")
         {
@@ -551,8 +572,8 @@ public sealed class ReportService(SqlConnectionFactory connections)
         var rows = new List<IReadOnlyList<object?>>();
         await using var cmd = conn.Command($"""
             SELECT c.TaxId, c.Title, ISNULL(c.ProvinceName, '-'), ISNULL(c.Email, '-'), ISNULL(c.Phone, '-'),
-                   (SELECT COUNT(*) FROM dbo.Invoices i WHERE i.TenantId = @t AND i.CustomerTaxId = c.TaxId AND i.Status NOT IN ('Cancelled', 'Rejected')),
-                   (SELECT ISNULL(SUM(ROUND(i.PayableAmount * {InvSignedFxSql}, 2)), 0) FROM dbo.Invoices i WHERE i.TenantId = @t AND i.CustomerTaxId = c.TaxId AND i.Status NOT IN ('Cancelled', 'Rejected'))
+                   (SELECT COUNT(*) FROM dbo.Invoices i WHERE i.TenantId = @t AND i.CustomerTaxId = c.TaxId AND i.Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted')),
+                   (SELECT ISNULL(SUM(ROUND(i.PayableAmount * {InvSignedFxSql}, 2)), 0) FROM dbo.Invoices i WHERE i.TenantId = @t AND i.CustomerTaxId = c.TaxId AND i.Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted'))
             FROM dbo.Customers c WHERE c.TenantId = @t ORDER BY c.Title
             """);
         cmd.With("@t", tenantId);
@@ -617,8 +638,8 @@ public sealed class ReportService(SqlConnectionFactory connections)
                 ["Tür", "Şablon Adı", "Kod", "Durum", "Son Güncelleme"], rows);
         }
 
-        var fromDt = from?.ToDateTime(TimeOnly.MinValue);
-        var toDt = to?.AddDays(1).ToDateTime(TimeOnly.MinValue);
+        var fromDt = DayBoundary(from);
+        var toDt = DayBoundary(to, true);
         await using var acmd = conn.Command("""
             SELECT TOP (250) TimestampUtc, ISNULL(UserId, '-'), Action, EntityType, ISNULL(EntityId, '-'), Result, ISNULL(Ip, '-')
             FROM dbo.AuditEvents

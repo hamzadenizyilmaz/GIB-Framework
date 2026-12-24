@@ -136,6 +136,18 @@ final class InvoicePayload
             throw new DeliveryException('INVOICE_LINES_EMPTY', false, 0, 'Siparişte faturalanacak ürün veya hizmet satırı bulunamadı.');
         }
 
+        if ((float) $order->get_total_refunded() > 0) {
+            $payable = 0.0;
+            foreach ($lines as $line) {
+                $base = round($line['unitPrice'] * $line['quantity'] - $line['discount'], 2);
+                $payable += $base + round($base * $line['vatRate'] / 100, 2);
+            }
+            if (round($payable, 2) !== $netTotal) {
+                throw new DeliveryException('REFUND_ALLOCATION_REQUIRED', false, 0,
+                    'Sipariş iadesi satırlarla uyuşmuyor. İade tutarını ve vergisini ilgili satırlara dağıtın.');
+            }
+        }
+
         $notes = ['Hesap türü: ' . ($corporate ? 'Şirket (VKN)' : 'Şahıs (TCKN)')];
         $store = self::text($settings['storeName'] ?? '', 100) ?: self::text(Config::siteName(), 100);
         $website = self::text($settings['storeUrl'] ?? '', 180) ?: self::text(Config::siteUrl(), 180);
@@ -384,7 +396,7 @@ final class InvoicePayload
             if ($resolvedProvince !== '') {
                 return [$resolvedProvince, $city];
             }
-            return [$city !== '' ? $city : 'İstanbul', ''];
+            return [$city, ''];
         }
 
         $province = $city !== '' ? $city : $state;
@@ -440,6 +452,10 @@ final class InvoicePayload
                 $bestDiff = $diff;
                 $best = $allowed;
             }
+        }
+        if ($bestDiff > 0.05) {
+            throw new DeliveryException('VAT_RATE_UNSUPPORTED', false, 0,
+                'Hesaplanan KDV oranı desteklenmiyor. Vergi oranını ve satır tutarlarını kontrol edin.');
         }
         return $best;
     }

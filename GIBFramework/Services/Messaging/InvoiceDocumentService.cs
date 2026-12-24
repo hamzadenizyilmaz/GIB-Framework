@@ -388,7 +388,7 @@ public sealed class InvoiceDocumentService(
             }
 
             sb.Append("</td><td class=\"num\">").Append(E(l.Quantity.ToString("0.####", Tr))).Append(' ').Append(E(Units.TryGetValue(l.UnitCode, out var u) ? u : l.UnitCode))
-                .Append("</td><td class=\"num\">").Append(M(l.UnitPrice))
+                .Append("</td><td class=\"num\">").Append(E(l.UnitPrice.ToString("0.00##########################", Tr) + (cur == "TRY" ? " TL" : " " + cur)))
                 .Append("</td><td class=\"num\">").Append(l.DiscountAmount > 0 ? M(l.DiscountAmount) : "–")
                 .Append("</td><td class=\"num\">%").Append(E(l.VatRate.ToString("0.##", Tr))).Append("</td><td class=\"num\">").Append(M(l.VatAmount))
                 .Append("</td><td class=\"num\"><strong>").Append(M(l.LineExtensionAmount)).Append("</strong></td></tr>");

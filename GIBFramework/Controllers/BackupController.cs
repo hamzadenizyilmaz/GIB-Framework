@@ -78,13 +78,13 @@ public sealed class BackupController(BackupService backups, IAuditTrail audit, I
 
     [HttpPost("restore/upload")]
     [RequestSizeLimit(512 * 1024 * 1024)]
-    public async Task<IActionResult> RestoreUpload(IFormFile file, [FromForm] string? scope, [FromForm] string? encryptionPassphrase, [FromForm] bool restoreAuditEvents, CancellationToken ct)
+    public async Task<IActionResult> RestoreUpload(IFormFile file, [FromForm] string? scope, [FromForm] string? encryptionPassphrase, [FromForm] bool restoreAuditEvents, [FromForm] bool confirmMerge, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(file);
         using var ms = new MemoryStream();
         await file.CopyToAsync(ms, ct);
         var run = await backups.RestoreBytesAsync(ms.ToArray(), file.FileName,
-            new RestoreBackupRequest(scope ?? "Full", encryptionPassphrase, restoreAuditEvents), null, context.RequireUser(), ct);
+            new RestoreBackupRequest(scope ?? "Full", encryptionPassphrase, restoreAuditEvents, confirmMerge), null, context.RequireUser(), ct);
         await audit.AppendActorAsync(context.TenantId ?? Guid.Empty, new AuditEntry("BACKUP_RESTORED_UPLOAD", "Backup", run.Id.ToString(), Data: new { file.FileName, run.TableCount, run.RecordCount }), ct);
         return Ok(run);
     }

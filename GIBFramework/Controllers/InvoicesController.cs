@@ -72,11 +72,11 @@ public sealed class InvoicesController(
 
         if (!string.IsNullOrWhiteSpace(draft.CargoCarrierCode) && draft.CargoCarrierCode != "Physical")
         {
-            var seed = CargoCatalog.All.FirstOrDefault(c => string.Equals(c.Code, draft.CargoCarrierCode, StringComparison.OrdinalIgnoreCase));
-            if (seed is not null)
+            var carrier = await cargoService.FindCarrierAsync(tenantId, draft.CargoCarrierCode, ct);
+            if (carrier is not null)
             {
-                draft.CargoCarrierName ??= seed.LegalTitle;
-                draft.CargoCarrierTaxId ??= seed.TaxId;
+                draft.CargoCarrierName ??= carrier.LegalTitle;
+                draft.CargoCarrierTaxId ??= carrier.TaxId;
             }
         }
 
@@ -109,13 +109,13 @@ public sealed class InvoicesController(
                     1m,
                     1);
                 var createdShip = await cargoService.CreateShipmentAsync(tenantId, shipReq, actor, ct);
-                var seed = CargoCatalog.All.FirstOrDefault(c => string.Equals(c.Code, createdShip.CarrierCode, StringComparison.OrdinalIgnoreCase));
+                var carrier = await cargoService.FindCarrierAsync(tenantId, createdShip.CarrierCode, ct);
                 invoice = await service.AssignCargoMetadataAsync(
                     invoice.Id,
                     createdShip.Id,
                     createdShip.CarrierCode,
                     createdShip.CarrierName,
-                    seed?.TaxId ?? invoice.CargoCarrierTaxId,
+                    carrier?.TaxId ?? invoice.CargoCarrierTaxId,
                     createdShip.TrackingNumber,
                     ct);
             }
@@ -133,15 +133,15 @@ public sealed class InvoicesController(
         var draft = request.ToDraft();
         if (!string.IsNullOrWhiteSpace(draft.CargoCarrierCode) && draft.CargoCarrierCode != "Physical")
         {
-            var seed = CargoCatalog.All.FirstOrDefault(c => string.Equals(c.Code, draft.CargoCarrierCode, StringComparison.OrdinalIgnoreCase));
-            if (seed is not null)
+            var carrier = await cargoService.FindCarrierAsync(context.RequireTenant(), draft.CargoCarrierCode, ct);
+            if (carrier is not null)
             {
-                draft.CargoCarrierName ??= seed.LegalTitle;
-                draft.CargoCarrierTaxId ??= seed.TaxId;
+                draft.CargoCarrierName ??= carrier.LegalTitle;
+                draft.CargoCarrierTaxId ??= carrier.TaxId;
             }
         }
 
-        var updated = await service.UpdateDraftAsync(id, draft, ct, new CustomerCardOptions(request.SaveCustomer, request.CustomerIsEFaturaRegistered));
+        var updated = await service.UpdateDraftAsync(id, draft, ct, new CustomerCardOptions(request.SaveCustomer, request.CustomerIsEFaturaRegistered), request.DespatchRequired.HasValue);
         return Ok(ToView(updated));
     }
 
@@ -214,7 +214,21 @@ public sealed class InvoicesController(
         CancellationToken ct = default)
     {
         var (parsedStatus, outOnly) = ParseStatusFilter(status, outgoingOnly);
-        var page = MaskPage(await service.ListAsync(new InvoiceQuery(parsedStatus, from, to, customerTaxId, InvoiceQuery.MaxTake, 0, documentType, q, TypeCode: typeCode, OutgoingOnly: outOnly), ct));
+        var query = new InvoiceQuery(parsedStatus, from, to, customerTaxId, InvoiceQuery.MaxTake, 0,
+            documentType, q, TypeCode: typeCode, OutgoingOnly: outOnly);
+        var page = MaskPage(await service.ListAsync(query, ct));
+        ExportService.RequireSize(page.Total);
+        var items = page.Items.ToList();
+        while (items.Count < page.Total)
+        {
+            var next = MaskPage(await service.ListAsync(query with { Skip = items.Count }, ct));
+            if (next.Total != page.Total || next.Items.Count == 0)
+                throw new ConflictException("EXPORT_CHANGED", "Liste değişti. Dışa aktarımı yineleyin.");
+            items.AddRange(next.Items);
+        }
+        if (items.Count != page.Total || items.Select(i => i.Id).Distinct().Count() != page.Total)
+            throw new ConflictException("EXPORT_CHANGED", "Liste değişti. Dışa aktarımı yineleyin.");
+        page = page with { Items = items };
         string[] headers = ["Belge No", "ETTN", "Tarih", "Belge Türü", "Tip", "Alıcı", "VKN / TCKN", "Durum", "Tutar", "Para Birimi", "Oluşturan"];
         await audit.AppendAsync(new AuditEntry("INVOICE_LIST_EXPORTED", "Invoice", format, Data: new { count = page.Items.Count }), null, ct);
         if (string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase))

@@ -222,7 +222,7 @@ export const MENU = [
           { to: '/documents?view=xml', icon: 'filetype-xml', label: 'UBL-TR / XML Belgeleri', policy: 'InvoiceRead' },
           { to: '/documents?view=pdf', icon: 'filetype-pdf', label: 'PDF Belgeleri', policy: 'InvoiceRead' },
           { to: '/documents?view=signed', icon: 'patch-check-fill', label: 'İmzalanmış Belgeler', policy: 'InvoiceRead' },
-          { to: '/documents?view=responses', icon: 'reply-all', label: 'Uygulama Yanıtları', policy: 'IncomingManage' },
+          { to: '/documents?view=incoming', icon: 'inbox', label: 'Gelen Faturalar', policy: 'IncomingManage' },
         ],
       },
       {
@@ -323,14 +323,15 @@ export const MENU = [
     },
   },
   {
-    label: 'GİB', icon: 'shield', size: 'medium', prefix: ['/gib-portal', '/tax-offices', '/settings/certificate'],
+    label: 'GİB', icon: 'shield', size: 'medium', prefix: ['/efatura-portal', '/gib-portal', '/tax-offices', '/settings/certificate'],
     columns: [
       {
         title: 'Portal Yönetimi', icon: 'bank',
         items: [
-          { to: '/gib-portal', icon: 'plug', label: 'E-Arşiv Portal Bağlantısı', policy: 'GibPortal' },
+          { to: '/gib-portal', icon: 'plug', label: 'e-Arşiv Girişi', policy: 'GibPortal' },
+          { to: '/efatura-portal', icon: 'patch-check', label: 'e-Fatura Girişi', policy: 'GibPortal' },
           { to: '/gib-portal/documents', icon: 'files', label: 'Portal Belgeleri', policy: 'GibPortal' },
-          { to: '/gib-portal/documents', icon: 'arrow-repeat', label: 'Portal Senkronizasyonu', policy: 'GibPortal' },
+          { to: '/gib-portal/documents?sync=1', icon: 'arrow-repeat', label: 'Portal Senkronizasyonu', policy: 'GibPortal' },
           { to: '/gib-portal', icon: 'activity', label: 'Bağlantı Durumu', policy: 'GibPortal' },
           { to: '/settings/audit', icon: 'clock-history', label: 'Bağlantı Geçmişi', policy: 'AuditRead' },
         ],

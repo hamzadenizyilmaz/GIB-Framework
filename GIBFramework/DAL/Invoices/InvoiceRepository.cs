@@ -231,7 +231,7 @@ public sealed class InvoiceRepository : IInvoiceRepository
     public async Task<IReadOnlyList<InvoiceOverviewRow>> OverviewAsync(SqlConnection connection, Guid tenantId, DateOnly from, DateOnly through, CancellationToken ct)
     {
         await using var cmd = connection.Command("""
-            SELECT v.Month, i.DocumentType, i.Status, i.Currency, COUNT(*) AS InvoiceCount, SUM(i.PayableAmount) AS Amount
+            SELECT v.Month, i.DocumentType, i.Status, i.Currency, COUNT(*) AS InvoiceCount, SUM(CASE WHEN i.TypeCode = 'IADE' THEN -i.PayableAmount ELSE i.PayableAmount END) AS Amount
             FROM dbo.Invoices i
             CROSS APPLY (VALUES (CASE WHEN i.IssueDate BETWEEN @from AND @through
                 THEN DATEFROMPARTS(YEAR(i.IssueDate), MONTH(i.IssueDate), 1) END)) v(Month)

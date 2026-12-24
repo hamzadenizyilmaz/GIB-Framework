@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, download } from '../api.js';
-import { fmtDate, fmtMoney } from '../format.js';
+import { fmtDate, fmtMoney, todayIso } from '../format.js';
 import { validateTaxId } from '../taxid.js';
 import { useSession } from '../session.jsx';
 import { LocationPicker, TaxIdInput } from '../components/inputs.jsx';
@@ -230,8 +230,8 @@ function CustomersView() {
 function CustomerLedgerPanel({ customers, canEdit }) {
   const toast = useToast();
   const [q, setQ] = useState('');
-  const [form, setForm] = useState({ customerId: '', customerTitle: '', customerTaxId: '', entryDate: new Date().toISOString().slice(0, 10), kind: 'Tahsilat', description: '', debit: 0, credit: 0, currency: 'TRY' });
-  const { data: rows, loading, reload } = useLoad(() => api.get(`/v3/api/catalog-ext/ledger?q=${encodeURIComponent(q)}`), [q]);
+  const [form, setForm] = useState({ customerId: '', customerTitle: '', customerTaxId: '', entryDate: todayIso(), kind: 'Tahsilat', description: '', debit: 0, credit: 0, currency: 'TRY' });
+  const { data: ledger, error: ledgerError, loading, reload } = useLoad(() => api.get(`/v3/api/catalog-ext/ledger?includeBalances=true&q=${encodeURIComponent(q)}`), [q]);
 
   const pickCustomer = (cid) => {
     const c = customers.find((x) => x.id === cid);
@@ -251,9 +251,7 @@ function CustomerLedgerPanel({ customers, canEdit }) {
     await reload();
   };
 
-  const items = rows || [];
-  const totalDebit = items.reduce((s, r) => s + Number(r.debit || 0), 0);
-  const totalCredit = items.reduce((s, r) => s + Number(r.credit || 0), 0);
+  const items = ledger?.items || [];
 
   return (
     <>
@@ -287,10 +285,17 @@ function CustomerLedgerPanel({ customers, canEdit }) {
             <div className="col-md-2"><label className="form-label small">Borç</label><input className="form-control form-control-sm" type="number" min="0" step="0.01" value={form.debit} onChange={(e) => setForm((f) => ({ ...f, debit: e.target.value }))} /></div>
             <div className="col-md-2"><label className="form-label small">Alacak</label><input className="form-control form-control-sm" type="number" min="0" step="0.01" value={form.credit} onChange={(e) => setForm((f) => ({ ...f, credit: e.target.value }))} /></div>
             <div className="col-md-2"><BusyButton className="btn btn-sm btn-primary w-100" onClick={add}>İşle</BusyButton></div>
-            <div className="col-md-6 text-end small">Toplam Borç: <strong>{fmtMoney(totalDebit)}</strong> · Alacak: <strong>{fmtMoney(totalCredit)}</strong> · Bakiye: <strong>{fmtMoney(totalDebit - totalCredit)}</strong></div>
           </div>
         )}
       </Card>
+      <ErrorAlert error={ledgerError} />
+      {!ledgerError && ledger?.balances?.map((b) => (
+        <div className="alert alert-light border d-flex flex-wrap gap-3" key={b.currency}>
+          <strong>{b.currency} · {b.count} hareket</strong>
+          <span>Borç {fmtMoney(b.debit, b.currency)}</span><span>Alacak {fmtMoney(b.credit, b.currency)}</span>
+          <strong>Bakiye {fmtMoney(b.net, b.currency)}</strong>
+        </div>
+      ))}
       <Card title="Cari Hesap Hareketleri" bodyClass="invoice-table-body"
         actions={<input className="form-control form-control-sm" style={{ width: 220 }} placeholder="Cari veya açıklama ara..." value={q} onChange={(e) => setQ(e.target.value)} />}>
         {loading ? <Spinner /> : items.length ? (

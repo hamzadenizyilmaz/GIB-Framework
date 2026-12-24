@@ -87,6 +87,7 @@ if (!app.Environment.IsDevelopment())
 
 var ipAccess = app.Services.GetRequiredService<IpAccessPolicy>();
 var appOptions = app.Services.GetRequiredService<AppOptions>();
+var shieldService = app.Services.GetRequiredService<GIBFramework.Services.Security.SecurityShieldService>();
 app.Use(async (context, next) =>
 {
     if (appOptions.IsolateInvoiceDomain
@@ -122,7 +123,9 @@ var deniedBackground = new Lazy<string>(() =>
 });
 app.Use(async (context, next) =>
 {
-    if (appOptions.ExemptPublicInvoiceFromIpList && context.Request.Path.StartsWithSegments("/f", StringComparison.OrdinalIgnoreCase))
+    var exemptPublicInvoice = (appOptions.ExemptPublicInvoiceFromIpList || shieldService.GetSettings().AllowPublicInvoiceLinksInOnlyLocal)
+        && context.Request.Path.StartsWithSegments("/f", StringComparison.OrdinalIgnoreCase);
+    if (exemptPublicInvoice)
     {
         await next(context);
         return;
@@ -134,6 +137,8 @@ app.Use(async (context, next) =>
         await next(context);
         return;
     }
+
+    context.Items["IpAccessRejected"] = true;
 
     var log = context.RequestServices.GetRequiredService<ILogger<IpAccessPolicy>>();
     var checkedIp = IpAccessPolicy.FormatAddress(context.Connection.RemoteIpAddress);

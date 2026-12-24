@@ -97,7 +97,7 @@ function CompanyForm() {
       return;
     }
     try {
-      await api.put('/v3/api/tenants/current', { ...form, email: form.email || null, firstName: form.kind === 'NaturalPerson' ? form.firstName : '', familyName: form.kind === 'NaturalPerson' ? form.familyName : '' });
+      await api.put('/v3/api/tenants/current', { ...form, website: form.website.trim() || null, clearWebsite: !form.website.trim(), email: form.email || null, firstName: form.kind === 'NaturalPerson' ? form.firstName : '', familyName: form.kind === 'NaturalPerson' ? form.familyName : '' });
       await session.reload();
       setError(null);
       toast('Firma profili kaydedildi.');

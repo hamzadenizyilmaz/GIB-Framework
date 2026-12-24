@@ -20,6 +20,7 @@ public sealed class TaxOfficeImportService(ITaxOfficeRepository repository, IAud
         IReadOnlyList<TaxOfficeRecord> records;
         var warnings = new List<string>();
         string parserVersion;
+        var errors = new List<string>();
         if (isPdf)
         {
             using var pdfStream = new MemoryStream(content);
@@ -32,12 +33,15 @@ public sealed class TaxOfficeImportService(ITaxOfficeRepository repository, IAud
         {
             using var csvStream = new MemoryStream(content);
             using var reader = new StreamReader(csvStream);
-            records = TaxOfficeCsvParser.Parse(reader);
+            try { records = TaxOfficeCsvParser.Parse(reader); }
+            catch (FormatException ex) { errors.Add(ex.Message); records = []; }
             parserVersion = TaxOfficeCsvParser.ParserVersion;
         }
 
+        var previous = await repository.GetLatestAppliedSnapshotIdAsync(ct);
         var catalog = TaxOfficeCatalog.Load(await repository.GetAllVersionsAsync(ct));
-        var diff = TaxOfficeDiffer.Diff(catalog.CurrentRecords(clock.TurkeyToday), records);
+        errors.AddRange(TaxOfficeDiffer.Validate([.. records]));
+        var diff = errors.Count > 0 ? new TaxOfficeDiff([]) : TaxOfficeDiffer.Diff(catalog.CurrentRecords(clock.TurkeyToday), records);
         var snapshot = TaxOfficeSourceSnapshot.Create(
             sourceUrl,
             isPdf ? "GIB_PDF" : "CSV",
@@ -46,10 +50,10 @@ public sealed class TaxOfficeImportService(ITaxOfficeRepository repository, IAud
             Hashing.Sha256Hex(content),
             parserVersion,
             records.Count,
-            await repository.GetLatestAppliedSnapshotIdAsync(ct),
+            previous,
             user);
 
-        var errors = TaxOfficeDiffer.Validate([.. records]).ToList();
+
         if (records.Count == 0)
         {
             errors.Add("Dosyadan hiç vergi dairesi kaydı çıkarılamadı.");
@@ -72,7 +76,11 @@ public sealed class TaxOfficeImportService(ITaxOfficeRepository repository, IAud
         stored.Snapshot.Approve(user, clock.UtcNow);
 
         var catalog = TaxOfficeCatalog.Load(await repository.GetAllVersionsAsync(ct));
+        if (effectiveFrom == DateOnly.MinValue || stored.Snapshot.PreviousSnapshotId != await repository.GetLatestAppliedSnapshotIdAsync(ct))
+            throw new ConflictException("SNAPSHOT_STALE", "Başlangıç listesi değişti. Verileri yeniden içe aktarın.");
         var diff = TaxOfficeDiffer.Diff(catalog.CurrentRecords(effectiveFrom.AddDays(-1)), stored.Records);
+        if (!diff.Changes.OrderBy(x => x.GibCode).SequenceEqual(stored.Diff.Changes.OrderBy(x => x.GibCode)))
+            throw new ConflictException("SNAPSHOT_DIFF", "Yürürlük tarihindeki fark onaylanan liste ile eşleşmiyor.");
         var result = catalog.Apply(stored.Snapshot, diff, effectiveFrom);
         await repository.PersistApprovalAsync(stored.Snapshot, effectiveFrom, result, ct);
         await audit.AppendSystemAsync(PlatformTenantId, new AuditEntry("TAX_OFFICE_SNAPSHOT_APPLIED", "TaxOfficeSnapshot", snapshotId.ToString(), "Success",

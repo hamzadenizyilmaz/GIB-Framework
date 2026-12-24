@@ -47,9 +47,19 @@ function IntegrationsHome() {
 
   const add = async (kind) => {
     const k = info[kind];
-    const f = await dialogs.form({ title: `${k.label} entegrasyonu`, submitText: 'Oluştur', fields: [{ name: 'name', label: 'Ad', required: true, min: 2, value: k.label }] });
+    const required = k.fields.filter((x) => x.required && x.type !== 'generated');
+    const fields = required.map((x) => ({
+      name: 'field_' + x.key, label: x.label, required: true, value: x.default ?? '',
+      type: x.type === 'secret' ? 'password' : ['url', 'select'].includes(x.type) ? x.type : 'text',
+      autocomplete: x.type === 'secret' ? 'new-password' : 'off',
+      options: (x.options || []).map((value) => ({ value, label: value })),
+    }));
+    const f = await dialogs.form({ title: k.label + ' entegrasyonu', submitText: 'Oluştur',
+      fields: [{ name: 'name', label: 'Ad', required: true, min: 2, value: k.label }, ...fields] });
     if (!f) return;
-    const created = await api.post('/v3/api/integrations', { kind, name: f.name, isActive: false, settings: {}, secrets: {}, events: [] });
+    const settings = {}, secrets = {};
+    required.forEach((x) => { (x.type === 'secret' ? secrets : settings)[x.key] = f['field_' + x.key]; });
+    const created = await api.post('/v3/api/integrations', { kind, name: f.name, isActive: false, settings, secrets, events: [] });
     navigate(`/settings/integrations/${created.id}`);
   };
 

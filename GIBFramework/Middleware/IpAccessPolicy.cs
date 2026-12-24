@@ -129,23 +129,72 @@ public sealed class IpAccessPolicy : IDisposable
 
     private static Snapshot Compile(IpAccessSettings settings)
     {
-        if (settings.Allow is null || settings.Deny is null || settings.Allow.Length + settings.Deny.Length > 256)
+        if (settings.Allow is null || settings.Deny is null)
+            throw new InvalidOperationException("İzin ve engel listeleri boş olamaz.");
+
+        var rawAllow = settings.Allow.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).ToArray();
+        var rawDeny = settings.Deny.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).ToArray();
+        if (rawAllow.Length + rawDeny.Length > 256)
             throw new InvalidOperationException("En fazla 256 IP adresi veya ağ girilebilir.");
-        var normalized = settings with
-        {
-            Allow = settings.Allow.Select(value => value?.Trim() ?? "").Distinct().ToArray(),
-            Deny = settings.Deny.Select(value => value?.Trim() ?? "").Distinct().ToArray(),
-        };
-        return new Snapshot(normalized, normalized.Allow.Select(Parse).ToArray(), normalized.Deny.Select(Parse).ToArray());
+
+        var allowParsed = rawAllow.Select(Parse).GroupBy(x => x.Canonical, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToArray();
+        var denyParsed = rawDeny.Select(Parse).GroupBy(x => x.Canonical, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToArray();
+
+        var normalized = new IpAccessSettings(
+            settings.Enabled,
+            allowParsed.Select(x => x.Canonical).ToArray(),
+            denyParsed.Select(x => x.Canonical).ToArray());
+        return new Snapshot(normalized, allowParsed.Select(x => x.Network).ToArray(), denyParsed.Select(x => x.Network).ToArray());
     }
 
-    private static System.Net.IPNetwork Parse(string value)
+    private static (System.Net.IPNetwork Network, string Canonical) Parse(string value)
     {
-        if (System.Net.IPNetwork.TryParse(value, out var network)) return network;
+        var slash = value.IndexOf('/');
+        if (slash >= 0)
+        {
+            var ipPart = value[..slash].Trim();
+            var prefixPart = value[(slash + 1)..].Trim();
+            if (!IPAddress.TryParse(ipPart, out var addr) || !int.TryParse(prefixPart, System.Globalization.CultureInfo.InvariantCulture, out var prefix))
+                throw new InvalidOperationException($"IP adresi veya CIDR aralığı geçersiz: {value}");
+
+            if (addr.IsIPv4MappedToIPv6)
+            {
+                addr = addr.MapToIPv4();
+                if (prefix >= 96) prefix -= 96;
+            }
+
+            var maxPrefix = addr.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 32 : 128;
+            if (prefix <= 0 || prefix > maxPrefix)
+                throw new InvalidOperationException(prefix == 0
+                    ? $"/0 öneki tüm interneti kapsadığı için kullanılamaz ({value}). Kısıtlamayı kapatmak için anahtarı devre dışı bırakın."
+                    : $"CIDR öneki 1–{maxPrefix} arasında olmalıdır: {value}");
+
+            var masked = MaskAddress(addr, prefix);
+            var net = new System.Net.IPNetwork(masked, prefix);
+            return (net, $"{masked}/{prefix}");
+        }
+
         if (!IPAddress.TryParse(value, out var address))
-            throw new InvalidOperationException("IP adresi veya CIDR aralığı geçersiz.");
+            throw new InvalidOperationException($"IP adresi veya CIDR aralığı geçersiz: {value}");
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-        return new System.Net.IPNetwork(address, address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 32 : 128);
+        var hostPrefix = address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 32 : 128;
+        return (new System.Net.IPNetwork(address, hostPrefix), address.ToString());
+    }
+
+    private static IPAddress MaskAddress(IPAddress address, int prefixLength)
+    {
+        var bytes = address.GetAddressBytes();
+        var fullBytes = prefixLength / 8;
+        var remBits = prefixLength % 8;
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            if (i < fullBytes) continue;
+            if (i == fullBytes && remBits > 0)
+                bytes[i] = (byte)(bytes[i] & (0xFF << (8 - remBits)));
+            else
+                bytes[i] = 0;
+        }
+        return new IPAddress(bytes);
     }
 
     private sealed record Snapshot(IpAccessSettings Settings, System.Net.IPNetwork[] Allow, System.Net.IPNetwork[] Deny)

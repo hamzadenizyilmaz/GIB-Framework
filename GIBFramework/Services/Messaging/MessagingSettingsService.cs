@@ -396,6 +396,8 @@ public sealed class MessagingSettingsService(
         errors.AddRange(unknown.Select(u => $"Tanımsız değişken: {{{{{u}}}}}"));
         if (request.Channel == MessageChannel.Email && string.IsNullOrWhiteSpace(request.Subject))
             errors.Add("E-posta konusu zorunludur.");
+        if (request.AttachInvoice && (request.Channel != MessageChannel.Email || request.Recipient is not ("Customer" or "Address")))
+            errors.Add("Fatura eki yalnızca müşteriye veya belirtilen e-posta adresine gönderilebilir.");
         if (request.Channel == MessageChannel.Sms && request.Body.Length > 883)
             errors.Add("SMS metni en fazla 883 karakter olabilir.");
         if (string.IsNullOrWhiteSpace(request.Body))

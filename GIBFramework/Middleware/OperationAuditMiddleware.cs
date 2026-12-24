@@ -26,16 +26,7 @@ public sealed class OperationAuditMiddleware(RequestDelegate next, AuditBackgrou
         }
         catch (Exception ex)
         {
-            outcome = ex switch
-            {
-                OperationCanceledException => 499,
-                ForbiddenOperationException => 403,
-                NotFoundException => 404,
-                ConflictException => 409,
-                DomainException or ValidationFailedException => 422,
-                ProviderUnavailableException => 503,
-                _ => 500,
-            };
+            outcome = ex is OperationCanceledException ? 499 : ExceptionHandlingMiddleware.Map(ex).Status;
             throw;
         }
         finally

@@ -3,6 +3,101 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimini ve [Anlamsal Sürümleme](https://semver.org/lang/tr/)
 kurallarını izler.
 
+## **[7.5.0] - 2026-12-24**
+
+Bu sürüm; e-Fatura ve e-Arşiv portal oturumlarının tamamen ayrıştırılmasını, canlı GİB posta kutusu (PK) dizini doğrulamasıyla başarısızlıkta kapalı (fail-closed) belge türü yönlendirmesini, tüm kargo taşıyıcı tanımlarının kaynak kodundan çıkarılarak SQL Server veritabanına taşınmasını, Güvenlik Kalkanı (`SecurityShield`) ile IP Erişim (`IpAccess`) politikalarının ve salt yerel modda (`/f/...`) müşteri fatura bağlantısı istisnasının düzeltilmesini ve finans, raporlama, dışa aktarım, entegrasyon, yedekleme ve arayüz katmanlarında tespit edilen tüm denetim bulgularının giderilmesini içerir.
+
+### Eklenenler
+
+#### e-Fatura ve e-Arşiv Portal Ayrımı, Canlı PK Dizini ve Belge Sorgulama
+
+- **Bağımsız e-Fatura Portal istemcisi ve oturum yönetimi:** e-Fatura işlemleri için e-Arşiv portalından tamamen ayrıştırılmış `EFaturaPortalClient`, `EFaturaPortalSessionStore`, `EFaturaPortalService` ve `EFaturaPortalController` (`/v3/api/efatura-portal/*`) katmanları eklendi. Canlı ortamda e-Fatura girişi yalnızca Mali Mühür veya e-İmza ile resmî GİB e-Fatura Portalı üzerinden açılır; test ortamında ise `https://test.efatura.gov.tr/efatura/` üzerinden izole oturum (`TOKEN`) yönetimi sağlanır. e-Arşiv kullanıcı kodu, parolası veya oturum bilgisi hiçbir koşulda e-Fatura akışına aktarılmaz.
+- **Canlı GİB PK dizini eşitlemesi:** `EFaturaDirectory` altyapısı `pk.xml` ve `pk.json` doğrulamalarıyla (SHA-256 bütünlük denetimi, 1 saatlik tazelik süresi, `Invoice` etkin etiket penceresi ve çoklu PK seçimi için `EFATURA_ALIAS`) genişletildi. Test ortamındaki GİB portalından `EFATURA_KAYITLI_LISTESI_LISTELE` (`docType=INVOICE`, `DESPATCH_ADVICE` hariç) üzerinden kayıtlı mükellefleri indirip yerel `pk.json` dizinine kaydeden `POST /v3/api/efatura-portal/sync-directory` uç noktası ve **GİB e-Fatura Portal** ekranındaki **PK listesini GİB'den güncelle** işlemi eklendi.
+- **Birleşik GİB Portal Belgeleri ve Gelen e-Fatura entegrasyonu:** `/gib-portal/documents` ekranı hem e-Arşiv hem de e-Fatura giden/gelen belgelerini eşzamanlı ve kanallarına göre filtrelenebilir biçimde listeleyecek şekilde geliştirildi. `/incoming` (**Gelen Faturalar**) sayfasına GİB e-Fatura Portalından adınıza düzenlenen faturaları canlı sorgulama, HTML önizleme ve yazdırma desteği eklendi.
+- **Çoklu tarih aralığı ve sayfalama desteği:** GİB belge sorgulama ekranına **Bugün**, **Son 7 gün**, **Son 30 gün**, **Son 90 gün** ve **Son 1 yıl** hazır filtreleri ile 50 kayıt/sayfa istemci sayfalaması eklendi; e-Fatura sorguları 366 güne kadar açılırken e-Arşiv sorguları GİB sınırı gereği otomatik olarak 31 güne kırpılır.
+
+#### Veritabanı Tabanlı Kargo Taşıyıcı Kataloğu
+
+- **`dbo.CargoCarrierDefinitions` sistem tablosu:** Taşıyıcı kodu, görüntü adı, yasal unvanı, vergi dairesi, VKN, web sitesi, API taban adresi, takip adresi şablonu, normalleştirme anahtarları (`SlugTokens`), Kargonomi sağlayıcı kimliği (`KargonomiProviderId`), çalışma modu, yetenek bayrakları, varsayılan sıra ve kaldırılma durumu (`IsExcluded`) SQL Server üzerinde tanımlanan `dbo.CargoCarrierDefinitions` tablosuna taşındı (10 etkin taşıyıcı ve 14 geçmiş/kaldırılmış taşıyıcı kaydı).
+- **`CargoCatalogStore` veri erişim servisi:** Taşıyıcı katalog verilerini doğrudan SQL Server'dan yükleyen, bellek içi yenilenebilir önbellek (`Invalidate()`) sunan ve uygulama başlangıcında katalog senkronizasyonunu yöneten `CargoCatalogStore` servisi eklendi.
+
+#### Yapılandırma, Yedekleme ve Doğrulama Altyapısı
+
+- **`appsettings.json` iki yönlü eşitleme:** `EFatura` (`Enabled`, `AllowProductionLogin`, `ProductionLoginUrl`, `TestLoginUrl`, `DirectoryPath`) ve `GibPortal` yapılandırma bölümleri `appsettings.json`, `AppSettingsSync`, `/v3/api/system/settings` uç noktası ve **Platform Sistem Ayarları** ekranı arasında iki yönlü eşitlendi; dizin yolu değiştiğinde `EFaturaDirectory.ReloadSync()` anlık olarak tetiklenir.
+- **Yedekleme bileşenlerinin kaynak denetimine alınması:** Dört yedekleme hizmeti (`BackupService`, `BackupSchedulerService`, `BackupController`, `BackupModels`) tam olarak kaynak kapsamına dahil edildi; profil bazlı artımlı yedekleme, boş kapsam engeli, benzersiz dosya adlandırma ve geri yükleme onay adımı eklendi.
+- **Otomatik regresyon testleri:** `GIBFramework.Tests` xUnit projesi (26 birim testi) ve uçtan uca doğrulama betikleriyle; e-Fatura/e-Arşiv yönlendirme kuralları, UBL-TR doğrulaması, finansal hesaplamalar, `dbo.CargoCarrierDefinitions` katalog yüklemesi, `IpAccess` / `SecurityShield` / `/f/...` kuralları ve mesaj kuyruğu tekilliği otomatik test kapsamına alındı.
+
+### Değiştirilenler
+
+#### Belge Türü Seçimi ve Mevzuat Uyumu
+
+- **Başarısızlıkta kapalı (fail-closed) belge türü yönlendirmesi:** Sunucu tarafında belge türü seçimi cari kart alanlarından ayrıştırılarak yalnızca doğrulanmış GİB PK dizinine bağlandı. PK listesi eksik, süresi dolmuş veya bozuk olduğunda sistem alıcıyı sessizce e-Arşiv'e düşürmez ve HTTP `503` döndürür. Doğrulanmış PK dizininde bulunmayan bir alıcı için açıkça e-Fatura istendiğinde HTTP `422` (`EFATURA_BUYER_NOT_REGISTERED`), taslak oluşturulduktan sonra alıcının mükellefiyet veya rota durumu değiştiğinde ise HTTP `409` (`INVOICE_ROUTE_CHANGED`) ile işlem durdurulur.
+- **11 haneli TCKN kestirmesinin kaldırılması:** Panelde ve sipariş-fatura dönüştürme akışında 11 haneli kimlik numaralarının mükellefiyet sorgusu yapılmadan doğrudan e-Arşiv'e yönlendirilmesi kaldırıldı; e-Fatura mükellefi olan gerçek kişiler (şahıs işletmeleri) PK dizini üzerinden otomatik olarak e-Fatura kapsamına alınır.
+- **Taslak UUID ve resmî ETTN ayrımı:** Henüz GİB'e iletilmemiş taslak faturalarda yerel belge kimliği `Taslak UUID` olarak etiketlenir; resmî `ETTN` etiketi yalnızca GİB portalı veya entegratörü tarafından onaylanmış/iletilmiş belgelerde gösterilir.
+- **VUK m.230 doğrulamalarının sürekli etkinleştirilmesi:** `VUK-230-004` (düzenleyen ve alıcı VKN/TCKN kontrol hanesi), zorunlu fatura alanları ve 7 günlük düzenleme süresi kontrolleri `AllowUnapprovedRules=false` yapılandırmasında dahi kesintisiz çalışacak biçimde `RuleEngine` akışına bağlandı.
+
+#### Kargo Mimarisi
+
+- **Kaynak kodundaki sabit taşıyıcı verilerinin tamamen kaldırılması:** `CargoCatalog`, `KargonomiClient`, `CargoService`, `InvoicesController` ve `OrderService` sınıflarındaki tüm sabit kargo firma adları, VKN numaraları, vergi dairesi adları, web/API/takip adresleri, Kargonomi sağlayıcı kimlikleri ve kaldırılmış taşıyıcı dizileri silindi. Tüm sorgular, takip bağlantısı üretimleri, sipariş eşleştirmeleri ve cari kart eşitlemeleri `dbo.CargoCarrierDefinitions` tablosundan okunur.
+- **Etkin taşıyıcı süzgeci ve iptal mutabakatı:** Varsayılan taşıyıcı seçimi, teklif satırları, gönderi ve iade oluşturma akışları yalnızca etkin taşıyıcılar üzerinden çalışacak şekilde düzenlendi; olumsuz veya boş taşıyıcı iptal yanıtlarının başarı olarak işlenmesi kapatıldı.
+
+#### Güvenlik, Ağ Erişimi ve Salt Yerel Mod
+
+- **Salt yerel modda `/f/...` fatura bağlantısı istisnası:** `Security:AllowPublicInvoiceLinksInOnlyLocal` varsayılan olarak etkinleştirildi (`true`). `OnlyLocalMode` veya `StrictLoopbackOnly` açıkken müşterilere SMS/e-posta ile gönderilen imzalı `/f/{token}` (ve `/f/{token}/pdf`, `/f/{token}/html`, `/f/{token}/xml`) bağlantıları platform `IpAccessMiddleware`, `StrictLoopbackOnly` ve firma `TenantContextMiddleware` katmanlarında tutarlı biçimde istisna kapsamında tutulur.
+- **Kurulum ve yükseltme sürüm hizalaması:** `GIBFramework.csproj` (`7.5.0` / `7.5.0.0`), `ClientApp/package.json`, `ClientApp/package-lock.json`, OpenAPI/Swagger başlığı, `SchemaVerifier`, `ExtensionSchemaService`, `README.md`, `install.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ROADMAP.md` ve `docs/REPORTING_FORMULAS.md` dosyaları `7.5.0` sürümüne ve `v7.5.0` SQL betik adlarına eşitlendi.
+- **Entegrasyon modülleri (`v3.0.0`):** `module/whmcs`, `module/wisecp` ve `module/woocommerce` eklentilerinin tüm sürüm sabitleri ve `README.md` belgeleri `GIB Framework v7.5.0` sözleşmesine uygun olarak `v3.0.0` sürümüne yükseltildi.
+
+#### Arayüz ve Kullanılabilirlik
+
+- **Fatura formu VKN/TCKN ve mükellefiyet deneyimi:** `TaxIdInput` bileşeni `VKN / TCKN`, `TCKN yok` ve `Sorgula` denetimlerini tek satırda hizalayacak şekilde yeniden düzenlendi. Yeni bir VKN/TCKN girilip sorgulandığında önceki alıcıya ait **Unvan** bilgisinin formda kalması giderildi; mükellef unvanı, PK etiketi ve belge türü otomatik güncellenir.
+- **GİB Portal Belgeleri tablo düzeni:** Belge numarası ve tarih kolonları kırılmayacak (`nowrap`) şekilde hizalandı; ETTN alanı kısaltılmış gösterim ve tek tık kopyalama düğmesiyle sadeleştirildi; durum metinlerindeki uzun tire (`—`) ayracı kaldırılarak okunabilir tek satır/etiket yapısına geçirildi.
+- **Önizleme, bildirim ve detay ekranı düzenlemeleri:** HTML belge önizleme penceresi `.modal-xl` genişliğine çıkarıldı; açık tema pastel uyarı/hata bildirim kutularındaki kapatma (`×`) düğmesi kontrastı artırıldı; fatura detay ekranında uyarı kutusu ile işlem çubuğu arasındaki boşluk ve doğrulama hata kodu (`VUK-230-004` vb.) rozeti ayrıştırıldı.
+
+### Düzeltilenler
+
+#### e-Fatura, e-Arşiv ve UBL-TR
+
+- **e-Fatura belgelerinin listelenmemesi sorunu:** GİB e-Fatura portalından gelen JSON yanıtlarındaki sayısal alanların (`pk_faturaDurumSira`, `pk_responseState` vb.) metin beklenerek ayrıştırılması sırasında oluşan hata ve 31 günlük dar sorgu aralığı kısıtı giderildi; e-Fatura belgeleri 366 güne kadar eksiksiz listelenir.
+- **e-Fatura yönlendirme kaçağı:** e-Fatura mükellefi olarak seçilen alıcıya kesilen belgelerin e-Arşiv kanalına kayması veya taslak aşamasında yanlışlıkla e-Arşiv ETTN/durum metni göstermesi kökten giderildi.
+- **GİB HTML önizlemede Cloudflare e-posta maskelemesi:** GİB e-Fatura HTML önizleme yanıtlarında `[email protected]` biçiminde gizlenen e-posta adresleri için sunucu tarafında `<!--email_off-->` sarmalaması ve istemci tarafında (`HtmlPreview.jsx`) `data-cfemail` çözücü eklendi.
+- **UBL-TR ondalık ayrıştırma ve VKN doğrulaması:** UBL XML okuma sırasında yerel kültür kaynaklı ondalık ayracı tutarsızlıkları (`UBL-01`, `FIN-07`) ve VKN kontrol hanesi doğrulama eksiklikleri giderildi.
+- **Gelen ve giden belge taraf ayrımı:** Portal belge listelerinde gelen ve giden faturaların karşı taraf unvanı ile VKN/TCKN alanlarının karışması düzeltildi (`PORT-02`).
+
+#### Güvenlik Kalkanı (`SecurityShield`) ve IP Erişimi (`IpAccess`)
+
+- **IPv6 geri döngü (loopback) adres bozulması:** `SecurityShieldMiddleware` içinde `::1` adresinin yanlışlıkla `0.0.0.1` olarak biçimlendirilmesine yol açan dönüşüm kaldırıldı ve tüm istemci IP normalleştirmeleri `IpAccessPolicy.FormatAddress` üzerinden birleştirildi.
+- **Kanonik olmayan CIDR ve boş satır hataları:** `192.168.10.55/24` gibi ağ maskesi hizalanmamış CIDR girişlerinin otomatik olarak `192.168.10.0/24` biçimine normalleştirilmesi sağlandı; boş satırların kural listesini bozması ve `/0` gibi tüm interneti kapsayan geniş maskelerin kaydedilmesi (`HTTP 422 IP_ACCESS_INVALID`) engellendi.
+- **Kimlik doğrulamalı ve `/f/...` trafiğinde yanlış otomatik engelleme (oto-ban):** Geçerli JWT oturumu bulunan panel kullanıcıları, izin listesindeki IP'ler, yerel ağ istekleri ve müşteriye açılan `/f/...` fatura önizleme/indirme bağlantıları için yanlış pozitif hız (velocity), spam ve bot/scraper engellemeleri giderildi.
+- **Kendi IP'sini kilitleme ve banlama koruması:** Yönetici kendi etkin istemci IP'sini dışarıda bırakan bir `IpAccess` kuralı kaydetmeye çalıştığında `HTTP 422` (`IP_ACCESS_SELF_LOCKOUT`), kendi IP'sini veya loopback adresini manuel olarak engellemeye çalıştığında ise `HTTP 422` (`SELF_BAN_FORBIDDEN`) ile işlem engellenir; panelde tek tıkla **Mevcut IP'mi izin listesine ekle** düğmesi ve kaydedilmemiş değişiklik göstergesi sunulur.
+- **Harici çerçeveleme koruması (`BlockExternalFraming`):** `SecurityShield` ayarlarındaki `BlockExternalFraming` seçeneğinin yanıt başlıklarına yansımaması giderildi; ayar etkin olduğunda `X-Frame-Options: DENY` ve `Content-Security-Policy: frame-ancestors 'none'` başlıkları tutarlı şekilde uygulanır.
+
+#### Finans, Raporlama, Dışa Aktarım ve Belge Arşivi
+
+- **Finansal hesaplama hassasiyeti ve sınırları:** KDV dahil/hariç tekrar hesaplama kararlılığı (`FIN-01`), SQL tutar sınır doğrulaması (`FIN-02`), yuvarlama ve düşük miktar hassasiyeti (`FIN-04`–`FIN-06`, `FIN-13`, `FIN-15`) ile çoklu para birimli rapor ve cari bakiye ayrıştırması (`FIN-03`, `FIN-11`, `FIN-12`) düzeltildi.
+- **Satış ve kâr-zarar raporları:** İade ve iptal belgelerinin kâr-zarar toplamlarına etkisi (`FIN-09`, `FIN-10`), taslak belgelerin satış raporlarından hariç tutulması ve rapor tarih aralıklarının Türkiye yerel günü (`Europe/Istanbul`) sınırlarıyla hesaplanması (`REP-01`–`REP-03`, `CAT-02`) düzeltildi.
+- **Dışa aktarım ve PDF/Excel bütünlüğü:** Yabancı para filtresi, 10.000 satır sınırı ve çok baytlı karakter desteği (`EXP-01`–`EXP-04`), kargo ve cari ekstre dışa aktarımlarında eksik/tutarsız satır sayısı (`EXP-05`, `EXP-06`), belge arşivinde tüm kayıtların Excel çıktısına dahil edilmesi (`EXP-07`), PDF belgelerinde çok dilli karakter/glif desteği (`Noto Sans SC`, `DOC-01`, `DOC-02`) ve arşiv imza geçerlilik denetimleri (`DOC-03`–`DOC-07`) düzeltildi.
+
+#### Kargo, Sipariş, Entegrasyonlar, Mesajlaşma ve Sistem
+
+- **Kargo taşıyıcı ve gönderi akışları:** Teslim, dağıtım ve iptal durumlarının ayrıştırılması (`CAR-05`–`CAR-09`), 0,2 kg gibi düşük ağırlıkların korunması (`CAR-04`), UPS çoklu koli sayısının doğru iletilmesi (`CAR-10`) ve boş/hatalı SOAP yanıtlarının reddedilmesi (`CAR-09`) sağlandı.
+- **E-ticaret ve faturalama entegrasyonları:** WooCommerce, WHMCS ve WISECP modüllerinde virgüllü kur/fiyat ayrıştırması, Türkçe karakter desteği, 250+ ve 5.000+ sipariş sayfalaması (yinelenen sayfa korumasıyla), kaynak para birimi saklama, sıfır/negatif miktar reddi, eksik vergi ile açık `%0` oranı ayrımı ve panel bağlantı yollarının `/app/#` hizalaması (`FIN-14`, `MOD-01`–`MOD-07`, `INT-01`–`INT-06`) düzeltildi.
+- **Cari, stok ve vergi dairesi yönetimi:** Sayfalı cari fatura görünümü (`CAT-01`), 1.000+ ürün araması (`CAT-03`), stok hareketi eşleştirme (`CAT-04`), KDV dahil birim fiyat yuvarlaması (`CAT-05`), vergi dairesi kurulum anlık görüntüsündeki `DiffJson` HTTP 500 hatası (`TAX-04`), eşzamanlı onay çakışması ve tekrarlı kod doğrulaması (`TAX-01`–`TAX-03`) ile adres servisi kota/erişim hata ayrımı (`LOC-01`) giderildi.
+- **Mesajlaşma, sistem ayarları ve OpenAPI:** `UX_Messages_Outbox` benzersiz anahtarına `TemplateKey` eklenerek farklı şablonların aynı belge için birlikte gönderilebilmesi (`MSG-02`), fatura ekinin yalnızca ilgili alıcıya iletilmesi (`MSG-01`), SMTP port doğrulaması (`UI-08`), 5–120 sn zaman aşımı ve uç nokta doğrulaması (`SYS-01`), ayar güncellemesinde bellek mutasyonu öncesi atomik disk yazımı (`SYS-02`), desteklenmeyen `Pkcs11` seçiminin API ve panelde reddedilmesi (`SYS-03`), UTC süre/sayaç karşılaştırmaları (`SYS-04`, `SYS-05`), HTTP yanıtlarıyla denetim izi eşleşmesi (`LOG-01`), tekil OpenAPI `operationId` üretimi (`API-01`), taslak düzenlemede yinelenen not ve gönderi bayrağı hataları (`UI-01`–`UI-07`, `UI-09`–`UI-11`) giderildi.
+
+### Güvenlik
+
+- `IpAccessPolicy` kural doğrulaması sıkılaştırıldı: `/0` maskeleri reddedilir, IPv4-eşlemeli IPv6 adresleri normalleştirilir ve yöneticinin kendi bağlantısını kilitlemesine izin verilmez.
+- `SecurityShield` manuel engelleme uç noktasında loopback ve kendi istemci IP adreslerinin engellenmesi yasaklandı; `BlockExternalFraming` ayarı doğrudan `X-Frame-Options` ve `Content-Security-Policy` başlıklarına bağlandı.
+- Sistem ayarları yazımında (`SYS-02`) geçici dosyaya yazıp atomik değiştirme uygulanır; disk yazımı başarısız olursa bellek içi yapılandırma değiştirilmez ve HTTP `503` döndürülür.
+- Desteklenmeyen donanım/PKCS#11 imza sağlayıcısı seçimleri hem API hem de panel düzeyinde reddedilir (`SYS-03`).
+
+### Veritabanı ve Yükseltme Notları
+
+- **Temiz kurulum betiği:** `database/GIBFramework-Install-v7.5.0.sql` (Şema 8, `dbo.CargoCarrierDefinitions` tablosu ve 24 kargo tanımı dahil).
+- **Mevcut kurulumlar için yükseltme betiği:** `database/GIBFramework-Update-v7.5.0.sql` (v4/v5/v6/v7/v8 sürümlerinden veri kaybı olmadan `v7.5.0` sürümüne tekrar çalıştırılabilir yükseltme; `dbo.CargoCarrierDefinitions` tablosu ve varsayılan kayıtların `MERGE` eşitlemesi ile `UX_Messages_Outbox` indeksine `TemplateKey` eklenmesini içerir).
+- Mevcut veritabanında yükseltme öncesinde tam yedek alınması ve betiğin önce bir test kopyasında doğrulanması önerilir.
+- Resmî GİB canlı ortam kabul testleri, gerçek Mali Mühür / e-İmza oturum açma ve alıcı teyidi, canlı kurulum sırasında işletmeci tarafından gerçekleştirilen ayrı işletim adımlarıdır.
+
 ## **[7.1.0] - 2026-12-17**
 
 Güvenlik güncellemeleri, paket iyileştirmeleri ve panel düzeltmeleri sürümü (`#3`, `#4`, `#7`).

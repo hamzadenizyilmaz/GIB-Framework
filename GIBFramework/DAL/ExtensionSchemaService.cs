@@ -68,6 +68,38 @@ public sealed class ExtensionSchemaService(DatabaseOptions options, ILogger<Exte
                 IF COL_LENGTH(N'dbo.Orders', N'HistoryJson') IS NULL ALTER TABLE dbo.Orders ADD HistoryJson nvarchar(max) NULL;
             END;
 
+            IF OBJECT_ID(N'dbo.CargoCarrierDefinitions', N'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.CargoCarrierDefinitions (
+                    Code                     varchar(50)       NOT NULL CONSTRAINT PK_CargoCarrierDefinitions PRIMARY KEY,
+                    BrandName                nvarchar(120)     NOT NULL,
+                    LegalTitle               nvarchar(300)     NOT NULL,
+                    TaxOffice                nvarchar(150)     NULL,
+                    TaxId                    varchar(11)       NULL,
+                    Website                  nvarchar(200)     NULL,
+                    ApiBaseUrl               nvarchar(300)     NULL,
+                    TrackingUrlTemplate      nvarchar(400)     NULL,
+                    SlugTokens               nvarchar(300)     NULL,
+                    KargonomiProviderId      int               NULL,
+                    IsAggregator             bit               NOT NULL CONSTRAINT DF_CargoDef_Agg DEFAULT (0),
+                    IsDefault                bit               NOT NULL CONSTRAINT DF_CargoDef_Def DEFAULT (0),
+                    IsActive                 bit               NOT NULL CONSTRAINT DF_CargoDef_Act DEFAULT (1),
+                    AuthType                 varchar(60)       NOT NULL CONSTRAINT DF_CargoDef_Auth DEFAULT ('BearerToken'),
+                    RequiredFieldsJson       nvarchar(max)     NULL,
+                    SupportsLiveRates        bit               NOT NULL CONSTRAINT DF_CargoDef_LR DEFAULT (0),
+                    SupportsDrafts           bit               NOT NULL CONSTRAINT DF_CargoDef_DR DEFAULT (0),
+                    SupportsShipmentCreation bit               NOT NULL CONSTRAINT DF_CargoDef_SC DEFAULT (1),
+                    SupportsOfficialPdfLabel bit               NOT NULL CONSTRAINT DF_CargoDef_PL DEFAULT (0),
+                    SupportsTracking         bit               NOT NULL CONSTRAINT DF_CargoDef_TR DEFAULT (1),
+                    SupportsCancellation     bit               NOT NULL CONSTRAINT DF_CargoDef_CN DEFAULT (1),
+                    SupportsWebhooks         bit               NOT NULL CONSTRAINT DF_CargoDef_WH DEFAULT (0),
+                    OfficialDocsUrl          nvarchar(300)     NULL,
+                    IntegrationStatus        varchar(60)       NOT NULL CONSTRAINT DF_CargoDef_St DEFAULT ('CONTRACT_VERIFIED'),
+                    SortOrder                int               NOT NULL CONSTRAINT DF_CargoDef_Sort DEFAULT (100),
+                    UpdatedAt                datetimeoffset(7) NOT NULL CONSTRAINT DF_CargoDef_Upd DEFAULT (SYSDATETIMEOFFSET())
+                );
+            END;
+
             IF OBJECT_ID(N'dbo.CargoCarriers', N'U') IS NULL
             BEGIN
                 CREATE TABLE dbo.CargoCarriers (
@@ -301,7 +333,7 @@ public sealed class ExtensionSchemaService(DatabaseOptions options, ILogger<Exte
         }
         catch (SqlException ex)
         {
-            logger.LogWarning(ex, "Ek modül şeması oluşturulamadı (veritabanı kullanıcısının CREATE TABLE yetkisini veya GIBFramework-Update-v7.0.0.sql betiğini kontrol edin).");
+            logger.LogWarning(ex, "Ek modül şeması oluşturulamadı (veritabanı kullanıcısının CREATE TABLE yetkisini veya GIBFramework-Update-v7.5.0.sql betiğini kontrol edin).");
         }
     }
 }

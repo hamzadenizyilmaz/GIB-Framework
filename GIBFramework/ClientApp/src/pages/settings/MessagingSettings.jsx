@@ -73,7 +73,7 @@ function EmailForm() {
     if (data) {
       const s = data.smtp;
       setForm({
-        enabled: s.enabled, host: s.host || '', port: s.port || 587, security: s.security || 'StartTls', userName: s.userName || '', password: '', clearPassword: false,
+        enabled: s.enabled, host: s.host || '', port: s.port ?? 587, security: s.security || 'StartTls', userName: s.userName || '', password: '', clearPassword: false,
         fromAddress: s.fromAddress || session.tenant?.profile?.email || '', fromName: s.fromName || session.tenant?.name || '', replyTo: s.replyTo || '',
         emailFooter: data.emailFooter || '', brandColor: data.brandColor || '#0778E6',
       });
@@ -86,7 +86,9 @@ function EmailForm() {
   const save = async () => {
     setSaveError(null);
     try {
-      const saved = await api.put('/v3/api/messaging/settings/smtp', { ...form, port: Number(form.port) || 587 });
+      const port = Number(form.port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('SMTP portu 1 ile 65535 arasında olmalıdır.');
+      const saved = await api.put('/v3/api/messaging/settings/smtp', { ...form, port });
       if (saved) setData(saved);
       toast('E-posta ayarları kaydedildi.');
     } catch (err) {
@@ -400,7 +402,7 @@ function CustomTemplateEditor({ template, meta, onSaved, onDeleted }) {
   const save = async () => {
     setError(null);
     try {
-      const saved = await api.put('/v3/api/messaging/custom-templates', { ...form, subject: isEmail ? form.subject : null, address: form.recipient === 'Address' ? form.address : null });
+      const saved = await api.put('/v3/api/messaging/custom-templates', { ...form, attachInvoice: isEmail && ['Customer', 'Address'].includes(form.recipient) && form.attachInvoice, subject: isEmail ? form.subject : null, address: form.recipient === 'Address' ? form.address : null });
       toast(form.id ? 'Şablon kaydedildi.' : 'Bildirim şablonu oluşturuldu.');
       await onSaved(saved.id);
     } catch (err) {
@@ -460,8 +462,8 @@ function CustomTemplateEditor({ template, meta, onSaved, onDeleted }) {
             </div>
             {isEmail && (
               <div className="col-12 form-check ms-1">
-                <input className="form-check-input" type="checkbox" id="ctAttach" checked={form.attachInvoice} onChange={set('attachInvoice')} />
-                <label className="form-check-label" htmlFor="ctAttach">Fatura PDF, HTML ve XML dosyalarını ekle <span className="text-body-secondary small">(yalnızca düzenlenmiş faturalarda)</span></label>
+                <input className="form-check-input" type="checkbox" id="ctAttach" disabled={!['Customer', 'Address'].includes(form.recipient)} checked={['Customer', 'Address'].includes(form.recipient) && form.attachInvoice} onChange={set('attachInvoice')} />
+                <label className="form-check-label" htmlFor="ctAttach">Fatura PDF, HTML ve XML dosyalarını ekle <span className="text-body-secondary small">(yalnızca düzenlenmiş faturalar için müşteri veya sabit adres)</span></label>
               </div>
             )}
           </div>
@@ -609,7 +611,7 @@ function MessageDetail({ id, onClose, onChanged }) {
               {m.providerMessageId && <><dt className="col-sm-3">Sağlayıcı no</dt><dd className="col-sm-9 font-monospace">{m.providerMessageId}</dd></>}
               <dt className="col-sm-3">Oluşturma</dt><dd className="col-sm-9">{fmtDate(m.createdAt)} · {m.createdBy}</dd>
               {m.sentAt && <><dt className="col-sm-3">Gönderim</dt><dd className="col-sm-9">{fmtDate(m.sentAt)}</dd></>}
-              {data.attachments.length > 0 && <><dt className="col-sm-3">Ekler</dt><dd className="col-sm-9">{data.attachments.map((a) => <span key={a} className="badge text-bg-light border me-1">{a === 'InvoiceHtml' ? 'Fatura (HTML)' : 'UBL-TR XML'}</span>)}</dd></>}
+              {data.attachments.length > 0 && <><dt className="col-sm-3">Ekler</dt><dd className="col-sm-9">{data.attachments.map((a) => <span key={a} className="badge text-bg-light border me-1">{({ InvoicePdf: 'Fatura (PDF)', InvoiceHtml: 'Fatura (HTML)', InvoiceXml: 'UBL-TR XML' })[a] || a}</span>)}</dd></>}
             </dl>
             {m.channel === 'Email'
               ? <HtmlPreview title="E-posta içeriği" className="w-100 border rounded" style={{ height: '28rem', background: '#f4f7fb' }} html={data.body} />

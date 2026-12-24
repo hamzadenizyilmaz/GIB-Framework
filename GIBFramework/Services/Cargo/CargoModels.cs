@@ -1,16 +1,5 @@
 namespace GIBFramework.Services.Cargo;
 
-public sealed record CargoCarrierSeed(
-    string Code,
-    string BrandName,
-    string LegalTitle,
-    string? TaxOffice,
-    string? TaxId,
-    string? Website,
-    string? ApiBaseUrl,
-    bool IsAggregator = false,
-    bool IsDefault = false);
-
 public sealed record ShippingProviderCapability(
     string Code,
     string BrandName,

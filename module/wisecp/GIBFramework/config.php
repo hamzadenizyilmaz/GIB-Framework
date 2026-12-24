@@ -4,7 +4,7 @@ return [
     'created_at' => 1764120000,
     'meta'       => [
         'name'         => 'GIB Framework',
-        'version'      => '2.3.3',
+        'version'      => '3.0.0',
         'author'       => 'GIB Framework',
         'opening-type' => 'normal',
     ],

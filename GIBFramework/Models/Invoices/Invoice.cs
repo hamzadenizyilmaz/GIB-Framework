@@ -112,6 +112,10 @@ public sealed class InvoiceLine
 
     public bool VatIncluded { get; set; }
 
+    // Original gross amounts survive serialization, draft edits and repeated tax calculations.
+    public decimal? VatIncludedUnitPrice { get; set; }
+    public decimal? VatIncludedDiscount { get; set; }
+
     public string? VatExemptionCode { get; set; }
 
     public string? WithholdingCode { get; set; }

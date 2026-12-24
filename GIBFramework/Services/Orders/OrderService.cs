@@ -103,8 +103,13 @@ public sealed class OrderService(
         decimal sub = 0, disc = 0, tax = 0, itemCost = 0;
         foreach (var item in items)
         {
-            var qty = Math.Max(0m, item.Quantity);
-            var lineGross = qty * Math.Max(0m, item.UnitPrice);
+            if (item.Quantity is <= 0 or > 999999999m || item.UnitPrice is < 0 or > 999999999999m
+                || item.UnitCost is < 0 or > 999999999999m || item.VatRate is < 0 or > 100)
+                throw new ValidationFailedException("ORDER_LINE", "Miktar, oran veya fiyat geçersiz.", []);
+            var qty = item.Quantity;
+            var lineGross = Tax.TaxEngine.Round(qty * item.UnitPrice);
+            if (item.DiscountAmount < 0 || item.DiscountAmount > lineGross || item.DiscountAmount != Tax.TaxEngine.Round(item.DiscountAmount))
+                throw new ValidationFailedException("ORDER_DISCOUNT", "Geçersiz iskonto.", []);
             var lineDisc = Math.Clamp(item.DiscountAmount, 0m, lineGross);
             var lineNet = Math.Max(0m, lineGross - lineDisc);
             sub += lineGross;
@@ -113,13 +118,23 @@ public sealed class OrderService(
             tax += decimal.Round(lineNet * (Math.Max(0m, item.VatRate) / 100m), 2, MidpointRounding.AwayFromZero);
         }
 
-        var ship = Math.Max(0m, shippingCost);
+        if (sub + tax >= 1_000_000_000_000_000m || itemCost >= 1_000_000_000_000_000m
+            || shippingCost is < 0 or >= 1_000_000_000_000_000m || commissionTotal is < 0 or >= 1_000_000_000_000_000m
+            || explicitCostTotal is < 0 or >= 1_000_000_000_000_000m)
+            throw new ValidationFailedException("ORDER_RANGE", "Sipariş tutarı kayıt sınırını aşıyor.", []);
+        var ship = Tax.TaxEngine.Round(shippingCost);
         var cost = explicitCostTotal > 0 ? explicitCostTotal : itemCost;
         var netExclTax = decimal.Round(sub - disc, 2, MidpointRounding.AwayFromZero);
         var payable = decimal.Round(netExclTax + tax + ship, 2, MidpointRounding.AwayFromZero);
-        var profit = decimal.Round(netExclTax - cost - Math.Max(0m, commissionTotal) - Math.Max(0m, refundAmount), 2, MidpointRounding.AwayFromZero);
+        var profit = decimal.Round(netExclTax - cost - Math.Max(0m, commissionTotal) - NetRefund(refundAmount, payable, netExclTax), 2, MidpointRounding.AwayFromZero);
         return new OrderTotalsResult(decimal.Round(sub, 2), decimal.Round(tax, 2), decimal.Round(disc, 2), decimal.Round(cost, 2), payable, profit);
     }
+
+    // All stored cancellations/returns refund the tax-inclusive amount. Only the net
+    // goods revenue belongs in the profit calculation. Costs and commissions stay booked.
+    private static decimal NetRefund(decimal refund, decimal payable, decimal net)
+        => refund <= 0 || payable <= 0 ? 0m
+            : refund >= payable ? net : decimal.Round(net * refund / payable, 2, MidpointRounding.AwayFromZero);
 
     public async Task<IReadOnlyList<OrderView>> ListAsync(
         Guid tenantId,
@@ -131,11 +146,11 @@ public sealed class OrderService(
         DateTimeOffset? from,
         DateTimeOffset? until,
         CancellationToken ct,
-        bool foreignOnly = false)
+        bool foreignOnly = false, int limit = 300)
     {
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
         await using var cmd = conn.Command("""
-            SELECT TOP (300) * FROM dbo.Orders
+            SELECT TOP (@limit) * FROM dbo.Orders
             WHERE TenantId = @t
               AND (@s IS NULL OR Status = @s)
               AND (@is IS NULL OR InvoiceStatus = @is)
@@ -145,14 +160,14 @@ public sealed class OrderService(
               AND (@from IS NULL OR OrderedAt >= @from)
               AND (@until IS NULL OR OrderedAt <= @until)
               AND (@q IS NULL OR OrderNumber LIKE @q OR CustomerTitle LIKE @q OR CustomerTaxId LIKE @q OR StoreName LIKE @q)
-            ORDER BY OrderedAt DESC
+            ORDER BY OrderedAt DESC, Id DESC
             """);
         cmd.With("@t", tenantId)
             .With("@s", NullIfEmpty(status))
             .With("@is", NullIfEmpty(invoiceStatus))
             .With("@fs", NullIfEmpty(fulfillmentStatus))
             .With("@ch", NullIfEmpty(channel))
-            .With("@for", foreignOnly)
+            .With("@for", foreignOnly).With("@limit", limit)
             .With("@from", from)
             .With("@until", until)
             .With("@q", SqlExtensions.LikePattern(q));
@@ -249,7 +264,7 @@ public sealed class OrderService(
         {
             while (await r.ReadAsync(ct))
             {
-                var orderNo = r.GetNullableString("OrderNumber") ?? r.GetNullableString("ExtId") ?? $"FAT-{r.Get<Guid>("InvoiceId").ToString("N")[..8]}";
+                var orderNo = r.GetNullableString("OrderNumber") ?? r.GetNullableString("ExternalId") ?? $"FAT-{r.Get<Guid>("InvoiceId").ToString("N")[..8]}";
                 candidates.Add((
                     r.GetGuid(0),
                     r.GetString(1),
@@ -296,7 +311,7 @@ public sealed class OrderService(
                 .With("@vkn", content.Customer.TaxId).With("@cus", content.Customer.Title)
                 .With("@mail", content.Customer.Email).With("@tel", content.Customer.Phone)
                 .WithMax("@ship", JsonDefaults.Serialize(shipAddr))
-                .With("@cur", c.Cur).With("@sub", content.Totals.LineExtensionAmount).With("@tax", content.Totals.VatTotal)
+                .With("@cur", c.Cur).With("@sub", content.Totals.LineExtensionAmount + content.Totals.AllowanceTotalAmount).With("@tax", content.Totals.VatTotal)
                 .With("@disc", content.Totals.AllowanceTotalAmount).With("@pay", c.Pay)
                 .WithMax("@items", JsonDefaults.Serialize(items))
                 .WithMax("@hist", JsonDefaults.Serialize(history))
@@ -314,6 +329,8 @@ public sealed class OrderService(
         var now = clock.UtcNow;
         var nextStatus = string.IsNullOrWhiteSpace(status) ? current.Status : status.Trim();
         var nextFulfill = string.IsNullOrWhiteSpace(fulfillmentStatus) ? current.FulfillmentStatus : fulfillmentStatus.Trim();
+        if (current.Status is "Cancelled" or "Returned" && current.Status != nextStatus)
+            throw new ConflictException("ORDER_REFUNDED", "İptal veya iade edilmiş sipariş yeniden açılamaz.");
         var refund = nextStatus is "Cancelled" or "Returned" ? current.PayableAmount : current.RefundAmount;
         var history = current.History.Append(new OrderHistoryEntry(now, "StatusChanged", actor,
             $"Durum: {nextStatus} · Sevkiyat: {nextFulfill}")).ToList();
@@ -338,9 +355,9 @@ public sealed class OrderService(
         {
             try { shipment = await cargoService.GetShipmentAsync(tenantId, shipId, ct); } catch (NotFoundException) { }
         }
-        var carrierSeed = shipment is null
+        var carrierInfo = shipment is null
             ? null
-            : CargoCatalog.All.FirstOrDefault(c => string.Equals(c.Code, shipment.CarrierCode, StringComparison.OrdinalIgnoreCase));
+            : await cargoService.FindCarrierAsync(tenantId, shipment.CarrierCode, ct);
 
         var addr = order.BillingAddress ?? order.ShippingAddress;
         var taxId = !string.IsNullOrWhiteSpace(order.CustomerTaxId) ? order.CustomerTaxId.Trim() : TaxIdentifier.AnonymousConsumer;
@@ -354,8 +371,8 @@ public sealed class OrderService(
             CargoShipmentId = shipment?.Id ?? order.CargoShipmentId,
             DeliveryMode = shipment is not null ? "Cargo" : "Physical",
             CargoCarrierCode = shipment?.CarrierCode,
-            CargoCarrierName = shipment?.CarrierName ?? carrierSeed?.LegalTitle,
-            CargoCarrierTaxId = carrierSeed?.TaxId,
+            CargoCarrierName = shipment?.CarrierName ?? carrierInfo?.LegalTitle,
+            CargoCarrierTaxId = carrierInfo?.TaxId,
             CargoTrackingNumber = shipment?.TrackingNumber,
             Customer = new InvoiceParty
             {
@@ -498,7 +515,7 @@ public sealed class OrderService(
         var cost = HasCol(r, "CostTotal") ? r.Get<decimal>("CostTotal") : 0m;
         var comm = HasCol(r, "CommissionTotal") ? r.Get<decimal>("CommissionTotal") : 0m;
         var refAmt = HasCol(r, "RefundAmount") ? r.Get<decimal>("RefundAmount") : 0m;
-        var profit = decimal.Round((sub - disc) - cost - comm - refAmt, 2, MidpointRounding.AwayFromZero);
+        var profit = decimal.Round((sub - disc) - cost - comm - NetRefund(refAmt, r.Get<decimal>("PayableAmount"), sub - disc), 2, MidpointRounding.AwayFromZero);
 
         return new OrderView(
             r.Get<Guid>("Id"),

@@ -11,7 +11,7 @@ const VIEWS = [
   ['xml', 'filetype-xml', 'UBL-TR / XML'],
   ['pdf', 'filetype-pdf', 'PDF Belgeleri'],
   ['signed', 'patch-check', 'İmzalanmış Belgeler'],
-  ['responses', 'reply-all', 'Uygulama Yanıtları'],
+  ['incoming', 'inbox', 'Gelen Faturalar'],
   ['import', 'upload', 'XML İçe / Dışa Aktar'],
   ['templates', 'layout-text-window-reverse', 'Şablonlar'],
   ['xslt', 'filetype-html', 'XSLT Tasarımları'],
@@ -24,7 +24,7 @@ function DocumentsHubView() {
   const session = useSession();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const view = VIEWS.some(([k]) => k === params.get('view')) ? params.get('view') : 'all';
+  const view = params.get('view') === 'responses' ? 'incoming' : VIEWS.some(([k]) => k === params.get('view')) ? params.get('view') : 'all';
   const [q, setQ] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -60,7 +60,7 @@ function DocumentsHubView() {
       <PageHeader
         icon="folder2-open"
         title="Elektronik Belge Merkezi"
-        subtitle="UBL-TR XML, PDF, XAdES imzalı arşivler, uygulama yanıtları ve XSLT şablonları"
+        subtitle="UBL-TR XML, PDF, XAdES imzalı arşivler, gelen faturalar ve XSLT şablonları"
         actions={session.can('InvoiceFullDocument') && (
           <div className="d-flex flex-wrap gap-2">
             <button type="button" className="btn btn-outline-success" onClick={() => exportArchive('xlsx')}><i className="bi bi-file-earmark-excel me-1" />Excel</button>
@@ -119,7 +119,7 @@ function DocumentsHubView() {
                               </td>
                               <td className="small">{d.documentType}</td>
                               <td><StatusBadge status={d.status} /></td>
-                              <td>{d.hasSignedXml ? <span className="badge text-bg-success"><i className="bi bi-shield-check me-1" />XAdES İmzalı</span> : <span className="badge text-bg-secondary">Taslak</span>}</td>
+                              <td>{d.hasSignedXml ? <span className="badge text-bg-success"><i className="bi bi-shield-check me-1" />XAdES İmzalı</span> : <span className="badge text-bg-secondary">{d.signaturePresent === false ? 'İmza yok' : 'İmza doğrulanmadı'}</span>}</td>
                               <td className="num">{fmtMoney(d.payableAmount, d.currency)}</td>
                               <td className="small">{fmtDate(d.date)}</td>
                               <td className="text-end">
@@ -169,7 +169,7 @@ function DocumentsHubView() {
               <dt className="col-4">Taraf</dt><dd className="col-8 fw-semibold">{detail.partyTitle} ({detail.partyTaxId || '—'})</dd>
               <dt className="col-4">Tür</dt><dd className="col-8">{detail.documentType}</dd>
               <dt className="col-4">Durum</dt><dd className="col-8"><StatusBadge status={detail.status} /></dd>
-              <dt className="col-4">XAdES İmza</dt><dd className="col-8">{detail.hasSignedXml ? 'İmzalı XML Doğrulandı' : 'Taslak / İmzasız'}</dd>
+              <dt className="col-4">XAdES İmza</dt><dd className="col-8">{detail.signaturePresent === false ? 'İmza yok' : detail.hasSignedXml ? 'İmzalı XML' : 'İmza doğrulanmadı'}</dd>
               <dt className="col-4">Tutar</dt><dd className="col-8 fw-semibold">{fmtMoney(detail.payableAmount, detail.currency)}</dd>
               <dt className="col-4">Tarih</dt><dd className="col-8">{fmtDate(detail.date)}</dd>
             </dl>
@@ -196,17 +196,19 @@ function XmlImportPanel() {
   const inspect = async () => {
     setError(null);
     try {
+      setResult(null);
       const res = await api.post('/v3/api/documents-archive/import-xml', { xmlContent, saveAsIncoming });
       setResult(res);
-      toast(res.savedIncomingId ? 'UBL-TR XML doğrulandı ve Gelen Faturalara kaydedildi.' : 'UBL-TR XML başarıyla doğrulandı.');
+      if (!res.valid) return toast.error('Desteklenmeyen belge türü veya eksik belge bilgisi.');
+      toast(res.savedIncomingId ? 'Fatura gelen kutusuna kaydedildi.' : 'Belge alanları okundu. Şema ve imza kontrolü yapılmadı.');
     } catch (err) {
       setError(err);
     }
   };
 
   return (
-    <Card title="UBL-TR XML Doğrulama ve İçe Aktarma" icon="upload"
-      footer={<BusyButton className="btn btn-primary" onClick={inspect}><i className="bi bi-check2-circle me-1" />XML Çözümle ve Doğrula</BusyButton>}>
+    <Card title="UBL-TR XML Önizleme ve İçe Aktarma" icon="upload"
+      footer={<BusyButton className="btn btn-primary" onClick={inspect}><i className="bi bi-check2-circle me-1" />XML Çözümle</BusyButton>}>
       <ErrorAlert error={error} />
       <div className="mb-3">
         <label className="form-label">XML Dosyası Seçin (.xml)</label>

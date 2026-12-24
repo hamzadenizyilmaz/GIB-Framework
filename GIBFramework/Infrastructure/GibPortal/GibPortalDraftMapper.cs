@@ -108,7 +108,7 @@ public static class GibPortalDraftMapper
             ["malHizmet"] = l.Name,
             ["miktar"] = l.Quantity,
             ["birim"] = l.UnitCode,
-            ["birimFiyat"] = Amount(l.UnitPrice),
+            ["birimFiyat"] = Invariant.Number(l.UnitPrice),
             ["fiyat"] = Amount(gross),
             ["iskontoArttm"] = "İskonto",
             ["iskontoOrani"] = gross == 0 ? 0 : decimal.Round(l.DiscountAmount / gross * 100m, 2, MidpointRounding.AwayFromZero),

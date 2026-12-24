@@ -8,6 +8,13 @@ namespace GIBFramework.Services.Documents;
 
 public static class ExportService
 {
+    public const int RowLimit = 10_000;
+    public static void RequireSize(int count)
+    {
+        if (count > RowLimit)
+            throw new ValidationFailedException("EXPORT_LIMIT", $"Dışa aktarım {RowLimit} satırla sınırlı. Filtreyi daraltın.", []);
+    }
+
     private static readonly CultureInfo Tr = CultureInfo.GetCultureInfo("tr-TR");
 
     public static byte[] BuildXlsx(
@@ -333,7 +340,9 @@ public static class ExportService
     private static string EscapeXml(string s)
     {
         if (string.IsNullOrEmpty(s)) return string.Empty;
-        var filtered = new string([.. s.Where(XmlConvert.IsXmlChar)]);
+        var filtered = string.Concat(s.EnumerateRunes()
+            .Where(r => !r.IsBmp || XmlConvert.IsXmlChar((char)r.Value))
+            .Select(r => r.ToString()));
         return System.Net.WebUtility.HtmlEncode(filtered);
     }
 

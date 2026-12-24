@@ -12,7 +12,7 @@ import { InvoiceList } from './pages/InvoiceList.jsx';
 import { InvoiceDetail } from './pages/InvoiceDetail.jsx';
 import { InvoiceForm } from './pages/InvoiceForm.jsx';
 import { Incoming } from './pages/Incoming.jsx';
-import { GibPortal } from './pages/GibPortal.jsx';
+import { GibPortal, EFaturaPortal } from './pages/GibPortal.jsx';
 import { Compliance } from './pages/Compliance.jsx';
 import { TaxOffices } from './pages/TaxOffices.jsx';
 import { Audit } from './pages/Audit.jsx';
@@ -153,6 +153,7 @@ export default function App() {
         <Route path="/invoices/:id/edit" element={<Guard policy="InvoiceCreate"><InvoiceForm /></Guard>} />
         <Route path="/invoices/:id" element={<Guard policy="InvoiceRead"><InvoiceDetail /></Guard>} />
         <Route path="/incoming" element={<Guard policy="IncomingManage"><Incoming /></Guard>} />
+        <Route path="/efatura-portal" element={<Guard policy="GibPortal"><EFaturaPortal /></Guard>} />
         <Route path="/gib-portal" element={<Guard policy="GibPortal"><GibPortal /></Guard>} />
         <Route path="/gib-portal/documents" element={<Guard policy="GibPortal"><GibDocuments /></Guard>} />
         <Route path="/customers" element={<Guard policy="InvoiceRead"><Customers /></Guard>} />

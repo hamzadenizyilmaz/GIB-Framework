@@ -184,8 +184,8 @@ final class Rules
             }
             $clean[] = [
                 'criterion' => $criterion,
-                'value'     => substr($value, 0, 120),
-                'tag'       => substr($tag, 0, 50),
+                'value'     => preg_match('/^.{0,120}/us', $value, $valueMatch) ? $valueMatch[0] : '',
+                'tag'       => preg_match('/^.{0,50}/us', $tag, $tagMatch) ? $tagMatch[0] : '',
             ];
             if (count($clean) >= 50) {
                 break;

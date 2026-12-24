@@ -66,9 +66,9 @@ public static class SwaggerSetup
         {
             o.SwaggerDoc(DocumentName, new OpenApiInfo
             {
-                Title = "GIB Framework v7.0.0 API",
+                Title = $"GIB Framework v{typeof(SwaggerSetup).Assembly.GetName().Version!.ToString(3)} API",
                 Version = "v3",
-                Description = "GIB Framework v7.0.0 Kurumsal ERP, e-Belge, Kargo, Raporlama, Yedekleme ve Güvenlik REST API'si.",
+                Description = $"GIB Framework v{typeof(SwaggerSetup).Assembly.GetName().Version!.ToString(3)} Kurumsal ERP, e-Belge, Kargo, Raporlama, Yedekleme ve Güvenlik REST API'si.",
                 Contact = new OpenApiContact { Name = "Hamza Deniz Yılmaz", Url = new Uri("https://github.com/hamzadenizyilmaz/GIB-Framework") },
             });
             var tagByController = Tags.ToDictionary(t => t.Controller, t => t.Tag, StringComparer.Ordinal);
@@ -80,7 +80,7 @@ public static class SwaggerSetup
                 return $"{(index < 0 ? 99 : index):D2}_{api.RelativePath}_{api.HttpMethod}";
             });
             o.CustomOperationIds(api => api.ActionDescriptor is ControllerActionDescriptor d
-                ? $"{d.ControllerName}_{d.ActionName}"
+                ? $"{d.ControllerName}_{d.ActionName}_{api.HttpMethod}_{string.Concat((api.RelativePath ?? "").Select(c => char.IsLetterOrDigit(c) ? c : '_'))}"
                 : api.ActionDescriptor.EndpointMetadata.OfType<IEndpointNameMetadata>().FirstOrDefault()?.EndpointName);
             o.SupportNonNullableReferenceTypes();
             o.UseAllOfToExtendReferenceSchemas();

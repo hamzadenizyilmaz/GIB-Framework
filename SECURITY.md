@@ -4,8 +4,8 @@
 
 | Sürüm | Güvenlik güncellemesi |
 |---|---|
-| 7.1.0 | Güncel güvenlik düzeltmeleri |
-| 7.0.0 ve öncesi | 7.1.0'a yükseltin |
+| 7.5.0 | Güncel güvenlik düzeltmeleri |
+| 7.5.0 öncesi | 7.5.0'a yükseltin |
 
 ## Açık bildirimi
 

@@ -8,6 +8,8 @@ public sealed class TaxEngine(TaxCatalog catalog)
 {
     public TaxCatalog Catalog => catalog;
 
+    private const decimal MaxAmount = 999_999_999_999_999.99m;
+
     public static decimal Round(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
 
     public IReadOnlyList<TaxIssue> Calculate(Invoice invoice)
@@ -42,7 +44,26 @@ public sealed class TaxEngine(TaxCatalog catalog)
                 issues.Add(new("TAX-UNIT-PRICE", $"{label}: birim fiyat negatif olamaz."));
             }
 
+            if (line.VatIncludedUnitPrice is { } originalPrice)
+            {
+                line.UnitPrice = originalPrice;
+                line.DiscountAmount = line.VatIncludedDiscount ?? 0m;
+                line.VatIncluded = true;
+            }
+
+            if (line.Quantity is <= 0 or > 999999999m || line.UnitPrice is < 0 or > 999999999999m
+                || line.VatRate is < 0 or > 100 || line.DiscountAmount is < 0 or > 999999999999m
+                || Round(line.DiscountAmount) != line.DiscountAmount)
+            {
+                issues.Add(new("TAX-LINE-RANGE", $"{label}: miktar, fiyat, iskonto veya vergi oranı sınır dışında."));
+                return issues;
+            }
             var gross = Round(line.Quantity * line.UnitPrice);
+            if (gross > MaxAmount)
+            {
+                issues.Add(new("TAX-AMOUNT-RANGE", $"{label}: tutar kayıt sınırını aşıyor."));
+                return issues;
+            }
             if (line.DiscountAmount < 0 || line.DiscountAmount > gross)
             {
                 issues.Add(new("TAX-DISCOUNT", $"{label}: iskonto 0 ile satır tutarı arasında olmalıdır."));
@@ -51,6 +72,8 @@ public sealed class TaxEngine(TaxCatalog catalog)
             if (line.VatIncluded && line.VatRate > 0)
             {
 
+                line.VatIncludedUnitPrice = line.UnitPrice;
+                line.VatIncludedDiscount = line.DiscountAmount;
                 var grossInclVat = Round(gross - line.DiscountAmount);
                 var divisor = 1m + (line.VatRate / 100m);
                 line.LineExtensionAmount = Round(grossInclVat / divisor);
@@ -59,7 +82,10 @@ public sealed class TaxEngine(TaxCatalog catalog)
                 {
                     line.DiscountAmount = Round(line.DiscountAmount / divisor);
                 }
-                line.UnitPrice = decimal.Round(line.UnitPrice / divisor, 4, MidpointRounding.AwayFromZero);
+                var netPrice = line.UnitPrice / divisor;
+                if (Round(netPrice * line.Quantity) - line.DiscountAmount != line.LineExtensionAmount)
+                    netPrice = (line.LineExtensionAmount + line.DiscountAmount) / line.Quantity;
+                line.UnitPrice = netPrice;
                 line.VatIncluded = false;
             }
             else
@@ -149,6 +175,8 @@ public sealed class TaxEngine(TaxCatalog catalog)
         totals.TaxInclusiveAmount = totals.TaxExclusiveAmount + totals.VatTotal;
         totals.WithholdingTotal = totals.WithholdingSubtotals.Sum(s => s.TaxAmount);
         totals.PayableAmount = totals.TaxInclusiveAmount - totals.WithholdingTotal;
+        if (totals.TaxInclusiveAmount > MaxAmount || totals.AllowanceTotalAmount > MaxAmount)
+            issues.Add(new("TAX-AMOUNT-RANGE", "Fatura toplamı kayıt sınırını aşıyor."));
         invoice.Totals = totals;
 
         if (invoice.TypeCode is InvoiceTypeCode.SATIS or InvoiceTypeCode.TEVKIFAT or InvoiceTypeCode.ISTISNA)

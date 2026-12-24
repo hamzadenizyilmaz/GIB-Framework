@@ -3,7 +3,7 @@
  * Plugin Name: GIB Framework e-Fatura & e-Arşiv
  * Plugin URI: https://github.com/gibframework
  * Description: WooCommerce siparişlerini GIB Framework paneline imzalı webhook (/v3/api/hooks/{id}) ile aktarır; resmi fatura bağlantısını ve 8 haneli erişim kodunu siparişle eşitler. HPOS (Özel Sipariş Tabloları) uyumludur.
- * Version: 2.3.3
+ * Version: 3.0.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * WC requires at least: 7.0
@@ -14,7 +14,7 @@
 
 defined('ABSPATH') || exit;
 
-define('GIBFRAMEWORK_WOO_VERSION', '2.3.3');
+define('GIBFRAMEWORK_WOO_VERSION', '3.0.0');
 define('GIBFRAMEWORK_WOO_FILE', __FILE__);
 define('GIBFRAMEWORK_WOO_DIR', __DIR__);
 define('GIBFRAMEWORK_WOO_URL', plugin_dir_url(__FILE__));

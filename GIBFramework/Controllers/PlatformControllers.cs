@@ -9,6 +9,7 @@ using GIBFramework.Infrastructure.Providers;
 using GIBFramework.Mapper;
 using GIBFramework.Models.Audit;
 using GIBFramework.Services.Auth;
+using GIBFramework.Services.Compliance;
 using GIBFramework.Services.Incoming;
 using GIBFramework.Services.TaxOffices;
 
@@ -87,7 +88,7 @@ public sealed class TenantsController(ITenantRepository tenants, IAuditTrail aud
         p.Email = CustomersController.Clean(request.Email);
         p.Phone = CustomersController.Clean(request.Phone);
         p.Fax = request.Fax is null ? p.Fax : CustomersController.Clean(request.Fax);
-        p.Website = request.Website is null ? p.Website : CustomersController.Clean(request.Website);
+        p.Website = request.ClearWebsite ? null : request.Website is null ? p.Website : CustomersController.Clean(request.Website);
         p.TradeRegistryNumber = request.TradeRegistryNumber is null ? p.TradeRegistryNumber : CustomersController.Clean(request.TradeRegistryNumber);
         p.MersisNumber = request.MersisNumber is null ? p.MersisNumber : CustomersController.Clean(request.MersisNumber);
         p.IsEFaturaRegistered = request.IsEFaturaRegistered;
@@ -111,7 +112,7 @@ public sealed class TenantsController(ITenantRepository tenants, IAuditTrail aud
 [ApiController]
 [Route("v3/api/taxpayers")]
 [Authorize]
-public sealed class TaxpayersController(ICustomerRepository customers, ITenantContext context) : ControllerBase
+public sealed class TaxpayersController(ICustomerRepository customers, ITenantContext context, EFaturaDirectory directory, ITenantRepository tenants) : ControllerBase
 {
     [HttpPost("identifiers/validate")]
     public IActionResult Validate([FromBody] TaxIdRequest request) =>
@@ -128,13 +129,24 @@ public sealed class TaxpayersController(ICustomerRepository customers, ITenantCo
             throw new ValidationFailedException(error.Code, error.Message, []);
         }
 
-        var card = await customers.GetByTaxIdAsync(context.RequireTenant(), taxId, ct);
+        taxId = taxId.Trim();
+        var tenantId = context.RequireTenant();
+        var card = await customers.GetByTaxIdAsync(tenantId, taxId, ct);
+        var registration = directory.Resolve(taxId, card is { IsActive: true, IsEFaturaRegistered: true });
+        var seller = (await tenants.GetAsync(tenantId, ct) ?? throw new NotFoundException("Firma bulunamadı.")).Profile;
+        var channel = registration.Registered
+            ? seller.IsEFaturaRegistered ? EDocumentType.EFatura : EDocumentType.Undetermined
+            : seller.IsEArchiveRegistered ? EDocumentType.EArsiv : EDocumentType.Undetermined;
         return Ok(new
         {
             taxId,
             inSystem = card is not null,
-            isEFaturaRegistered = card is { IsActive: true, IsEFaturaRegistered: true },
-            documentType = card is { IsActive: true, IsEFaturaRegistered: true } ? EDocumentType.EFatura : EDocumentType.EArsiv,
+            isEFaturaRegistered = registration.Registered,
+            documentType = channel,
+            registration.Source,
+            registration.AsOf,
+            registration.Aliases,
+            title = registration.Title,
             customer = card,
         });
     }
@@ -292,6 +304,7 @@ public sealed class DocumentsController(ISigningCertificateProvider certificates
                 cert.Thumbprint,
                 validFrom = cert.NotBefore,
                 validTo = cert.NotAfter,
+                expired = cert.NotAfter.ToUniversalTime() <= clock.UtcNow.UtcDateTime,
                 daysLeft = CertificateExpiryMonitor.DaysLeft(cert.NotAfter, clock.UtcNow),
             });
         }

@@ -13,7 +13,7 @@ namespace GIBFramework.Controllers;
 public sealed class CargoController(CargoService cargo, IAuditTrail audit, ITenantContext context) : ControllerBase
 {
     [HttpGet("providers/capabilities")]
-    public IActionResult Capabilities() => Ok(cargo.GetCapabilities());
+    public async Task<IActionResult> Capabilities(CancellationToken ct) => Ok(await cargo.GetCapabilitiesAsync(ct));
 
     [HttpGet("carriers")]
     public async Task<IActionResult> Carriers(CancellationToken ct) =>
@@ -132,6 +132,8 @@ public sealed class CargoController(CargoService cargo, IAuditTrail audit, ITena
     [Authorize(Policy = Policies.CargoManage)]
     public async Task<IActionResult> AdvanceStatus(Guid id, [FromBody] AdvanceStatusRequest request, CancellationToken ct)
     {
+        if (string.Equals(request.Status.Trim(), "İptal Edildi", StringComparison.OrdinalIgnoreCase))
+            return await CancelShipment(id, new ReasonRequest(string.IsNullOrWhiteSpace(request.Description) ? "Panelden iptal" : request.Description), ct);
         var updated = await cargo.AdvanceStatusAsync(context.RequireTenant(), id, request.Status, request.Location, request.Description, ct);
         await audit.AppendAsync(new AuditEntry("CARGO_STATUS_UPDATED", "CargoShipment", id.ToString(), Data: new { request.Status }), null, ct);
         return Ok(updated);
@@ -174,7 +176,8 @@ public sealed class CargoController(CargoService cargo, IAuditTrail audit, ITena
     [HttpGet("shipments/export")]
     public async Task<IActionResult> ExportShipments([FromQuery] string format = "xlsx", [FromQuery] string? status = null, [FromQuery] string? q = null, CancellationToken ct = default)
     {
-        var items = await cargo.ListShipmentsAsync(context.RequireTenant(), status, q, ct);
+        var items = await cargo.ListShipmentsAsync(context.RequireTenant(), status, q, ct, ExportService.RowLimit + 1);
+        ExportService.RequireSize(items.Count);
         string[] headers = ["Takip No", "Barkod", "Kargo Firması", "Alıcı", "İl / İlçe", "Desi", "Tutar (TL)", "Durum", "Tarih"];
         await audit.AppendAsync(new AuditEntry("CARGO_EXPORTED", "Cargo", format), null, ct);
         if (string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase))

@@ -15,21 +15,22 @@ function ProductsView() {
   const [params, setParams] = useSearchParams();
   const tab = ['list', 'stock', 'categories', 'units', 'prices', 'taxes'].includes(params.get('tab')) ? params.get('tab') : 'list';
   const [q, setQ] = useState('');
+  const [page, setPage] = useState(0);
   const [detail, setDetail] = useState(null);
   const canEdit = session.can('CatalogManage');
   const { data, loading, error, reload } = useLoad(async () => {
     const [rows, defs] = await Promise.all([
-      api.get('/v3/api/products'),
+      api.get('/v3/api/products?take=101&skip=' + (page * 100) + '&q=' + encodeURIComponent(q.trim())),
       api.get('/v3/api/compliance/tax-definitions').catch(() => ({ vatRates: [20, 10, 1, 0], withholdings: [], exemptions: [] })),
     ]);
     return { rows, defs };
-  }, []);
+  }, [q, page]);
 
   if (loading && !data) return <Spinner />;
   if (error) return <Card title="Ürün kataloğu yüklenemedi"><ErrorAlert error={error} /><BusyButton onClick={reload}>Tekrar dene</BusyButton></Card>;
   const { rows, defs } = data;
   const unitLabel = Object.fromEntries(UNITS);
-  const filtered = rows.filter((p) => !q.trim() || `${p.code || ''} ${p.name}`.toLocaleLowerCase('tr-TR').includes(q.toLocaleLowerCase('tr-TR')));
+  const filtered = rows.slice(0, 100);
 
   const edit = async (p) => {
     const f = await dialogs.form({
@@ -98,7 +99,12 @@ function ProductsView() {
       {tab === 'list' && (
         <>
           <Card title="Ürün ve hizmet arama" className="mb-4">
-            <input className="form-control" placeholder="Kod veya ad ile ara" aria-label="Ara" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="form-control" placeholder="Kod veya ad ile ara" aria-label="Ara" value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+            <div className="d-flex align-items-center gap-2 mt-2">
+              <button className="btn btn-sm btn-outline-secondary" disabled={loading || page === 0} onClick={() => setPage(page - 1)}>Önceki</button>
+              <span>Sayfa {page + 1}</span>
+              <button className="btn btn-sm btn-outline-secondary" disabled={loading || rows.length <= 100} onClick={() => setPage(page + 1)}>Sonraki</button>
+            </div>
           </Card>
           <Card title="Katalog kayıtları" bodyClass="invoice-table-body">
             {filtered.length ? (
@@ -173,7 +179,14 @@ function ProductCatalogExt({ kind, title, label1, label2, canEdit }) {
 
   const add = async () => {
     if (!name.trim()) return;
-    await api.post(`/v3/api/catalog-ext/items/${kind}`, { name, code: kind, data: { detail }, isActive: true });
+    const data = { detail };
+    if (kind === 'StockMovement') {
+      const products = await api.get('/v3/api/products?q=' + encodeURIComponent(name.trim()));
+      const matches = products.filter((p) => [p.code, p.name].includes(name.trim()));
+      if (matches.length !== 1) return toast.error('Tek bir ürünü belirleyen tam ürün kodunu veya adını girin.');
+      data.productId = matches[0].id;
+    }
+    await api.post('/v3/api/catalog-ext/items/' + kind, { name, code: kind, data, isActive: true });
     setName('');
     setDetail('');
     toast('Kayıt eklendi.');

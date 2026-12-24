@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using GIBFramework.Base.Extensions;
+using GIBFramework.Middleware;
 using GIBFramework.Models.Audit;
 using GIBFramework.Services.Security;
 
@@ -10,7 +12,8 @@ namespace GIBFramework.Controllers;
 [Authorize(Policy = Policies.SecurityManage)]
 public sealed class SecurityShieldController(
     SecurityShieldService shield,
-    GIBFramework.Middleware.IpAccessPolicy ipAccess,
+    IpAccessPolicy ipAccess,
+    AppOptions appOptions,
     IAuditTrail audit,
     ITenantContext context) : ControllerBase
 {
@@ -22,8 +25,12 @@ public sealed class SecurityShieldController(
         return Ok(new
         {
             settings = shield.GetSettings(),
-            callerIp = caller?.MapToIPv4().ToString(),
+            callerIp = IpAccessPolicy.FormatAddress(caller),
             callerIsLocal = shield.IsLocalOrLan(caller, false),
+            callerIsLoopback = shield.IsLocalOrLan(caller, true),
+            callerAllowedByIpList = ipAccess.IsExplicitlyAllowed(caller),
+            platformIpAccessEnabled = ipAccess.GetSettings(null).Enabled,
+            exemptPublicInvoiceFromIpList = appOptions.ExemptPublicInvoiceFromIpList,
             bans = await shield.ListBansAsync(ct),
         });
     }
@@ -53,7 +60,8 @@ public sealed class SecurityShieldController(
             null,
             null,
             context.RequireUser(),
-            ct);
+            ct,
+            HttpContext.Connection.RemoteIpAddress);
         await audit.AppendActorAsync(context.TenantId ?? Guid.Empty,
             new AuditEntry("IP_BANNED_MANUAL", "Security", record.IpAddress, Data: record), ct);
         return Ok(record);

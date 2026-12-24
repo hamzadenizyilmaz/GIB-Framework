@@ -56,7 +56,7 @@ public sealed class SecurityShieldService
     private static readonly SecurityShieldSettings DefaultSettings = new(
         OnlyLocalMode: true,
         StrictLoopbackOnly: false,
-        AllowPublicInvoiceLinksInOnlyLocal: false,
+        AllowPublicInvoiceLinksInOnlyLocal: true,
         AntiWebCopyEnabled: true,
         AutoBanEnabled: true,
         AutoBanThreshold: 12,
@@ -170,12 +170,20 @@ public sealed class SecurityShieldService
         return list;
     }
 
-    public async Task<SecurityIpBan> BanAsync(string rawIp, string reason, string category, bool permanent, int? durationMinutes, string? lastPath, string? ua, string actor, CancellationToken ct)
+    public async Task<SecurityIpBan> BanAsync(
+        string rawIp, string reason, string category, bool permanent, int? durationMinutes,
+        string? lastPath, string? ua, string actor, CancellationToken ct, IPAddress? callerIp = null)
     {
         if (!IPAddress.TryParse(rawIp?.Trim(), out var parsed))
             throw new ValidationFailedException("IP_INVALID", "Geçersiz IP adresi.", []);
 
         var ip = FormatIp(parsed)!;
+        if (IsLocalOrLan(parsed, loopbackOnly: true))
+            throw new ValidationFailedException("SELF_BAN_FORBIDDEN", "Yerel loopback (127.0.0.1 / ::1) adresi yasaklanamaz.", []);
+
+        var callerFormatted = FormatIp(callerIp);
+        if (callerFormatted is not null && string.Equals(callerFormatted, ip, StringComparison.OrdinalIgnoreCase))
+            throw new ValidationFailedException("SELF_BAN_FORBIDDEN", "Kendi mevcut IP adresinizi yasaklayamazsınız; aksi halde erişiminiz kesilir.", []);
         var now = clock.UtcNow;
         var until = permanent ? (DateTimeOffset?)null : now.AddMinutes(Math.Clamp(durationMinutes ?? settings.AutoBanMinutes, 5, 525600));
         var record = new SecurityIpBan(ip, Truncate(reason, 400)!, Truncate(category, 40)!, 1, Truncate(lastPath, 300), Truncate(ua, 300), permanent, until, Truncate(actor, 100)!, now);

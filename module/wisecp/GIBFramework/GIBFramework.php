@@ -4,7 +4,7 @@ use GibFramework\Wisecp\Config;
 use GibFramework\Wisecp\Queue;
 
 if (!defined('GIBFRAMEWORK_WISECP_VERSION')) {
-    define('GIBFRAMEWORK_WISECP_VERSION', '2.3.3');
+    define('GIBFRAMEWORK_WISECP_VERSION', '3.0.0');
 }
 
 require_once __DIR__ . '/lib/Config.php';
@@ -18,7 +18,7 @@ require_once __DIR__ . '/lib/Queue.php';
  */
 class GIBFramework extends AddonModule
 {
-    public $version = '2.3.3';
+    public $version = '3.0.0';
 
     function __construct()
     {

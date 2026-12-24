@@ -18,6 +18,7 @@ public sealed class CargoService(
     SqlConnectionFactory connections,
     ICustomerRepository customers,
     ITenantRepository tenants,
+    CargoCatalogStore catalog,
     KargonomiClient kargonomi,
     DirectCarrierApiClient directCarriers,
     MessagingSettingsService messagingSettings,
@@ -29,33 +30,40 @@ public sealed class CargoService(
 {
     private IDataProtector Protector => dataProtection.CreateProtector("GIBFramework.CargoCredentials.v1");
 
-    public IReadOnlyList<ShippingProviderCapability> GetCapabilities() => CargoCatalog.Capabilities;
+    public Task<IReadOnlyList<ShippingProviderCapability>> GetCapabilitiesAsync(CancellationToken ct) =>
+        catalog.GetCapabilitiesAsync(ct);
+
+    public async Task<CargoCarrierView?> FindCarrierAsync(Guid tenantId, string? code, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return null;
+        await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
+        var found = (await ReadCarriersAsync(conn, tenantId, ct))
+            .FirstOrDefault(c => string.Equals(c.Code, code.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (found is not null) return found;
+        var def = await catalog.FindAsync(code, ct);
+        return def is { IsActive: true }
+            ? new CargoCarrierView(Guid.Empty, def.Code, def.BrandName, def.LegalTitle, def.TaxOffice, def.TaxId, def.Website,
+                def.IsAggregator, true, def.IsDefault, def.ApiBaseUrl, null, false, null, clock.UtcNow)
+            : null;
+    }
 
     public async Task EnsureCarriersSeededAsync(Guid tenantId, string actor, bool syncCustomers, CancellationToken ct)
     {
         var now = clock.UtcNow;
+        var definitions = await catalog.GetAllAsync(ct);
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
 
-        var removedIn = string.Join(", ", CargoCatalog.RemovedCarrierCodes.Select((_, idx) => $"@rm{idx}"));
-        await using (var del = conn.Command($"DELETE FROM dbo.CargoCarriers WHERE TenantId = @t AND Code IN ({removedIn})"))
-        {
-            del.With("@t", tenantId);
-            for (var idx = 0; idx < CargoCatalog.RemovedCarrierCodes.Length; idx++)
-                del.With($"@rm{idx}", CargoCatalog.RemovedCarrierCodes[idx]);
-            await del.ExecuteNonQueryAsync(ct);
-        }
-
-        await using (var ren = conn.Command("""
-            UPDATE dbo.CargoCarriers SET BrandName = N'Kargonomi', UpdatedAt = @at
-            WHERE TenantId = @t AND Code = 'Kargonomi' AND BrandName <> N'Kargonomi';
-            UPDATE dbo.CargoCarriers SET BrandName = N'Navlungo', UpdatedAt = @at
-            WHERE TenantId = @t AND Code = 'Navlungo' AND BrandName <> N'Navlungo';
+        await using (var del = conn.Command("""
+            DELETE cc
+            FROM dbo.CargoCarriers cc
+            INNER JOIN dbo.CargoCarrierDefinitions d ON d.Code = cc.Code
+            WHERE cc.TenantId = @t AND d.IsActive = 0;
             """))
         {
-            await ren.With("@t", tenantId).With("@at", now).ExecuteNonQueryAsync(ct);
+            await del.With("@t", tenantId).ExecuteNonQueryAsync(ct);
         }
 
-        foreach (var c in CargoCatalog.All)
+        foreach (var c in definitions.Where(d => d.IsActive))
         {
             await using var cmd = conn.Command("""
                 IF NOT EXISTS (SELECT 1 FROM dbo.CargoCarriers WHERE TenantId = @t AND Code = @code)
@@ -69,10 +77,11 @@ public sealed class CargoService(
             await cmd.With("@id", Guid.CreateVersion7(now)).With("@t", tenantId).With("@code", c.Code)
                 .With("@brand", c.BrandName).With("@title", c.LegalTitle).With("@vd", c.TaxOffice)
                 .With("@vkn", c.TaxId).With("@web", c.Website).With("@agg", c.IsAggregator)
-                .With("@def", c.IsDefault).With("@api", c.ApiBaseUrl).With("@at", now)
+                .With("@def", false).With("@api", c.ApiBaseUrl).With("@at", now)
                 .ExecuteNonQueryAsync(ct);
         }
 
+        await NormalizeDefaultAsync(conn, tenantId, null, ct);
         if (syncCustomers)
         {
             await SyncCarriersToCustomersAsync(conn, tenantId, actor, now, ct);
@@ -113,17 +122,38 @@ public sealed class CargoService(
         return await ReadCarriersAsync(conn, tenantId, ct);
     }
 
+    private static async Task NormalizeDefaultAsync(SqlConnection conn, Guid tenantId, SqlTransaction? tx, CancellationToken ct)
+    {
+        await using var cmd = conn.Command("""
+            DECLARE @preferred uniqueidentifier;
+            SELECT TOP (1) @preferred = Id FROM dbo.CargoCarriers WITH (UPDLOCK,HOLDLOCK)
+            WHERE TenantId = @t AND IsEnabled = 1
+            ORDER BY IsDefault DESC, IsAggregator DESC, Code;
+            UPDATE dbo.CargoCarriers SET IsDefault = CASE WHEN Id = @preferred THEN 1 ELSE 0 END
+            WHERE TenantId = @t AND IsDefault <> CASE WHEN Id = @preferred THEN 1 ELSE 0 END;
+            """, tx);
+        await cmd.With("@t", tenantId).ExecuteNonQueryAsync(ct);
+    }
+
+    private async Task<HashSet<string>> EnabledAsync(Guid tenantId, CancellationToken ct)
+    {
+        await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
+        return (await ReadCarriersAsync(conn, tenantId, ct)).Where(x => x.IsEnabled)
+            .Select(x => x.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
     public async Task<CargoCarrierView> UpdateCarrierAsync(Guid tenantId, string code, UpdateCargoCarrierRequest req, string actor, CancellationToken ct)
     {
-        if (CargoCatalog.IsExcludedCarrier(code))
+        if (await catalog.IsExcludedCarrierAsync(code, ct))
             throw new ValidationFailedException("CARGO_CARRIER_EXCLUDED", $"'{code}' kargo firması sistemden kaldırılmıştır ve yapılandırılamaz.", []);
 
         await EnsureCarriersSeededAsync(tenantId, actor, syncCustomers: false, ct);
         var now = clock.UtcNow;
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-        if (req.IsDefault)
+        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
+        if (req.IsDefault && req.IsEnabled)
         {
-            await using var clr = conn.Command("UPDATE dbo.CargoCarriers SET IsDefault = 0 WHERE TenantId = @t");
+            await using var clr = conn.Command("UPDATE dbo.CargoCarriers SET IsDefault = 0 WHERE TenantId = @t", tx);
             await clr.With("@t", tenantId).ExecuteNonQueryAsync(ct);
         }
 
@@ -145,12 +175,14 @@ public sealed class CargoService(
                    SettingsJson = COALESCE(@sj, SettingsJson),
                    UpdatedAt = @at
              WHERE TenantId = @t AND Code = @code;
-            """);
+            """, tx);
         await cmd.With("@title", req.LegalTitle.Trim()).With("@vd", req.TaxOffice?.Trim()).With("@vkn", req.TaxId?.Trim())
-            .With("@en", req.IsEnabled).With("@def", req.IsDefault).With("@api", req.ApiBaseUrl?.Trim())
+            .With("@en", req.IsEnabled).With("@def", req.IsDefault && req.IsEnabled).With("@api", req.ApiBaseUrl?.Trim())
             .With("@acc", req.AccountCode?.Trim()).WithMax("@k", protKey).WithMax("@s", protSec).WithMax("@sj", settingsJson)
             .With("@at", now).With("@t", tenantId).With("@code", code).ExecuteNonQueryAsync(ct);
 
+        await NormalizeDefaultAsync(conn, tenantId, tx, ct);
+        await tx.CommitAsync(ct);
         await SyncCarriersToCustomersAsync(conn, tenantId, actor, now, ct);
         return (await ReadCarriersAsync(conn, tenantId, ct)).First(c => c.Code == code);
     }
@@ -188,7 +220,7 @@ public sealed class CargoService(
             ReceiverAddress: string.IsNullOrWhiteSpace(req.ReceiverAddress) || req.ReceiverAddress.Trim().Length < 10
                 ? $"{req.District ?? "Merkez"} Mahallesi {req.City} Merkez Adres"
                 : req.ReceiverAddress.Trim(),
-            WeightKg: Math.Max(0.5m, req.WeightKg),
+            WeightKg: req.WeightKg,
             Desi: Math.Max(0.5m, req.Desi),
             PackageCount: Math.Max(1, req.Packages?.Count ?? req.PackageCount),
             ReceiverEmail: req.ReceiverEmail,
@@ -217,7 +249,7 @@ public sealed class CargoService(
 
     public async Task<CarrierResourcesResult> FetchCarrierResourcesAsync(Guid tenantId, string code, FetchCarrierResourcesRequest? overrideReq, string actor, CancellationToken ct)
     {
-        if (CargoCatalog.IsExcludedCarrier(code))
+        if (await catalog.IsExcludedCarrierAsync(code, ct))
             return new CarrierResourcesResult(false, "none", [], $"'{code}' taşıyıcısı sistemden kaldırılmıştır.");
 
         await EnsureCarriersSeededAsync(tenantId, actor, syncCustomers: false, ct);
@@ -231,13 +263,13 @@ public sealed class CargoService(
         if (string.Equals(code, "Kargonomi", StringComparison.OrdinalIgnoreCase))
             return await kargonomi.ListWarehousesAsync(effectiveKey, effectiveUrl, ct);
 
-        var seed = CargoCatalog.All.FirstOrDefault(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase));
-        return await directCarriers.FetchResourcesAsync(code, seed?.BrandName ?? code, effectiveUrl ?? seed?.ApiBaseUrl, effectiveAcc, effectiveKey, effectiveSec, ct);
+        var carrier = await FindCarrierAsync(tenantId, code, ct);
+        return await directCarriers.FetchResourcesAsync(code, carrier?.BrandName ?? code, effectiveUrl ?? carrier?.ApiBaseUrl, effectiveAcc, effectiveKey, effectiveSec, ct);
     }
 
     public async Task<(bool Connected, int? HttpStatus, string Message)> TestCarrierAsync(Guid tenantId, string code, string actor, CancellationToken ct)
     {
-        if (CargoCatalog.IsExcludedCarrier(code))
+        if (await catalog.IsExcludedCarrierAsync(code, ct))
             return (false, 400, $"'{code}' taşıyıcısı sistemden kaldırılmıştır.");
 
         await EnsureCarriersSeededAsync(tenantId, actor, syncCustomers: false, ct);
@@ -270,6 +302,9 @@ public sealed class CargoService(
                 throw new ProviderUnavailableException(res.ErrorMessage ?? "Kargonomi takip sorgusu başarısız oldu.");
 
             var nextStatus = string.IsNullOrWhiteSpace(res.Status) ? current.Status : res.Status;
+            if (nextStatus == "İptal Edildi")
+                return await ApplyCancellationAsync(tenantId, id, current, res.Note ?? nextStatus, "Kargonomi", "Taşıyıcı iptali", ct);
+            if (current.Status == "İptal Edildi") return current;
             var history = AppendMovementIfChanged(current.History, now, nextStatus, "Kargonomi API", res.Note ?? nextStatus);
 
             await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
@@ -319,7 +354,7 @@ public sealed class CargoService(
 
     public async Task<CargoShipmentView> CreateShipmentAsync(Guid tenantId, CreateCargoShipmentRequest req, string actor, CancellationToken ct)
     {
-        if (CargoCatalog.IsExcludedCarrier(req.CarrierCode))
+        if (await catalog.IsExcludedCarrierAsync(req.CarrierCode, ct))
             throw new ValidationFailedException("CARGO_CARRIER_EXCLUDED", $"'{req.CarrierCode}' kargo firması sistemden kaldırılmıştır ve yeni gönderi oluşturulamaz.", []);
 
         await EnsureCarriersSeededAsync(tenantId, actor, syncCustomers: false, ct);
@@ -328,7 +363,13 @@ public sealed class CargoService(
 
         var useKargonomi = req.UseKargonomi || string.Equals(req.CarrierCode, "Kargonomi", StringComparison.OrdinalIgnoreCase);
         var carrierCode = string.IsNullOrWhiteSpace(req.CarrierCode) ? "Kargonomi" : req.CarrierCode.Trim();
-        var carrierName = CargoCatalog.All.FirstOrDefault(c => string.Equals(c.Code, carrierCode, StringComparison.OrdinalIgnoreCase))?.BrandName ?? carrierCode;
+        var enabled = await EnabledAsync(tenantId, ct);
+        if (!enabled.Contains(carrierCode) || (useKargonomi && !enabled.Contains("Kargonomi")))
+            throw new ValidationFailedException("CARGO_DISABLED", "Etkin bir taşıyıcı seçin.", []);
+        if (req.WeightKg <= 0 || req.PackageCount is < 1 or > 1000
+            || req.Packages is { Count: > 0 } packs && (packs.Count != req.PackageCount || packs.Any(p => p.WeightKg <= 0)))
+            throw new ValidationFailedException("CARGO_PACKAGES", "Paket sayısını ve fiziksel ağırlıkları kontrol edin.", []);
+        var carrierName = (await FindCarrierAsync(tenantId, carrierCode, ct))?.BrandName ?? carrierCode;
 
         IReadOnlyList<CargoQuote> quotes = [];
         string? extId = null;
@@ -359,11 +400,13 @@ public sealed class CargoService(
             var cmp = await kargonomi.ComparePricesAsync(kCreds.ApiKey, kUrl, kShipmentId, ct, kSettings.PricesIncludeVat, kSettings.VatRate);
             quotes = cmp.Quotes;
 
+            var eligible = quotes.Where(q => q.Available && q.PriceInclVat > 0 && enabled.Contains(q.CarrierCode));
             var chosenQuote = req.SelectCheapest
-                ? quotes.FirstOrDefault(q => q.Available && q.PriceInclVat is > 0)
-                : quotes.FirstOrDefault(q => q.Available && (string.Equals(q.ProviderId, req.SelectedProviderId, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(q.CarrierCode, carrierCode, StringComparison.OrdinalIgnoreCase)))
-                  ?? quotes.FirstOrDefault(q => q.Available && q.PriceInclVat is > 0);
+                ? eligible.OrderBy(q => q.PriceInclVat).FirstOrDefault()
+                : eligible.FirstOrDefault(q => string.Equals(q.CarrierCode, carrierCode, StringComparison.OrdinalIgnoreCase)
+                    && (string.IsNullOrWhiteSpace(req.SelectedProviderId) || q.ProviderId == req.SelectedProviderId));
+            if (chosenQuote is null && !req.SaveAsDraft)
+                throw new ConflictException("CARGO_QUOTE_CHANGED", "Etkin taşıyıcı ve teklif eşleşmedi. Teklifleri yenileyin.");
 
             if (chosenQuote is not null)
             {
@@ -380,8 +423,8 @@ public sealed class CargoService(
             }
             else
             {
-                var providerIdToConfirm = req.SelectCheapest ? "-1" : (req.SelectedProviderId ?? chosenQuote?.ProviderId ?? carrierCode);
-                var confirm = await kargonomi.ConfirmShippingPriceAsync(kCreds.ApiKey, kUrl, kShipmentId, providerIdToConfirm, req.SelectCheapest, ct);
+                var providerIdToConfirm = chosenQuote!.ProviderId;
+                var confirm = await kargonomi.ConfirmShippingPriceAsync(kCreds.ApiKey, kUrl, kShipmentId, providerIdToConfirm, false, ct);
                 if (!confirm.Succeeded)
                 {
                     throw new ProviderUnavailableException(confirm.ErrorMessage ?? "Kargonomi fiyat onayı başarısız oldu.");
@@ -580,24 +623,37 @@ public sealed class CargoService(
             cancelNote = "Taslak gönderi yerel olarak iptal edildi.";
         }
 
+        return await ApplyCancellationAsync(tenantId, id, current, reason, actor, cancelNote, ct);
+    }
+
+    private async Task<CargoShipmentView> ApplyCancellationAsync(Guid tenantId, Guid id, CargoShipmentView current,
+        string reason, string actor, string cancelNote, CancellationToken ct)
+    {
+        if (current.Status == "İptal Edildi") return current;
+        if (current.Status == "Teslim Edildi")
+            throw new ConflictException("CARGO_CANCEL_FORBIDDEN", "Teslim edilmiş gönderi iptal edilemez.");
         var now = clock.UtcNow;
         var cleanReason = string.IsNullOrWhiteSpace(reason) ? "Kullanıcı talebi" : reason.Trim();
         var history = current.History.Append(new CargoMovement(now, "İptal Edildi", current.ReceiverCity, $"{cancelNote} ({cleanReason})")).ToList();
 
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
+        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
         await using var cmd = conn.Command("""
             UPDATE dbo.CargoShipments
                SET Status = N'İptal Edildi',
                    CancellationReason = @rsn,
                    TrackingHistoryJson = @h,
                    UpdatedAt = @at
-             WHERE Id = @id AND TenantId = @t;
-            """);
-        await cmd.With("@rsn", cleanReason).WithMax("@h", JsonDefaults.Serialize(history)).With("@at", now).With("@id", id).With("@t", tenantId).ExecuteNonQueryAsync(ct);
+             WHERE Id = @id AND TenantId = @t AND Status = @old;
+            """, tx);
+        var changed = await cmd.With("@old", current.Status).With("@rsn", cleanReason).WithMax("@h", JsonDefaults.Serialize(history)).With("@at", now).With("@id", id).With("@t", tenantId).ExecuteNonQueryAsync(ct);
+
+        if (changed != 1)
+            throw new ConflictException("CARGO_STATE_CHANGED", "Gönderinin durumu değişti. Yeniden yükleyin.");
 
         if (current.OrderId is { } oid)
         {
-            await using var clearOrd = conn.Command("UPDATE dbo.Orders SET CargoShipmentId = NULL, FulfillmentStatus = 'Unfulfilled', UpdatedAt = @at WHERE Id = @oid AND TenantId = @t AND CargoShipmentId = @sid");
+            await using var clearOrd = conn.Command("UPDATE dbo.Orders SET CargoShipmentId = NULL, FulfillmentStatus = 'Unfulfilled', UpdatedAt = @at WHERE Id = @oid AND TenantId = @t AND CargoShipmentId = @sid", tx);
             await clearOrd.With("@at", now).With("@oid", oid).With("@t", tenantId).With("@sid", id).ExecuteNonQueryAsync(ct);
         }
 
@@ -609,7 +665,7 @@ public sealed class CargoService(
                     (Id, TenantId, CustomerId, CustomerTaxId, CustomerTitle, EntryDate, Kind, ReferenceType, ReferenceId, Description, Debit, Credit, Currency, CreatedBy, CreatedAt)
                 VALUES
                     (@lid, @t, NULL, NULL, @ct, @dt, 'KargoIptal', 'CargoShipment', @sid, @desc, 0, @cred, 'TRY', @by, @at);
-                """);
+                """, tx);
             await rev.With("@lid", Guid.CreateVersion7(now)).With("@t", tenantId).With("@ct", current.CarrierName)
                 .With("@dt", TurkeyTime.ToTurkey(now).Date).With("@sid", current.TrackingNumber ?? id.ToString("N")[..10])
                 .With("@desc", $"Kargo gönderi iptali iadesi ({current.TrackingNumber ?? id.ToString("N")[..10]} · {cleanReason})")
@@ -617,6 +673,7 @@ public sealed class CargoService(
                 .ExecuteNonQueryAsync(ct);
         }
 
+        await tx.CommitAsync(ct);
         return await GetShipmentAsync(tenantId, id, ct);
     }
 
@@ -655,6 +712,7 @@ public sealed class CargoService(
                 await updTrk.With("@trk", track.Trim()).With("@at", clock.UtcNow).With("@id", sid).With("@t", tenantId).ExecuteNonQueryAsync(ct);
                 existing = await GetShipmentAsync(tenantId, sid, ct);
             }
+            if (existing.Status == "İptal Edildi") return true;
             var last = existing.History.LastOrDefault();
 
             if (last is null || !string.Equals(last.Status, mapped, StringComparison.OrdinalIgnoreCase) || !string.Equals(last.Location, "Kargonomi Webhook", StringComparison.Ordinal))
@@ -669,17 +727,18 @@ public sealed class CargoService(
         return true;
     }
 
-    public async Task<IReadOnlyList<CargoShipmentView>> ListShipmentsAsync(Guid tenantId, string? status, string? q, CancellationToken ct)
+    public async Task<IReadOnlyList<CargoShipmentView>> ListShipmentsAsync(Guid tenantId, string? status, string? q, CancellationToken ct, int take = 250)
     {
+        await catalog.GetAllAsync(ct);
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
         await using var cmd = conn.Command("""
-            SELECT TOP (250) * FROM dbo.CargoShipments
+            SELECT TOP (@take) * FROM dbo.CargoShipments
             WHERE TenantId = @t
               AND (@s IS NULL OR Status = @s)
               AND (@q IS NULL OR ReceiverName LIKE @q OR TrackingNumber LIKE @q OR Barcode LIKE @q OR CarrierName LIKE @q OR ExternalShipmentId LIKE @q)
-            ORDER BY CreatedAt DESC
+            ORDER BY CreatedAt DESC, Id DESC
             """);
-        cmd.With("@t", tenantId).With("@s", string.IsNullOrWhiteSpace(status) ? null : status.Trim()).With("@q", SqlExtensions.LikePattern(q));
+        cmd.With("@take", take).With("@t", tenantId).With("@s", string.IsNullOrWhiteSpace(status) ? null : status.Trim()).With("@q", SqlExtensions.LikePattern(q));
         var list = new List<CargoShipmentView>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct)) list.Add(ReadShipment(r));
@@ -688,6 +747,7 @@ public sealed class CargoService(
 
     public async Task<CargoShipmentView> GetShipmentAsync(Guid tenantId, Guid id, CancellationToken ct)
     {
+        await catalog.GetAllAsync(ct);
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
         await using var cmd = conn.Command("SELECT * FROM dbo.CargoShipments WHERE Id = @id AND TenantId = @t");
         cmd.With("@id", id).With("@t", tenantId);
@@ -700,6 +760,9 @@ public sealed class CargoService(
     {
         var current = await GetShipmentAsync(tenantId, id, ct);
         var now = clock.UtcNow;
+        if (nextStatus == "İptal Edildi")
+            return await ApplyCancellationAsync(tenantId, id, current, description, location, "Gönderi hareketi", ct);
+        if (current.Status == "İptal Edildi") return current;
         var history = current.History.Append(new CargoMovement(now, nextStatus, location, description)).ToList();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
         await using var cmd = conn.Command("UPDATE dbo.CargoShipments SET Status = @s, TrackingHistoryJson = @h, UpdatedAt = @at WHERE Id = @id AND TenantId = @t");
@@ -801,11 +864,13 @@ public sealed class CargoService(
 
     public async Task<CargoReturnCodeView> CreateReturnCodeAsync(Guid tenantId, CreateCargoReturnCodeRequest req, string actor, CancellationToken ct)
     {
-        if (CargoCatalog.IsExcludedCarrier(req.CarrierCode))
+        if (await catalog.IsExcludedCarrierAsync(req.CarrierCode, ct))
             throw new ValidationFailedException("CARGO_CARRIER_EXCLUDED", $"'{req.CarrierCode}' kargo firması sistemden kaldırılmıştır.", []);
 
         await EnsureCarriersSeededAsync(tenantId, actor, syncCustomers: false, ct);
-        var carrierName = CargoCatalog.All.FirstOrDefault(c => c.Code == req.CarrierCode)?.BrandName ?? req.CarrierCode;
+        if (!(await EnabledAsync(tenantId, ct)).Contains(req.CarrierCode))
+            throw new ValidationFailedException("CARGO_DISABLED", "Etkin bir taşıyıcı seçin.", []);
+        var carrierName = (await FindCarrierAsync(tenantId, req.CarrierCode, ct))?.BrandName ?? req.CarrierCode;
         var now = clock.UtcNow;
         var id = Guid.CreateVersion7(now);
         var prefix = req.CarrierCode[..Math.Min(3, req.CarrierCode.Length)].ToUpperInvariant();
@@ -907,7 +972,7 @@ public sealed class CargoService(
         var trackingCode = !string.IsNullOrWhiteSpace(shipment.TrackingNumber)
             ? shipment.TrackingNumber
             : !string.IsNullOrWhiteSpace(shipment.Barcode) ? shipment.Barcode : shipment.ExternalShipmentId;
-        var trackingUrl = shipment.TrackingUrl ?? CargoCatalog.BuildTrackingUrl(shipment.CarrierCode, trackingCode);
+        var trackingUrl = shipment.TrackingUrl ?? await catalog.BuildTrackingUrlAsync(shipment.CarrierCode, trackingCode, ct);
 
         if (string.IsNullOrWhiteSpace(trackingCode))
             return new CargoNotificationResult(false, false, "Gönderi için henüz takip numarası veya barkod atanmadığı için bildirim gönderilemedi.");
@@ -1074,7 +1139,7 @@ public sealed class CargoService(
         return list;
     }
 
-    private static CargoShipmentView ReadShipment(SqlDataReader r)
+    private CargoShipmentView ReadShipment(SqlDataReader r)
     {
         var carrierCode = r.Get<string>("CarrierCode");
         var trackingNumber = r.GetNullableString("TrackingNumber");
@@ -1119,7 +1184,7 @@ public sealed class CargoService(
             HasCol(r, "LabelMimeType") ? r.GetNullableString("LabelMimeType") : null,
             HasCol(r, "LabelFetchedAt") ? r.GetNullableDateTimeOffset("LabelFetchedAt") : null,
             HasCol(r, "RemoteStatus") ? r.GetNullableString("RemoteStatus") : null,
-            CargoCatalog.BuildTrackingUrl(carrierCode, trackingNumber ?? r.GetNullableString("Barcode")),
+            catalog.BuildTrackingUrlCached(carrierCode, trackingNumber ?? r.GetNullableString("Barcode")),
             HasCol(r, "ReceiverEmail") ? r.GetNullableString("ReceiverEmail") : null,
             HasCol(r, "NotificationSentAt") ? r.GetNullableDateTimeOffset("NotificationSentAt") : null);
     }

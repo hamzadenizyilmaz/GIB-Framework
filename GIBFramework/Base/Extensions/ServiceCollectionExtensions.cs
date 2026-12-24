@@ -174,6 +174,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => JsonRuleSetLoader.LoadFromDirectory(seedRoot, sp.GetRequiredService<RuleEvaluatorRegistry>()));
         services.AddSingleton(_ => TaxCatalogLoader.LoadFromDirectory(seedRoot));
         services.AddSingleton<RuleReviewStore>();
+        var efatura = services.AddOptionsInstance<EFaturaOptions>(configuration, EFaturaOptions.Section);
+        EFaturaOptions.ValidateEndpoints(efatura);
+        services.AddSingleton<EFaturaDirectory>();
+        services.AddHostedService(sp => sp.GetRequiredService<EFaturaDirectory>());
         services.AddSingleton<ComplianceEngine>();
         services.AddSingleton<TaxEngine>();
         services.AddSingleton<UblInvoiceWriter>();
@@ -264,6 +268,17 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<GibPortalClient>();
         services.AddSingleton<GibPortalSessionStore>();
         services.AddScoped<GibPortalService>();
+
+        services.AddHttpClient(EFaturaPortalClient.HttpClientName, c =>
+        {
+            c.DefaultRequestHeaders.Accept.ParseAdd("*/*");
+            c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("tr,en-US;q=0.9,en;q=0.8");
+            c.DefaultRequestHeaders.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; GIBFramework/1.0)");
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddSingleton<EFaturaPortalClient>();
+        services.AddSingleton<EFaturaPortalSessionStore>();
+        services.AddScoped<EFaturaPortalService>();
 
         services.AddHttpClient(nameof(LegalSourceWatcher), c =>
         {
@@ -363,6 +378,7 @@ public static class ServiceCollectionExtensions
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
         services.AddSingleton<BackupStorageAdapters>();
         services.AddScoped<BackupService>();
+        services.AddSingleton<CargoCatalogStore>();
         services.AddSingleton<KargonomiClient>();
         services.AddSingleton<DirectCarrierApiClient>();
         services.AddScoped<CargoService>();

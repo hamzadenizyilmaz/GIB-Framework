@@ -23,7 +23,8 @@ public sealed class ComplianceEngine(RuleSet ruleSet, RuleEvaluatorRegistry regi
         var active = new List<LegalRule>();
         foreach (var rule in ruleSet.EffectiveOn(context.DocumentDate))
         {
-            if (reviews.IsApproved(rule) || options.AllowUnapprovedRules)
+            var isCoreStatutoryValidation = rule.Kind is "Vuk230RequiredFields" or "IssuancePeriod";
+            if (reviews.IsApproved(rule) || options.AllowUnapprovedRules || isCoreStatutoryValidation)
             {
                 active.Add(rule);
             }
@@ -125,12 +126,8 @@ public sealed class ComplianceEngine(RuleSet ruleSet, RuleEvaluatorRegistry regi
             return (EDocumentType.EFatura, "Onaylı belge türü kuralı uygulanamadı; alıcı ve satıcı e-Fatura kayıtlı kullanıcı olduğundan belge hesap türüne göre e-Fatura olarak belirlendi.");
         }
 
-        var taxId = buyer.TaxId ?? string.Empty;
-        var who = taxId.Length == 11 ? "şahıs (TCKN) alıcı" : taxId.Length == 10 ? "şirket (VKN) alıcı" : "alıcı";
-        var reason = buyer.IsEFaturaRegistered
-            ? $"Onaylı belge türü kuralı uygulanamadı; {who} e-Fatura kayıtlı ancak satıcı e-Fatura kullanıcısı olmadığından belge e-Arşiv olarak belirlendi."
-            : $"Onaylı belge türü kuralı uygulanamadı; {who} e-Fatura kayıtlı kullanıcı olmadığından belge hesap türüne göre e-Arşiv olarak belirlendi.";
-        return (EDocumentType.EArsiv, reason);
+        if (buyer.IsEFaturaRegistered || !seller.IsEArchiveRegistered) return null;
+        return (EDocumentType.EArsiv, "Alıcı e-Fatura kayıtlı kullanıcısı değil ve satıcı e-Arşiv kullanıcısı.");
     }
 
     private static ValidationStatus Classify(IReadOnlyList<ComplianceFinding> findings)

@@ -1,0 +1,784 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using GIBFramework.Base.Extensions;
+using GIBFramework.DAL;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Data.SqlClient;
+
+namespace GIBFramework.Services.Backup;
+
+public sealed class BackupService(
+    SqlConnectionFactory connections,
+    BackupStorageAdapters adapters,
+    IDataProtectionProvider dataProtection,
+    DatabaseOptions dbOptions,
+    EvidenceVaultOptions vaultOptions,
+    JwtOptions jwt,
+    IHostEnvironment env,
+    IClock clock,
+    ILogger<BackupService> logger)
+{
+    private static readonly byte[] EncMagic = "GFBAK1"u8.ToArray();
+    private IDataProtector SecretProtector => dataProtection.CreateProtector("GIBFramework.BackupSecret.v1");
+
+    public async Task<IReadOnlyList<BackupConfigView>> ListConfigsAsync(CancellationToken ct)
+    {
+        await using var conn = await connections.OpenSystemAsync(ct);
+        await using var cmd = conn.Command("SELECT * FROM dbo.BackupConfigs ORDER BY IsDefault DESC, Name");
+        var list = new List<BackupConfigView>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) list.Add(ReadConfig(r));
+        return list;
+    }
+
+    public async Task<BackupConfigView> SaveConfigAsync(Guid? id, SaveBackupConfigRequest req, string actor, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+        if (string.IsNullOrWhiteSpace(req.Name))
+            throw new ValidationFailedException("BACKUP_NAME", "Yedek profili adı zorunludur.", []);
+
+        var now = clock.UtcNow;
+        if (!string.IsNullOrWhiteSpace(req.ScheduleCron) && BackupWorker.ParseScheduleInterval(req.ScheduleCron) is null)
+            throw new ValidationFailedException("BACKUP_SCHEDULE", "Desteklenmeyen yedekleme aralığı.", []);
+        var configId = id ?? Guid.CreateVersion7(now);
+        await using var conn = await connections.OpenSystemAsync(ct);
+        if (req.IsDefault)
+        {
+            await using var clear = conn.Command("UPDATE dbo.BackupConfigs SET IsDefault = 0 WHERE Id <> @id");
+            await clear.With("@id", configId).ExecuteNonQueryAsync(ct);
+        }
+
+        string? protectedSecrets = null;
+        if (!string.IsNullOrEmpty(req.SecretKeyOrPassword) || !string.IsNullOrEmpty(req.EncryptionPassphrase))
+        {
+            var bundle = JsonSerializer.Serialize(new SecretPayload(req.SecretKeyOrPassword, req.EncryptionPassphrase));
+            protectedSecrets = SecretProtector.Protect(bundle);
+        }
+
+        var settingsJson = JsonDefaults.Serialize(req.Settings);
+        await using var cmd = conn.Command("""
+            MERGE dbo.BackupConfigs WITH (HOLDLOCK) AS t
+            USING (SELECT @id AS Id) AS s ON t.Id = s.Id
+            WHEN MATCHED THEN UPDATE SET
+                Name = @n, Provider = @p, IsEnabled = @en, IsDefault = @def, ScheduleCron = @cron,
+                RetentionCount = @ret, IncludeDatabase = @idb, IncludeVault = @iv, IncludeConfig = @ic,
+                EncryptArchive = @enc, SettingsJson = @sj,
+                SecretsProtected = COALESCE(@sec, t.SecretsProtected),
+                UpdatedAt = @at
+            WHEN NOT MATCHED THEN INSERT
+                (Id, Name, Provider, IsEnabled, IsDefault, ScheduleCron, RetentionCount, IncludeDatabase, IncludeVault, IncludeConfig,
+                 EncryptArchive, SettingsJson, SecretsProtected, CreatedBy, UpdatedAt)
+            VALUES
+                (@id, @n, @p, @en, @def, @cron, @ret, @idb, @iv, @ic, @enc, @sj, @sec, @by, @at);
+            SELECT * FROM dbo.BackupConfigs WHERE Id = @id;
+            """);
+        cmd.With("@id", configId).With("@n", req.Name.Trim()).With("@p", req.Provider.ToString())
+            .With("@en", req.IsEnabled).With("@def", req.IsDefault).With("@cron", req.ScheduleCron?.Trim())
+            .With("@ret", Math.Clamp(req.RetentionCount, 1, 365))
+            .With("@idb", req.IncludeDatabase).With("@iv", req.IncludeVault).With("@ic", req.IncludeConfig)
+            .With("@enc", req.EncryptArchive).WithMax("@sj", settingsJson).WithMax("@sec", protectedSecrets)
+            .With("@by", actor).With("@at", now);
+
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        await r.ReadAsync(ct);
+        return ReadConfig(r);
+    }
+
+    public async Task<bool> DeleteConfigAsync(Guid id, CancellationToken ct)
+    {
+        await using var conn = await connections.OpenSystemAsync(ct);
+        await using var cmd = conn.Command("DELETE FROM dbo.BackupConfigs WHERE Id = @id");
+        return await cmd.With("@id", id).ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    public async Task TestConfigAsync(Guid id, CancellationToken ct)
+    {
+        var (cfg, secrets) = await LoadConfigWithSecretsAsync(id, ct);
+        await adapters.TestConnectionAsync(cfg.Provider, cfg.Settings, secrets.SecretKeyOrPassword, ct);
+    }
+
+    public async Task<IReadOnlyList<BackupRunView>> ListRunsAsync(CancellationToken ct)
+    {
+        await using var conn = await connections.OpenSystemAsync(ct);
+        await using var cmd = conn.Command("SELECT TOP (100) * FROM dbo.BackupRuns ORDER BY StartedAt DESC");
+        var list = new List<BackupRunView>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) list.Add(ReadRun(r));
+        return list;
+    }
+
+    public async Task<BackupRunView> ExecuteBackupAsync(RunBackupRequest req, string actor, string kind, CancellationToken ct)
+    {
+        var started = clock.UtcNow;
+        var runId = Guid.CreateVersion7(started);
+
+        BackupConfigView cfg;
+        SecretPayload secrets;
+        if (req.ConfigId is { } cid)
+        {
+            (cfg, secrets) = await LoadConfigWithSecretsAsync(cid, ct);
+        }
+        else
+        {
+            var all = await ListConfigsAsync(ct);
+            if ((all.FirstOrDefault(c => c.IsDefault) ?? all.FirstOrDefault()) is { } existing)
+                (cfg, secrets) = await LoadConfigWithSecretsAsync(existing.Id, ct);
+            else
+            {
+                cfg = new BackupConfigView(Guid.Empty, "Varsayılan Yerel Disk", BackupProviderKind.LocalDisk, "Yerel Disk", true, true, null, 14, true, true, true, true,
+                    new BackupConfigSettings(null, null, null, null, null, null, null, null, null, null, null, null, null), false, null, null, actor, started);
+                secrets = new SecretPayload(null, null);
+            }
+        }
+
+        var scope = string.IsNullOrWhiteSpace(req.Scope) ? "Full" : req.Scope.Trim();
+        DateTimeOffset? sinceUtc = null;
+        if (string.Equals(scope, "Incremental", StringComparison.OrdinalIgnoreCase))
+        {
+            var prevRuns = await ListRunsAsync(ct);
+            scope = "Incremental";
+            sinceUtc = prevRuns.Where(r => r.ConfigId == (cfg.Id == Guid.Empty ? null : cfg.Id)
+                    && r.Status == "Succeeded" && r.Kind != "Restore" && r.Scope is "Full" or "Incremental"
+                    && (cfg.Id == Guid.Empty || r.StartedAt >= cfg.UpdatedAt))
+                .OrderByDescending(r => r.StartedAt).FirstOrDefault()?.StartedAt;
+        }
+        var includeDb = scope is "Full" or "Database" or "Incremental" && cfg.IncludeDatabase;
+        var includeFiles = scope is "Full" or "Files" or "Incremental" && (cfg.IncludeVault || cfg.IncludeConfig);
+        if (!includeDb && !includeFiles)
+            throw new ValidationFailedException("BACKUP_SCOPE", "Seçilen kapsamda yedeklenecek kaynak yok.", []);
+        var ext = cfg.EncryptArchive ? ".gfbak" : ".zip";
+        var fileName = $"gibframework-{scope.ToLowerInvariant()}-{TurkeyTime.ToTurkey(started):yyyyMMdd-HHmmss}-{runId:N}{ext}";
+
+        int tableCount = 0;
+        long recordCount = 0;
+
+        try
+        {
+            byte[] archiveBytes;
+            using (var ms = new MemoryStream())
+            {
+                using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    if (includeDb)
+                    {
+                        (tableCount, recordCount) = await ExportDatabaseAsync(zip, sinceUtc, ct);
+                    }
+
+                    if (includeFiles)
+                    {
+                        if (cfg.IncludeVault)
+                            await AddDirectoryAsync(zip, ResolvePath(vaultOptions.RootPath), "vault", sinceUtc, ct);
+                        if (cfg.IncludeConfig)
+                            await AddConfigFilesAsync(zip, sinceUtc, ct);
+                    }
+
+                    if (includeDb && tableCount == 0)
+                        throw new ValidationFailedException("BACKUP_NO_TABLES", "Veritabanı yedeğinde tablo bulunamadı.", []);
+                    if (ms.Length == 0)
+                        throw new ValidationFailedException("BACKUP_EMPTY", "Yedek içeriği boş.", []);
+
+                    var metaEntry = zip.CreateEntry("manifest.json", CompressionLevel.Optimal);
+                    await using var mw = new StreamWriter(metaEntry.Open(), Encoding.UTF8);
+                    await mw.WriteAsync(JsonSerializer.Serialize(new
+                    {
+                        version = "7.0.0",
+                        createdAt = started,
+                        createdBy = actor,
+                        scope,
+                        tableCount,
+                        recordCount,
+                        encrypted = cfg.EncryptArchive,
+                    }, new JsonSerializerOptions { WriteIndented = true }));
+                }
+
+                archiveBytes = ms.ToArray();
+            }
+
+            if (cfg.EncryptArchive)
+            {
+                var pass = !string.IsNullOrEmpty(req.EncryptionPassphrase)
+                    ? req.EncryptionPassphrase
+                    : !string.IsNullOrEmpty(secrets.EncryptionPassphrase) ? secrets.EncryptionPassphrase : jwt.SigningKey;
+                archiveBytes = Encrypt(archiveBytes, pass);
+            }
+
+            var sha = Hashing.Sha256Hex(archiveBytes);
+            var remoteKey = await adapters.UploadAsync(cfg.Provider, cfg.Settings, secrets.SecretKeyOrPassword, fileName, archiveBytes, ct);
+
+            await RecordRunAsync(runId, cfg.Id == Guid.Empty ? null : cfg.Id, cfg.Name, cfg.Provider.ToString(), kind, scope,
+                "Succeeded", fileName, remoteKey, archiveBytes.LongLength, sha, cfg.EncryptArchive, tableCount, recordCount,
+                $"{tableCount} tablo, {recordCount} kayıt yedeklendi.", null, actor, started, clock.UtcNow, ct);
+            await UpdateConfigLastRunAsync(cfg.Id, "Succeeded", clock.UtcNow, ct);
+            await ApplyRetentionAsync(cfg, secrets.SecretKeyOrPassword, ct);
+            return await GetRunAsync(runId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Yedekleme başarısız oldu.");
+            await RecordRunAsync(runId, cfg.Id == Guid.Empty ? null : cfg.Id, cfg.Name, cfg.Provider.ToString(), kind, scope,
+                "Failed", fileName, null, 0, null, cfg.EncryptArchive, tableCount, recordCount,
+                null, ex.Message, actor, started, clock.UtcNow, CancellationToken.None);
+            await UpdateConfigLastRunAsync(cfg.Id, "Failed", clock.UtcNow, CancellationToken.None);
+            throw;
+        }
+    }
+
+    public async Task<(byte[] Data, string FileName)> DownloadRunAsync(Guid runId, CancellationToken ct)
+    {
+        var run = await GetRunAsync(runId, ct);
+        if (string.IsNullOrWhiteSpace(run.RemoteKey))
+            throw new NotFoundException("Yedek dosyası konumu bulunamadı.");
+
+        if (!Enum.TryParse<BackupProviderKind>(run.Provider, out var provider))
+            provider = BackupProviderKind.LocalDisk;
+
+        BackupConfigSettings settings = new(null, null, null, null, null, null, null, null, null, null, null, null, null);
+        SecretPayload secrets = new(null, null);
+        if (run.ConfigId is { } cid)
+        {
+            (var cfg, secrets) = await LoadConfigWithSecretsAsync(cid, ct);
+            settings = cfg.Settings;
+        }
+
+        var data = await adapters.DownloadAsync(provider, settings, secrets.SecretKeyOrPassword, run.RemoteKey, ct);
+        if (!string.IsNullOrWhiteSpace(run.Sha256))
+        {
+            var actualSha = Hashing.Sha256Hex(data);
+            if (!string.Equals(actualSha, run.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ValidationFailedException("BACKUP_INTEGRITY_FAILED", "Yedek arşivi bütünlük doğrulaması (SHA-256) başarısız; dosya bozulmuş veya değiştirilmiş olabilir.", []);
+            }
+        }
+        return (data, run.FileName);
+    }
+
+    public async Task<BackupRunView> RestoreFromRunAsync(Guid runId, RestoreBackupRequest req, string actor, CancellationToken ct)
+    {
+        var (data, fileName) = await DownloadRunAsync(runId, ct);
+        var run = await GetRunAsync(runId, ct);
+        string? configPass = null;
+        if (run.ConfigId is { } cid)
+        {
+            var (_, sec) = await LoadConfigWithSecretsAsync(cid, ct);
+            configPass = sec.EncryptionPassphrase;
+        }
+        var pass = !string.IsNullOrEmpty(req.EncryptionPassphrase) ? req.EncryptionPassphrase : configPass;
+        return await RestoreBytesAsync(data, fileName, req, pass, actor, ct);
+    }
+
+    public async Task<BackupRunView> RestoreBytesAsync(byte[] rawBytes, string fileName, RestoreBackupRequest req, string? fallbackPass, string actor, CancellationToken ct)
+    {
+        var started = clock.UtcNow;
+        var runId = Guid.CreateVersion7(started);
+        var scope = string.IsNullOrWhiteSpace(req.Scope) ? "Full" : req.Scope.Trim();
+
+        try
+        {
+            var zipBytes = IsEncrypted(rawBytes)
+                ? Decrypt(rawBytes, !string.IsNullOrEmpty(req.EncryptionPassphrase) ? req.EncryptionPassphrase : (!string.IsNullOrEmpty(fallbackPass) ? fallbackPass : jwt.SigningKey))
+                : rawBytes;
+
+            int restoredTables = 0;
+            long restoredRows = 0;
+            using var ms = new MemoryStream(zipBytes);
+            using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
+
+            ValidateArchiveSafety(zip);
+            if (scope is not ("Full" or "Database" or "Files"))
+                throw new ValidationFailedException("RESTORE_SCOPE", "Geçersiz geri yükleme kapsamı.", []);
+            if (scope is "Full" or "Database" && !req.ConfirmMerge)
+                throw new ValidationFailedException("RESTORE_MERGE_CONFIRMATION",
+                    "Mevcut kayıtlar korunur ve yalnızca eksik kayıtlar eklenir. Dosyalar seçildiyse üzerine yazılır. Birleştirmeyi onaylayın.", []);
+
+            if (!string.IsNullOrWhiteSpace(dbOptions.ConnectionString) && scope is "Full" or "Database")
+            {
+                await ExecuteBackupAsync(new RunBackupRequest(null, "Full", null), $"{actor} (PreRestore)", "PreRestore", ct);
+            }
+
+            if (scope is "Full" or "Database")
+            {
+                (restoredTables, restoredRows) = await RestoreDatabaseAsync(zip, req.RestoreAuditEvents, ct);
+            }
+
+            if (scope is "Full" or "Files")
+            {
+                await RestoreFilesAsync(zip, ct);
+            }
+
+            await RecordRunAsync(runId, null, "Geri Yükleme", "Restore", "Restore", scope, "Succeeded", fileName, null,
+                rawBytes.LongLength, Hashing.Sha256Hex(rawBytes), IsEncrypted(rawBytes), restoredTables, restoredRows,
+                $"{restoredTables} tablo, {restoredRows} yeni kayıt eklendi. Mevcut kayıtlar korundu.", null, actor, started, clock.UtcNow, ct);
+            return await GetRunAsync(runId, ct);
+        }
+        catch (CryptographicException)
+        {
+            throw new ValidationFailedException("BACKUP_DECRYPT_FAILED", "Yedek şifresi çözülemedi; şifreleme parolasını kontrol edin.", []);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await RecordRunAsync(runId, null, "Geri Yükleme", "Restore", "Restore", scope, "Failed", fileName, null,
+                rawBytes.LongLength, null, IsEncrypted(rawBytes), 0, 0, null, ex.Message, actor, started, clock.UtcNow, CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task<(int Tables, long Rows)> ExportDatabaseAsync(ZipArchive zip, DateTimeOffset? sinceUtc, CancellationToken ct)
+    {
+        await using var conn = await connections.OpenSystemAsync(ct);
+        var tables = new List<string>();
+        await using (var listCmd = conn.Command("""
+            SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
+            WHERE TABLE_SCHEMA = N'dbo' AND TABLE_TYPE = N'BASE TABLE'
+              AND TABLE_NAME NOT IN (N'BackupRuns')
+            ORDER BY TABLE_NAME
+            """))
+        await using (var r = await listCmd.ExecuteReaderAsync(ct))
+        {
+            while (await r.ReadAsync(ct)) tables.Add(r.GetString(0));
+        }
+
+        long totalRows = 0;
+        foreach (var table in tables)
+        {
+            var rows = new List<Dictionary<string, object?>>();
+            var qTable = $"[dbo].[{table.Replace("]", "]]", StringComparison.Ordinal)}]";
+            var incCol = sinceUtc is null ? null : await ResolveIncrementalColumnAsync(conn, table, ct);
+            var sql = incCol is null ? $"SELECT * FROM {qTable}" : $"SELECT * FROM {qTable} WHERE [{incCol}] >= @since";
+            await using var cmd = new SqlCommand(sql, conn)
+            {
+                CommandTimeout = dbOptions.CommandTimeoutSeconds,
+            };
+            if (incCol is not null && sinceUtc is { } st) cmd.With("@since", st);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                var row = new Dictionary<string, object?>(r.FieldCount, StringComparer.Ordinal);
+                for (var i = 0; i < r.FieldCount; i++)
+                {
+                    var name = r.GetName(i);
+                    if (r.IsDBNull(i)) { row[name] = null; continue; }
+                    var val = r.GetValue(i);
+                    row[name] = val switch
+                    {
+                        byte[] bytes => "b64:" + Convert.ToBase64String(bytes),
+                        _ => val,
+                    };
+                }
+                rows.Add(row);
+                totalRows++;
+            }
+
+            var entry = zip.CreateEntry($"db/{table}.json", CompressionLevel.Optimal);
+            await using var s = entry.Open();
+            await JsonSerializer.SerializeAsync(s, rows, cancellationToken: ct);
+        }
+
+        return (tables.Count, totalRows);
+    }
+
+    private async Task<(int Tables, long Rows)> RestoreDatabaseAsync(ZipArchive zip, bool restoreAudit, CancellationToken ct)
+    {
+
+        await using var conn = await connections.OpenSystemAsync(ct);
+
+        int tableCount = 0;
+        long totalRows = 0;
+        var preferredOrder = new[]
+        {
+            "Tenants", "TenantSettings", "Roles", "Users", "TaxOffices", "Customers", "Products",
+            "Sequences", "Integrations", "Invoices", "IncomingInvoices", "Orders",
+            "CargoCarriers", "CargoShipments", "CargoReturnCodes", "CustomerLedgerEntries", "CatalogExtensions",
+            "IntegrationOrders", "IntegrationDeliveries", "OutboxEvents", "DeliveryMessages",
+            "SecurityIpBans", "BackupConfigs", "Announcements", "AuditEvents",
+        };
+        var entries = zip.Entries
+            .Where(e => e.FullName.StartsWith("db/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(e =>
+            {
+                var idx = Array.FindIndex(preferredOrder, n => string.Equals(n, Path.GetFileNameWithoutExtension(e.Name), StringComparison.OrdinalIgnoreCase));
+                return idx < 0 ? int.MaxValue : idx;
+            })
+            .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var entry in entries)
+        {
+            var tableName = Path.GetFileNameWithoutExtension(entry.Name);
+            if (!restoreAudit && string.Equals(tableName, "AuditEvents", StringComparison.OrdinalIgnoreCase)) continue;
+            if (tableName is "BackupRuns" or "SchemaInfo" or "TaxOffices" or "Locations") continue;
+
+            await using var stream = entry.Open();
+            var rows = await JsonSerializer.DeserializeAsync<List<Dictionary<string, JsonElement>>>(stream, cancellationToken: ct);
+            if (rows is not { Count: > 0 }) continue;
+
+            var cols = await GetWritableColumnsAsync(conn, tableName, ct);
+            if (cols.Count == 0) continue;
+
+            var pkCols = await GetPrimaryKeysAsync(conn, tableName, ct);
+            if (pkCols.Count == 0) continue;
+
+            tableCount++;
+            foreach (var row in rows)
+            {
+                var insertCols = cols.Where(c => row.ContainsKey(c.Name) && !c.IsIdentity).ToList();
+                var keyCols = pkCols.Where(k => row.ContainsKey(k)).ToList();
+                if (insertCols.Count == 0 || keyCols.Count == 0) continue;
+
+                var qTable = $"[dbo].[{tableName.Replace("]", "]]", StringComparison.Ordinal)}]";
+                var whereKey = string.Join(" AND ", keyCols.Select((k, idx) => $"[{k}] = @pk{idx}"));
+                var colList = string.Join(", ", insertCols.Select(c => $"[{c.Name}]"));
+                var paramList = string.Join(", ", insertCols.Select((_, idx) => $"@p{idx}"));
+
+                await using var cmd = new SqlCommand($"""
+                    IF NOT EXISTS (SELECT 1 FROM {qTable} WHERE {whereKey})
+                    BEGIN
+                        INSERT INTO {qTable} ({colList}) VALUES ({paramList});
+                        SELECT 1;
+                    END
+                    ELSE SELECT 0;
+                    """, conn);
+
+                for (var idx = 0; idx < keyCols.Count; idx++)
+                    cmd.Parameters.AddWithValue($"@pk{idx}", ToDbParam(row[keyCols[idx]]));
+                for (var idx = 0; idx < insertCols.Count; idx++)
+                    cmd.Parameters.AddWithValue($"@p{idx}", ToDbParam(row[insertCols[idx].Name]));
+
+                totalRows += Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+            }
+        }
+
+        return (tableCount, totalRows);
+    }
+
+    private static object ToDbParam(JsonElement el) => el.ValueKind switch
+    {
+        JsonValueKind.Null or JsonValueKind.Undefined => DBNull.Value,
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.Number => el.TryGetInt64(out var l) ? l : el.GetDecimal(),
+        JsonValueKind.String => ParseStringVal(el.GetString()),
+        _ => el.GetRawText(),
+    };
+
+    private static object ParseStringVal(string? s)
+    {
+        if (s is null) return DBNull.Value;
+        if (s.StartsWith("b64:", StringComparison.Ordinal)) return Convert.FromBase64String(s[4..]);
+        if (Guid.TryParse(s, out var g)) return g;
+        if (s.Length >= 10 && s.Contains('-') && (s.Contains('T') || s.Contains(':'))
+            && DateTimeOffset.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var dto))
+            return dto;
+        return s;
+    }
+
+    private sealed record ColMeta(string Name, bool IsIdentity);
+
+    private static async Task<List<ColMeta>> GetWritableColumnsAsync(SqlConnection conn, string table, CancellationToken ct)
+    {
+        var list = new List<ColMeta>();
+        await using var cmd = conn.Command("""
+            SELECT c.name, c.is_identity, c.is_computed
+            FROM sys.columns c
+            JOIN sys.tables t ON c.object_id = t.object_id
+            WHERE t.schema_id = SCHEMA_ID('dbo') AND t.name = @t AND c.is_computed = 0
+              AND TYPE_NAME(c.user_type_id) <> 'timestamp'
+            ORDER BY c.column_id
+            """);
+        cmd.With("@t", table);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) list.Add(new ColMeta(r.GetString(0), r.GetBoolean(1)));
+        return list;
+    }
+
+    private static async Task<List<string>> GetPrimaryKeysAsync(SqlConnection conn, string table, CancellationToken ct)
+    {
+        var list = new List<string>();
+        await using var cmd = conn.Command("""
+            SELECT c.name
+            FROM sys.indexes i
+            JOIN sys.index_columns ic ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+            JOIN sys.columns c ON ic.object_id = c.object_id AND ic.column_id = c.column_id
+            JOIN sys.tables t ON i.object_id = t.object_id
+            WHERE i.is_primary_key = 1 AND t.schema_id = SCHEMA_ID('dbo') AND t.name = @t
+            ORDER BY ic.key_ordinal
+            """);
+        cmd.With("@t", table);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) list.Add(r.GetString(0));
+        return list;
+    }
+
+    private static async Task<string?> ResolveIncrementalColumnAsync(SqlConnection conn, string table, CancellationToken ct)
+    {
+        await using var cmd = conn.Command("""
+            SELECT TOP 1 c.name FROM sys.columns c
+            JOIN sys.tables t ON c.object_id = t.object_id
+            WHERE t.schema_id = SCHEMA_ID('dbo') AND t.name = @t
+              AND c.name IN (N'UpdatedAt', N'CreatedAt', N'TimestampUtc', N'OrderedAt', N'ReceivedAt', N'StartedAt')
+            ORDER BY CASE c.name WHEN N'UpdatedAt' THEN 1 WHEN N'CreatedAt' THEN 2 ELSE 3 END
+            """);
+        cmd.With("@t", table);
+        return (string?)await cmd.ExecuteScalarAsync(ct);
+    }
+
+    private async Task AddDirectoryAsync(ZipArchive zip, string sourceDir, string prefix, DateTimeOffset? sinceUtc, CancellationToken ct)
+    {
+        if (!Directory.Exists(sourceDir)) return;
+        foreach (var file in Directory.EnumerateFiles(sourceDir, "*", SearchOption.AllDirectories))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (sinceUtc is { } st && File.GetLastWriteTimeUtc(file) < st.UtcDateTime) continue;
+            var rel = Path.GetRelativePath(sourceDir, file).Replace('\\', '/');
+            var entry = zip.CreateEntry($"{prefix}/{rel}", CompressionLevel.Optimal);
+            await using var dst = entry.Open();
+            await using var src = File.OpenRead(file);
+            await src.CopyToAsync(dst, ct);
+        }
+    }
+
+    private async Task AddConfigFilesAsync(ZipArchive zip, DateTimeOffset? sinceUtc, CancellationToken ct)
+    {
+        var appData = Path.Combine(env.ContentRootPath, "App_Data");
+        if (Directory.Exists(appData))
+        {
+            foreach (var file in Directory.EnumerateFiles(appData, "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(appData, file).Replace('\\', '/');
+                if (rel.StartsWith("backups/", StringComparison.OrdinalIgnoreCase)) continue;
+                if (sinceUtc is { } st && File.GetLastWriteTimeUtc(file) < st.UtcDateTime) continue;
+                var entry = zip.CreateEntry($"appdata/{rel}", CompressionLevel.Optimal);
+                await using var dst = entry.Open();
+                await using var src = File.OpenRead(file);
+                await src.CopyToAsync(dst, ct);
+            }
+        }
+    }
+
+    private async Task RestoreFilesAsync(ZipArchive zip, CancellationToken ct)
+    {
+        var vaultRoot = Path.GetFullPath(ResolvePath(vaultOptions.RootPath)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var appDataRoot = Path.GetFullPath(Path.Combine(env.ContentRootPath, "App_Data")).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        foreach (var entry in zip.Entries)
+        {
+            if (string.IsNullOrEmpty(entry.Name)) continue;
+            string? target = null;
+            if (entry.FullName.StartsWith("vault/", StringComparison.OrdinalIgnoreCase))
+            {
+                var cand = Path.GetFullPath(Path.Combine(vaultRoot, entry.FullName[6..]));
+                if (cand.StartsWith(vaultRoot, StringComparison.OrdinalIgnoreCase)) target = cand;
+            }
+            else if (entry.FullName.StartsWith("appdata/", StringComparison.OrdinalIgnoreCase))
+            {
+                var cand = Path.GetFullPath(Path.Combine(appDataRoot, entry.FullName[8..]));
+                if (cand.StartsWith(appDataRoot, StringComparison.OrdinalIgnoreCase)) target = cand;
+            }
+
+            if (target is null) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            await using var src = entry.Open();
+            await using var dst = File.Create(target);
+            await src.CopyToAsync(dst, ct);
+        }
+    }
+
+    private async Task ApplyRetentionAsync(BackupConfigView cfg, string? secret, CancellationToken ct)
+    {
+        if (cfg.Id == Guid.Empty) return;
+        await using var conn = await connections.OpenSystemAsync(ct);
+        await using var cmd = conn.Command("SELECT Id, RemoteKey FROM dbo.BackupRuns WHERE ConfigId = @c AND Status = 'Succeeded' AND Kind <> 'Restore' AND RemoteKey IS NOT NULL ORDER BY StartedAt DESC");
+        cmd.With("@c", cfg.Id);
+        var items = new List<(Guid Id, string RemoteKey)>();
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+        {
+            while (await r.ReadAsync(ct)) items.Add((r.GetGuid(0), r.GetString(1)));
+        }
+
+        foreach (var stale in items.Skip(cfg.RetentionCount))
+        {
+            try
+            {
+                await adapters.DeleteAsync(cfg.Provider, cfg.Settings, secret, stale.RemoteKey, ct);
+                await using var clear = conn.Command("UPDATE dbo.BackupRuns SET RemoteKey = NULL WHERE Id = @id AND RemoteKey = @key");
+                await clear.With("@id", stale.Id).With("@key", stale.RemoteKey).ExecuteNonQueryAsync(ct);
+            }
+            catch (Exception ex) { logger.LogDebug(ex, "Eski yedek silinemedi ({Key}).", stale.RemoteKey); }
+        }
+    }
+
+    private const int MaxRestoreEntries = 20_000;
+    private const long MaxRestoreUncompressedBytes = 512L * 1024 * 1024;
+
+    internal static void ValidateArchiveSafety(ZipArchive zip)
+    {
+        if (zip.Entries.Count > MaxRestoreEntries)
+            throw new ValidationFailedException("BACKUP_ARCHIVE_TOO_MANY_ENTRIES", $"Yedek arşivi izin verilen dosya sınırını ({MaxRestoreEntries}) aşıyor.", []);
+
+        var manifest = zip.GetEntry("manifest.json");
+        if (manifest is null)
+            throw new ValidationFailedException("BACKUP_MANIFEST_MISSING", "Geçersiz yedek arşivi: manifest.json bulunamadı.", []);
+
+        long totalUncompressed = 0;
+        foreach (var entry in zip.Entries)
+        {
+            if (entry.FullName.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(entry.FullName))
+                throw new ValidationFailedException("BACKUP_PATH_TRAVERSAL", $"Güvenli olmayan arşiv yolu reddedildi: {entry.FullName}", []);
+
+            totalUncompressed += Math.Max(0L, entry.Length);
+            if (totalUncompressed > MaxRestoreUncompressedBytes)
+                throw new ValidationFailedException("BACKUP_ZIP_BOMB_LIMIT", "Yedek arşivinin açılmış toplam boyutu güvenlik sınırını (512 MB) aşıyor.", []);
+        }
+
+        try
+        {
+            using var s = manifest.Open();
+            using var doc = JsonDocument.Parse(s);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("version", out _))
+                throw new ValidationFailedException("BACKUP_MANIFEST_INVALID", "Yedek arşivi manifest.json şeması geçersiz.", []);
+        }
+        catch (JsonException)
+        {
+            throw new ValidationFailedException("BACKUP_MANIFEST_INVALID", "Yedek arşivi manifest.json çözümlenemedi.", []);
+        }
+    }
+
+    internal static bool IsEncrypted(byte[] data) => data.Length >= EncMagic.Length && data.AsSpan(0, EncMagic.Length).SequenceEqual(EncMagic);
+
+    internal static byte[] Encrypt(byte[] plain, string passphrase)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase), salt, 100_000, HashAlgorithmName.SHA256, 32);
+        var cipher = new byte[plain.Length];
+        var tag = new byte[16];
+        using var aes = new AesGcm(key, 16);
+        aes.Encrypt(nonce, plain, cipher, tag);
+        var output = new byte[EncMagic.Length + salt.Length + nonce.Length + tag.Length + cipher.Length];
+        var offset = 0;
+        Buffer.BlockCopy(EncMagic, 0, output, offset, EncMagic.Length); offset += EncMagic.Length;
+        Buffer.BlockCopy(salt, 0, output, offset, salt.Length); offset += salt.Length;
+        Buffer.BlockCopy(nonce, 0, output, offset, nonce.Length); offset += nonce.Length;
+        Buffer.BlockCopy(tag, 0, output, offset, tag.Length); offset += tag.Length;
+        Buffer.BlockCopy(cipher, 0, output, offset, cipher.Length);
+        return output;
+    }
+
+    internal static byte[] Decrypt(byte[] packed, string passphrase)
+    {
+        if (packed.Length < EncMagic.Length + 44) throw new CryptographicException("Bozuk yedek dosyası.");
+        var span = packed.AsSpan(EncMagic.Length);
+        var salt = span[..16];
+        var nonce = span.Slice(16, 12);
+        var tag = span.Slice(28, 16);
+        var cipher = span[44..];
+        var key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase), salt, 100_000, HashAlgorithmName.SHA256, 32);
+        var plain = new byte[cipher.Length];
+        using var aes = new AesGcm(key, 16);
+        aes.Decrypt(nonce, cipher, tag, plain);
+        return plain;
+    }
+
+    private string ResolvePath(string p) => Path.IsPathRooted(p) ? p : Path.Combine(env.ContentRootPath, p);
+
+    private async Task<(BackupConfigView Config, SecretPayload Secrets)> LoadConfigWithSecretsAsync(Guid id, CancellationToken ct)
+    {
+        await using var conn = await connections.OpenSystemAsync(ct);
+        await using var cmd = conn.Command("SELECT * FROM dbo.BackupConfigs WHERE Id = @id");
+        cmd.With("@id", id);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) throw new NotFoundException("Yedekleme profili bulunamadı.");
+        var cfg = ReadConfig(r);
+        var prot = r.GetNullableString("SecretsProtected");
+        SecretPayload sec = new(null, null);
+        if (!string.IsNullOrEmpty(prot))
+        {
+            try { sec = JsonSerializer.Deserialize<SecretPayload>(SecretProtector.Unprotect(prot)) ?? sec; }
+            catch (CryptographicException) { }
+        }
+        return (cfg, sec);
+    }
+
+    private async Task RecordRunAsync(Guid id, Guid? cfgId, string cfgName, string provider, string kind, string scope, string status,
+        string fileName, string? remoteKey, long size, string? sha, bool encrypted, int tableCount, long recordCount,
+        string? details, string? error, string actor, DateTimeOffset started, DateTimeOffset? completed, CancellationToken ct)
+    {
+        await using var conn = await connections.OpenSystemAsync(ct);
+        await using var cmd = conn.Command("""
+            INSERT dbo.BackupRuns (Id, ConfigId, ConfigName, Provider, Kind, Scope, Status, FileName, RemoteKey, SizeBytes, Sha256,
+                                   Encrypted, TableCount, RecordCount, Details, ErrorMessage, CreatedBy, StartedAt, CompletedAt)
+            VALUES (@id, @cid, @cn, @p, @k, @sc, @st, @fn, @rk, @sz, @sha, @enc, @tc, @rc, @det, @err, @by, @sa, @ca);
+            """);
+        await cmd.With("@id", id).With("@cid", cfgId).With("@cn", cfgName).With("@p", provider).With("@k", kind)
+            .With("@sc", scope).With("@st", status).With("@fn", fileName).With("@rk", remoteKey).With("@sz", size)
+            .With("@sha", sha).With("@enc", encrypted).With("@tc", tableCount).With("@rc", recordCount)
+            .With("@det", details).With("@err", error?.Length > 990 ? error[..990] : error)
+            .With("@by", actor).With("@sa", started).With("@ca", completed).ExecuteNonQueryAsync(ct);
+    }
+
+    private async Task UpdateConfigLastRunAsync(Guid configId, string status, DateTimeOffset at, CancellationToken ct)
+    {
+        if (configId == Guid.Empty) return;
+        await using var conn = await connections.OpenSystemAsync(ct);
+        await using var cmd = conn.Command("UPDATE dbo.BackupConfigs SET LastRunAt = @at, LastStatus = @st WHERE Id = @id");
+        await cmd.With("@id", configId).With("@st", status).With("@at", at).ExecuteNonQueryAsync(ct);
+    }
+
+    private async Task<BackupRunView> GetRunAsync(Guid runId, CancellationToken ct)
+    {
+        await using var conn = await connections.OpenSystemAsync(ct);
+        await using var cmd = conn.Command("SELECT * FROM dbo.BackupRuns WHERE Id = @id");
+        cmd.With("@id", runId);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) throw new NotFoundException("Yedekleme kaydı bulunamadı.");
+        return ReadRun(r);
+    }
+
+    private static BackupConfigView ReadConfig(SqlDataReader r)
+    {
+        var provider = Enum.TryParse<BackupProviderKind>(r.Get<string>("Provider"), out var p) ? p : BackupProviderKind.LocalDisk;
+        var settings = JsonDefaults.Deserialize<BackupConfigSettings>(r.Get<string>("SettingsJson"));
+        return new BackupConfigView(
+            r.Get<Guid>("Id"),
+            r.Get<string>("Name"),
+            provider,
+            BackupProviderCatalog.LabelOf(provider),
+            r.Get<bool>("IsEnabled"),
+            r.Get<bool>("IsDefault"),
+            r.GetNullableString("ScheduleCron"),
+            r.Get<int>("RetentionCount"),
+            r.Get<bool>("IncludeDatabase"),
+            r.Get<bool>("IncludeVault"),
+            r.Get<bool>("IncludeConfig"),
+            r.Get<bool>("EncryptArchive"),
+            settings,
+            !string.IsNullOrEmpty(r.GetNullableString("SecretsProtected")),
+            r.GetNullableDateTimeOffset("LastRunAt"),
+            r.GetNullableString("LastStatus"),
+            r.Get<string>("CreatedBy"),
+            r.Get<DateTimeOffset>("UpdatedAt"));
+    }
+
+    private static BackupRunView ReadRun(SqlDataReader r) => new(
+        r.Get<Guid>("Id"),
+        r.GetNullableGuid("ConfigId"),
+        r.Get<string>("ConfigName"),
+        r.Get<string>("Provider"),
+        r.Get<string>("Kind"),
+        r.Get<string>("Scope"),
+        r.Get<string>("Status"),
+        r.Get<string>("FileName"),
+        r.GetNullableString("RemoteKey"),
+        r.Get<long>("SizeBytes"),
+        r.GetNullableString("Sha256"),
+        r.Get<bool>("Encrypted"),
+        r.Get<int>("TableCount"),
+        r.Get<long>("RecordCount"),
+        r.GetNullableString("Details"),
+        r.GetNullableString("ErrorMessage"),
+        r.Get<string>("CreatedBy"),
+        r.Get<DateTimeOffset>("StartedAt"),
+        r.GetNullableDateTimeOffset("CompletedAt"));
+
+    private sealed record SecretPayload(string? SecretKeyOrPassword, string? EncryptionPassphrase);
+}

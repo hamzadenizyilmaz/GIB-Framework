@@ -12,7 +12,7 @@ $escape = static fn ($value): string => htmlspecialchars((string) $value, ENT_QU
 $timeZone = new DateTimeZone('Europe/Istanbul');
 $date = static fn ($value): string => $value ? (new DateTimeImmutable('@' . (int) $value))->setTimezone($timeZone)->format('d.m.Y H:i') : '—';
 $assetBase = defined('GIBFRAMEWORK_WOO_URL') ? rtrim(GIBFRAMEWORK_WOO_URL, '/') . '/assets/' : '';
-$asset = static fn (string $name): string => $assetBase . $name . '?v=' . (defined('GIBFRAMEWORK_WOO_VERSION') ? GIBFRAMEWORK_WOO_VERSION : '2.3.3');
+$asset = static fn (string $name): string => $assetBase . $name . '?v=' . (defined('GIBFRAMEWORK_WOO_VERSION') ? GIBFRAMEWORK_WOO_VERSION : '3.0.0');
 $icon = static fn (string $name): string => '<i class="bi bi-' . $name . '" aria-hidden="true"></i>';
 
 $base = admin_url('admin.php');
@@ -222,7 +222,8 @@ $enabled = ($settings['enabled'] ?? 'off') === 'on';
 $webhookUrl = trim((string) ($settings['webhookUrl'] ?? ''));
 $secretSet = trim((string) ($settings['signingSecret'] ?? '')) !== '';
 $configured = $webhookUrl !== '' && $secretSet;
-$panelApp = WebhookClient::panelOrigin($webhookUrl);
+$panelOrigin = WebhookClient::panelOrigin($webhookUrl);
+$panelApp = $panelOrigin === '' ? '' : rtrim($panelOrigin, '/') . '/app/#';
 $callbackUrl = Config::callbackUrl();
 
 global $wpdb;
@@ -791,5 +792,5 @@ $subtitles = [
             </section>
         <?php endif; ?>
     </main>
-    <footer class="gf-footer">GIB Framework WooCommerce eklentisi v<?= $escape(defined('GIBFRAMEWORK_WOO_VERSION') ? GIBFRAMEWORK_WOO_VERSION : '2.3.3') ?></footer>
+    <footer class="gf-footer">GIB Framework WooCommerce eklentisi v<?= $escape(defined('GIBFRAMEWORK_WOO_VERSION') ? GIBFRAMEWORK_WOO_VERSION : '3.0.0') ?></footer>
 </div>

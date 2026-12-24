@@ -125,6 +125,8 @@ public sealed record UpdateCompanyRequest
     [StringLength(30)]
     public string? Fax { get; init; }
 
+    public bool ClearWebsite { get; init; }
+
     [Url, StringLength(200)]
     public string? Website { get; init; }
 

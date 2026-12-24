@@ -41,8 +41,17 @@ export function PlatformSystemSettings() {
         },
         gibPortal: {
           ...form.gibPortal,
+          productionBaseUrl: (form.gibPortal.productionBaseUrl || '').trim(),
+          testBaseUrl: (form.gibPortal.testBaseUrl || '').trim(),
           requestTimeoutSeconds: Number(form.gibPortal.requestTimeoutSeconds) || 30,
           sessionIdleMinutes: Number(form.gibPortal.sessionIdleMinutes) || 20,
+        },
+        eFatura: {
+          enabled: form.eFatura?.enabled !== false,
+          allowProductionLogin: Boolean(form.eFatura?.allowProductionLogin),
+          productionLoginUrl: (form.eFatura?.productionLoginUrl || '').trim(),
+          testLoginUrl: (form.eFatura?.testLoginUrl || '').trim(),
+          directoryPath: (form.eFatura?.directoryPath || '').trim(),
         },
         providers: {
           ...form.providers,
@@ -149,11 +158,59 @@ export function PlatformSystemSettings() {
                 </div>
                 <div className="col-sm-6">
                   <label className="form-label" htmlFor="sys-gp-to">Portal zaman aşımı (sn)</label>
-                  <input className="form-control" id="sys-gp-to" type="number" min={5} max={180} value={form.gibPortal.requestTimeoutSeconds} onChange={(e) => setField('gibPortal', 'requestTimeoutSeconds')(e.target.value)} />
+                  <input className="form-control" id="sys-gp-to" type="number" min={5} max={120} value={form.gibPortal.requestTimeoutSeconds} onChange={(e) => setField('gibPortal', 'requestTimeoutSeconds')(e.target.value)} />
                 </div>
                 <div className="col-sm-6">
                   <label className="form-label" htmlFor="sys-gp-idle">Oturum süresi (dk)</label>
                   <input className="form-control" id="sys-gp-idle" type="number" min={1} max={240} value={form.gibPortal.sessionIdleMinutes} onChange={(e) => setField('gibPortal', 'sessionIdleMinutes')(e.target.value)} />
+                </div>
+                <div className="col-sm-6">
+                  <label className="form-label" htmlFor="sys-gp-prod-url">e-Arşiv Canlı URL</label>
+                  <input className="form-control font-monospace" id="sys-gp-prod-url" value={form.gibPortal.productionBaseUrl || ''} onChange={(e) => setField('gibPortal', 'productionBaseUrl')(e.target.value)} />
+                </div>
+                <div className="col-sm-6">
+                  <label className="form-label" htmlFor="sys-gp-test-url">e-Arşiv Test URL</label>
+                  <input className="form-control font-monospace" id="sys-gp-test-url" value={form.gibPortal.testBaseUrl || ''} onChange={(e) => setField('gibPortal', 'testBaseUrl')(e.target.value)} />
+                </div>
+                <div className="col-12 border-top pt-3">
+                  <div className="small fw-semibold text-body-secondary mb-2">GİB e-Fatura Girişi &amp; PK Listesi</div>
+                  <div className="row g-3">
+                    <div className="col-sm-6">
+                      <Switch
+                        id="sys-ef-on"
+                        label="e-Fatura girişi etkin"
+                        checked={form.eFatura?.enabled !== false}
+                        onChange={(v) => setForm((f) => ({ ...f, eFatura: { ...(f.eFatura || {}), enabled: v } }))}
+                      />
+                    </div>
+                    <div className="col-sm-6">
+                      <Switch
+                        id="sys-ef-prod"
+                        label="Canlı e-Fatura giriş izni"
+                        checked={form.eFatura?.allowProductionLogin}
+                        onChange={(v) => setForm((f) => ({ ...f, eFatura: { ...(f.eFatura || {}), allowProductionLogin: v } }))}
+                      />
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="form-label" htmlFor="sys-ef-prod-url">e-Fatura Canlı URL</label>
+                      <input className="form-control font-monospace" id="sys-ef-prod-url" value={form.eFatura?.productionLoginUrl || ''} onChange={(e) => setForm((f) => ({ ...f, eFatura: { ...(f.eFatura || {}), productionLoginUrl: e.target.value } }))} />
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="form-label" htmlFor="sys-ef-test-url">e-Fatura Test URL</label>
+                      <input className="form-control font-monospace" id="sys-ef-test-url" value={form.eFatura?.testLoginUrl || ''} onChange={(e) => setForm((f) => ({ ...f, eFatura: { ...(f.eFatura || {}), testLoginUrl: e.target.value } }))} />
+                    </div>
+                    <div className="col-12">
+                      <label className="form-label" htmlFor="sys-ef-dir">GİB e-Fatura PK listesi dizini</label>
+                      <input
+                        className="form-control font-monospace"
+                        id="sys-ef-dir"
+                        maxLength={500}
+                        placeholder="pk.json ve pk.xml içeren dizin yolu (ör. data/gib-pk)"
+                        value={form.eFatura?.directoryPath || ''}
+                        onChange={(e) => setForm((f) => ({ ...f, eFatura: { ...(f.eFatura || {}), directoryPath: e.target.value } }))}
+                      />
+                    </div>
+                  </div>
                 </div>
                 <div className="col-sm-6">
                   <label className="form-label" htmlFor="sys-prov-active">Etkin fatura sağlayıcısı</label>
@@ -190,7 +247,6 @@ export function PlatformSystemSettings() {
                   <select className="form-select" id="sys-sign-mode" value={form.signing.mode} onChange={(e) => setField('signing', 'mode')(e.target.value)}>
                     <option value="WindowsStore">Windows Sertifika Deposu (Mali mühür / e-imza)</option>
                     <option value="DevSelfSigned">Geliştirme / Test Sertifikası</option>
-                    <option value="Pkcs11">Akıllı Kart / HSM Modülü</option>
                   </select>
                 </div>
                 <div className="col-sm-6">

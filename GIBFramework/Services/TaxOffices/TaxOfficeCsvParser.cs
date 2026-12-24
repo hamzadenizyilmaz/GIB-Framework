@@ -43,7 +43,7 @@ public static class TaxOfficeCsvParser
                 ProvinceName: f[4].Trim(),
                 DistrictName: NullIfEmpty(f[5]),
                 ParentGibCode: NullIfEmpty(f[6]),
-                IsBranch: bool.TryParse(f[7].Trim(), out var branch) && branch));
+                IsBranch: bool.TryParse(f[7].Trim(), out var branch) ? branch : throw new FormatException($"{lineNo}. satırda isBranch true veya false olmalıdır.")));
         }
 
         return records;

@@ -115,7 +115,8 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
                     return new ProviderShipmentResult(false, code, null, null, null, carrierCode, brandName, null, null, null, null,
                         "Yurtiçi KOPS hatası", $"Yurtiçi Kargo KOPS gönderi oluşturma hatası: {errDetail}");
                 }
-                var cargoKey = ExtractXmlTag(body, "cargoKey") ?? clientRef;
+                var cargoKey = ShipmentReference(body, "cargoKey");
+                if (cargoKey is null) throw new InvalidDataException("Taşıyıcı gönderi kimliğini doğrulamadı.");
                 return new ProviderShipmentResult(true, code, cargoKey, cargoKey, cargoKey, carrierCode, brandName, null, null, null, "CREATED",
                     $"Yurtiçi Kargo KOPS SOAP üzerinden gönderi oluşturuldu (HTTP {code}).");
             }
@@ -133,7 +134,8 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
                     return new ProviderShipmentResult(false, code, null, null, null, carrierCode, brandName, null, null, null, null,
                         "Aras Kargo API hatası", $"Aras Kargo gönderi oluşturma hatası: {errDetail}");
                 }
-                var tracking = ExtractXmlTag(body, "TrackingNumber") ?? ExtractXmlTag(body, "IntegrationCode") ?? clientRef;
+                var tracking = ShipmentReference(body, "TrackingNumber", "IntegrationCode");
+                if (tracking is null) throw new InvalidDataException("Taşıyıcı takip numarasını doğrulamadı.");
                 return new ProviderShipmentResult(true, code, tracking, tracking, tracking, carrierCode, brandName, null, null, null, "CREATED",
                     $"Aras Kargo API üzerinden gönderi oluşturuldu (HTTP {code}).");
             }
@@ -318,6 +320,17 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
         }
     }
 
+    private static string? ShipmentReference(string body, params string[] keys)
+    {
+        var doc = System.Xml.Linq.XDocument.Parse(body);
+        if (doc.Descendants().Any(e => e.Name.LocalName == "Fault"
+            || (e.Name.LocalName == "outFlag" && e.Value.Trim() != "0")
+            || (e.Name.LocalName == "success" && !string.Equals(e.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase))))
+            return null;
+        return doc.Descendants().Where(x => keys.Contains(x.Name.LocalName))
+            .Select(x => x.Value.Trim()).FirstOrDefault(x => x.Length > 0);
+    }
+
     public async Task<ProviderCancelResult> CancelShipmentAsync(
         string carrierCode,
         string? baseUrl,
@@ -408,6 +421,8 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
                 var raw = await resp.Content.ReadAsStringAsync(ct);
                 if (!resp.IsSuccessStatusCode)
                     return new ProviderCancelResult(false, code, $"İptal reddedildi (HTTP {code})", $"Taşıyıcı iptal isteği başarısız (HTTP {code}): {SummarizeError(raw, code)}");
+                if (!KargonomiClient.CancellationConfirmed(code, raw))
+                    return new ProviderCancelResult(false, code, "İptal doğrulanamadı.", "Taşıyıcı onayı alınamadı.");
                 return new ProviderCancelResult(true, code, $"Taşıyıcı API üzerinden iptal edildi (HTTP {code}).");
             }
         }
@@ -756,14 +771,17 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
                                     Phone = new { Number = req.ReceiverPhone ?? "" },
                                     Address = new { AddressLine = new[] { req.ReceiverAddress }, City = req.ReceiverCity, CountryCode = "TR" },
                                 },
-                                Package = new[]
+                                Package = Enumerable.Range(0, Math.Max(1, req.PackageCount)).Select(i => new
                                 {
-                                    new
+                                    Packaging = new { Code = "02" },
+                                    PackageWeight = new
                                     {
-                                        Packaging = new { Code = "02" },
-                                        PackageWeight = new { UnitOfMeasurement = new { Code = "KGS" }, Weight = Math.Max(0.5m, req.WeightKg).ToString("0.##", CultureInfo.InvariantCulture) },
-                                    },
-                                },
+                                        UnitOfMeasurement = new { Code = "KGS" },
+                                        Weight = (req.Packages is { Count: > 0 } packages ? packages[i].WeightKg :
+                                            decimal.Round(req.WeightKg * (i + 1) / req.PackageCount, 3) -
+                                            decimal.Round(req.WeightKg * i / req.PackageCount, 3)).ToString("0.###", CultureInfo.InvariantCulture)
+                                    }
+                                }).ToArray(),
                             },
                             LabelSpecification = new { LabelImageFormat = new { Code = "PDF" } },
                         },

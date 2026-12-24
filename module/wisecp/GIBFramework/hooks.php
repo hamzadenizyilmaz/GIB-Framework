@@ -13,7 +13,7 @@ if (defined('GIBFRAMEWORK_WISECP_HOOKS_LOADED')) {
 define('GIBFRAMEWORK_WISECP_HOOKS_LOADED', true);
 
 if (!defined('GIBFRAMEWORK_WISECP_VERSION')) {
-    define('GIBFRAMEWORK_WISECP_VERSION', '2.3.3');
+    define('GIBFRAMEWORK_WISECP_VERSION', '3.0.0');
 }
 
 // WISECP /coremio/.htaccess çoğu sunucuda callback.php'ye doğrudan erişimi 403 ile engeller.

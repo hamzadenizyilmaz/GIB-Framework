@@ -129,7 +129,7 @@ final class WebhookClient
             CURLOPT_HTTPHEADER => [
                 'Content-Type: application/json',
                 'Accept: application/json',
-                'User-Agent: GIBFramework-WHMCS/' . (defined('GIBFRAMEWORK_MODULE_VERSION') ? GIBFRAMEWORK_MODULE_VERSION : '2'),
+                'User-Agent: GIBFramework-WHMCS/' . (defined('GIBFRAMEWORK_MODULE_VERSION') ? GIBFRAMEWORK_MODULE_VERSION : '3.0.0'),
                 self::SIGNATURE_HEADER . ': ' . $this->sign($body),
             ],
             CURLOPT_CONNECTTIMEOUT => 5,

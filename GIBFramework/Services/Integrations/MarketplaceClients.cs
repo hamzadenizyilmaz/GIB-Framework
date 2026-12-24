@@ -124,16 +124,11 @@ public abstract class MarketplaceClientBase(IHttpClientFactory httpFactory)
         {
             if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v))
             {
-                if (v.ValueKind == JsonValueKind.Object && Str(v, "amount", "value") is { } inner
-                    && decimal.TryParse(inner, NumberStyles.Number, Inv, out var nested))
-                {
-                    return nested;
-                }
-
-                if (Str(e, name) is { } s && decimal.TryParse(s, NumberStyles.Number, Inv, out var d))
-                {
-                    return d;
-                }
+                if (v.ValueKind == JsonValueKind.Null) continue;
+                var text = v.ValueKind == JsonValueKind.Object ? Str(v, "amount", "value") : Str(e, name);
+                if (decimal.TryParse(text?.Replace(',', '.'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, Inv, out var value))
+                    return value;
+                throw new MarketplaceException($"Geçersiz sayı alanı: {name}.");
             }
         }
 
@@ -276,7 +271,8 @@ public sealed class TrendyolClient(IHttpClientFactory httpFactory, MarketplaceOp
             Str(invoice, "countryCode"));
         var lines = Arr(p, "lines").Select(l =>
         {
-            var qty = Math.Max(1, Dec(l, "quantity"));
+            var qty = Dec(l, "quantity");
+            if (qty <= 0) throw new MarketplaceException("Sipariş miktarı pozitif olmalıdır.");
 
             var details = Arr(l, "discountDetails").ToArray();
             var unit = details.Length == qty && details.All(d => Has(d, "lineItemPrice"))
@@ -358,8 +354,10 @@ public sealed class HepsiburadaClient(IHttpClientFactory httpFactory, Marketplac
         ArgumentNullException.ThrowIfNull(integration);
         var merchantId = Require(integration, "merchantId", "Merchant ID");
         var list = new List<MarketplaceOrder>();
-        for (var offset = 0; offset < 5000; offset += 50)
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var offset = 0; ; offset = checked(offset + 50))
         {
+            ct.ThrowIfCancellationRequested();
             using var request = Request(HttpMethod.Get, $"{Base(integration)}/packages/merchantid/{Uri.EscapeDataString(merchantId)}/missing-invoice?offset={offset}&limit=50", integration, secrets);
             var (status, body) = await SendAsync(request, ct);
             if (status == 404)
@@ -376,6 +374,8 @@ public sealed class HepsiburadaClient(IHttpClientFactory httpFactory, Marketplac
             var root = doc.RootElement;
             var items = root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().ToList()
                 : new[] { "items", "packages", "content", "data" }.SelectMany(n => Arr(root, n)).ToList();
+            if (items.Count != 0 && !seen.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(body)))))
+                throw new MarketplaceException("Pazaryeri aynı sayfayı yineledi. Aktarım durduruldu.");
             foreach (var p in items)
             {
                 if (Map(integration, p) is { } order)
@@ -409,7 +409,8 @@ public sealed class HepsiburadaClient(IHttpClientFactory httpFactory, Marketplac
             Str(p, "billingPostalCode"), Str(p, "billingCountryCode", "shippingCountryCode"));
         var mapped = lines.Select(l =>
         {
-            var qty = Math.Max(1, Dec(l, "quantity"));
+            var qty = Dec(l, "quantity");
+            if (qty <= 0) throw new MarketplaceException("Sipariş miktarı pozitif olmalıdır.");
             var unit = Has(l, "merchantUnitPrice") ? Dec(l, "merchantUnitPrice")
                 : Has(l, "price") ? Dec(l, "price")
                 : Has(l, "unitPrice") ? Dec(l, "unitPrice")
@@ -417,7 +418,14 @@ public sealed class HepsiburadaClient(IHttpClientFactory httpFactory, Marketplac
             return new InboundLine(Str(l, "productName", "name") ?? "Ürün", qty, unit, Rate(l, integration, "vatRate"), 0, null);
         }).ToList();
         var orderNumber = Str(p, "orderNumber") ?? lines.Select(l => Str(l, "orderNumber")).FirstOrDefault(o => o is not null) ?? packageNumber;
-        var currency = lines.Select(l => Str(Obj(l, "price"), "currency")).FirstOrDefault(c => c is not null) ?? "TRY";
+        var currencies = lines.Select(l =>
+        {
+            var key = new[] { "merchantUnitPrice", "price", "unitPrice", "totalPrice" }.FirstOrDefault(k => Has(l, k));
+            return (key is null ? null : Str(Obj(l, key), "currency", "currencyCode"))
+                ?? Str(l, "currencyCode", "currency") ?? Str(p, "currencyCode", "currency");
+        }).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (currencies.Length > 1) throw new MarketplaceException("Siparişte birden fazla para birimi var.");
+        var currency = currencies.FirstOrDefault()?.ToUpperInvariant() ?? "TRY";
         return new InboundOrder(packageNumber, orderNumber, currency, true, customer, mapped, [$"Hepsiburada sipariş no: {orderNumber}", $"Hepsiburada paket no: {packageNumber}"]);
     }
 
@@ -521,7 +529,8 @@ public sealed class N11Client(IHttpClientFactory httpFactory, MarketplaceOptions
             Str(billing, "countryCode") is { } cc and not "null" ? cc : "TR");
         var lines = Arr(p, "lines").Select(l =>
         {
-            var qty = Math.Max(1, Dec(l, "quantity"));
+            var qty = Dec(l, "quantity");
+            if (qty <= 0) throw new MarketplaceException("Sipariş miktarı pozitif olmalıdır.");
             var price = Dec(l, "price");
             var discount = Has(l, "sellerInvoiceAmount") ? Math.Max(0, (price * qty) - Dec(l, "sellerInvoiceAmount"))
                 : Has(l, "totalSellerDiscountPrice") ? Dec(l, "totalSellerDiscountPrice") + Dec(l, "sellerCouponDiscount")
@@ -529,7 +538,7 @@ public sealed class N11Client(IHttpClientFactory httpFactory, MarketplaceOptions
             return new InboundLine(Str(l, "productName") ?? "Ürün", qty, price, Rate(l, integration, "vatRate"), discount, null);
         }).ToList();
         var externalId = id ?? orderNumber!;
-        return new InboundOrder(externalId, orderNumber ?? externalId, "TRY", true, customer, lines, [$"n11 sipariş no: {orderNumber ?? externalId}", $"n11 paket no: {externalId}"]);
+        return new InboundOrder(externalId, orderNumber ?? externalId, Str(p, "currencyCode", "currency") ?? "TRY", true, customer, lines, [$"n11 sipariş no: {orderNumber ?? externalId}", $"n11 paket no: {externalId}"]);
     }
 
     public async Task<string> SendInvoiceLinkAsync(Integration integration, IReadOnlyDictionary<string, string> secrets, MarketplaceInvoiceLink link, CancellationToken ct)

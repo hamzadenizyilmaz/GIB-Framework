@@ -664,11 +664,12 @@ final class Queue
         if ($currency === 'TRY') {
             return 1.0;
         }
-        foreach (preg_split('/[\s,;]+/', trim($setting)) ?: [] as $pair) {
-            if (preg_match('/^([A-Z]{3})\s*[:=]\s*([0-9]+(?:[.,][0-9]+)?)$/i', $pair, $match)
+        $pairs = preg_replace('/\s*[:=]\s*/', '=', trim($setting));
+        foreach (preg_split('/(?:[\s;]+|,(?=[a-z]{3}=))/i', $pairs ?? '') ?: [] as $pair) {
+            if (preg_match('/^([A-Z]{3})=([0-9]+(?:[.,][0-9]+)?)$/i', $pair, $match)
                 && strtoupper($match[1]) === $currency) {
                 $rate = (float) str_replace(',', '.', $match[2]);
-                return $rate > 0 ? $rate : null;
+                return is_finite($rate) && $rate > 0 ? $rate : null;
             }
         }
         return null;

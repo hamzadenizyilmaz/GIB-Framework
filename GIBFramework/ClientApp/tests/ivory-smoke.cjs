@@ -52,7 +52,7 @@ const tenant = {
     title: 'IVORY Test Firması',
     city: 'İstanbul',
     taxOffice: 'Test',
-    taxId: '11111111111',
+    taxId: '1234567890',
   },
 };
 const policies = [
@@ -177,7 +177,7 @@ function data(path, method, body) {
   if (path === '/v3/api/settings')
     return [
       200,
-      method === 'PUT'
+      method === 'POST'
         ? body
         : {
             defaults: {
@@ -230,8 +230,8 @@ function data(path, method, body) {
   if (path.endsWith('/messaging/settings')) return [200, { smtp: {}, sms: {} }];
   if (path.endsWith('/settings/security'))
     return [200, { policy: {}, platform: { passwordRules: [] } }];
-  if (path.endsWith('/settings/ip-access')) return [200, method === 'PUT' ? body : { enabled: false, allow: [], deny: [], scope: 'Tenant', clientIp: '127.0.0.1' }];
-  if (path === '/v3/api/taxpayers/1234567890') return [200, { inSystem: true, isEFaturaRegistered: true }];
+  if (path.endsWith('/settings/ip-access')) return [200, method === 'POST' ? body : { enabled: false, allow: [], deny: [], scope: 'Tenant', clientIp: '127.0.0.1' }];
+  if (path === '/v3/api/taxpayers/1234567890') return [200, { inSystem: true, isEFaturaRegistered: true, documentType: 'EFatura', aliases: ['urn:mail:test@example.invalid'] }];
   if (path.endsWith('/system/status'))
     return [
       200,
@@ -288,7 +288,10 @@ async function configure(page, loggedIn) {
     try {
       body = q.postDataJSON();
     } catch {}
-    const [status, out] = data(p, q.method(), body);
+    if (!loggedIn && p.endsWith('/auth/permissions')) return r.fulfill({ status: 401, json: { code: 'UNAUTHORIZED' } });
+    const [status, out] = data(p.replace(/\/update$/, ''), q.method(), body);
+    if (p.endsWith('/auth/login') && status === 200) loggedIn = true;
+    if (p.endsWith('/auth/logout') || (p.endsWith('/auth/change-password') && status < 300)) loggedIn = false;
     if (p.endsWith('/preview')) return r.fulfill({ status, contentType: 'text/html; charset=utf-8', body: out });
     return r.fulfill(out === null ? { status } : { status, json: out });
   });
@@ -374,7 +377,7 @@ async function configure(page, loggedIn) {
       .waitFor();
     const nav = app.getByRole('navigation', { name: 'Ana menü' });
     await nav.getByRole('button', { name: 'Faturalar', exact: true }).click();
-    await nav.getByRole('link', { name: 'Yeni fatura', exact: true }).focus();
+    await nav.getByRole('link', { name: 'Yeni Fatura', exact: true }).first().focus();
     await app.keyboard.press('Escape');
     assert.equal(
       await nav
@@ -451,11 +454,7 @@ async function configure(page, loggedIn) {
     await app.goto(base + '#/invoices/new');
     await app.locator('#title').waitFor();
     await app.locator('#taxId').fill('1234567890');
-    const taxDialog = app.getByRole('dialog', { name: 'e-Fatura seçildi' });
-    await taxDialog.waitFor();
-    assert.equal(await app.locator('#isEFatura').isChecked(), true);
-    await app.keyboard.press('Escape');
-    await taxDialog.waitFor({ state: 'hidden' });
+    await app.getByText(/e-Fatura mükellefi: belge e-Fatura olarak kesilir/).waitFor();
     await app.locator('#taxId').fill('');
     await app
       .getByRole('button', { name: /Taslak oluştur/ })
@@ -476,6 +475,7 @@ async function configure(page, loggedIn) {
       .first()
       .click();
     const draft = await draftRequest;
+    assert.equal(draft.postDataJSON().customer.regime, 'NotATaxpayer');
     assert.ok(draft.headers()['idempotency-key']);
     assert.equal(draft.postDataJSON().lines[0].unitPrice, 100);
     await app.getByRole('heading', { name: 'Fatura ayrıntısı' }).waitFor();
@@ -485,7 +485,7 @@ async function configure(page, loggedIn) {
     await clipboardWrite;
     await app.getByRole('button', { name: 'URL Kopyala' }).click();
     await app.waitForFunction(() => window.__invoiceUrl?.endsWith('#/invoices/example'));
-    await app.getByRole('button', { name: 'Faturayı görüntüle' }).click();
+    await app.getByRole('button', { name: 'HTML görünüm' }).click();
     await app.frameLocator('iframe[title="Fatura"]').getByRole('heading', { name: 'Örnek fatura' }).waitFor();
     await app.keyboard.press('Escape');
     const pdf = app.waitForEvent('download');
@@ -494,9 +494,11 @@ async function configure(page, loggedIn) {
     await app.goto(base + '#/settings/company');
     await app.locator('#c-name').fill('IVORY Test Firması Düzenlendi');
     const save = app.waitForRequest(
-      (r) => r.method() === 'PUT' && r.url().endsWith('/tenants/current'),
+      (r) => r.method() === 'POST' && r.url().endsWith('/tenants/current/update'),
     );
     await app.getByRole('button', { name: /Kaydet/ }).click();
+    assert.equal((await save).postDataJSON().clearWebsite, true);
+    assert.equal((await save).postDataJSON().website, null);
     assert.equal(
       (await save).postDataJSON().name,
       'IVORY Test Firması Düzenlendi',
@@ -522,8 +524,8 @@ async function configure(page, loggedIn) {
     const [saveDefaults] = await Promise.all([
       app.waitForRequest(
         (request) =>
-          request.method() === 'PUT' &&
-          request.url().endsWith('/v3/api/settings'),
+          request.method() === 'POST' &&
+          request.url().endsWith('/v3/api/settings/update'),
       ),
       app.getByRole('button', { name: 'Kaydet', exact: true }).click(),
     ]);
@@ -539,8 +541,8 @@ async function configure(page, loggedIn) {
     const [saveNotes] = await Promise.all([
       app.waitForRequest(
         (request) =>
-          request.method() === 'PUT' &&
-          request.url().endsWith('/v3/api/settings'),
+          request.method() === 'POST' &&
+          request.url().endsWith('/v3/api/settings/update'),
       ),
       app.getByRole('button', { name: 'Kaydet', exact: true }).click(),
     ]);

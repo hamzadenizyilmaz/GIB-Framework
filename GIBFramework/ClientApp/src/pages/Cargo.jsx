@@ -224,7 +224,7 @@ function CargoView() {
       <PageHeader
         icon="truck"
         title="Kargo ve Lojistik Merkezi"
-        subtitle={`${carriers.length} aktif taşıyıcı · ${shipments.length} gönderi · ${returns.length} iade kodu`}
+        subtitle={`${carriers.filter((c) => c.isEnabled).length} aktif taşıyıcı · ${shipments.length} gönderi · ${returns.length} iade kodu`}
         actions={(
           <div className="d-flex flex-wrap gap-2">
             <button type="button" className="btn btn-outline-success" onClick={() => exportFile('xlsx')}><i className="bi bi-file-earmark-excel me-1" />Excel</button>
@@ -511,11 +511,11 @@ function ShipmentsPanel({ tab, shipments, statusFilter, setStatusFilter, q, setQ
 function CreateShipmentPanel({ carriers, canManage, onOpenKargonomiSettings, onCreated }) {
   const toast = useToast();
   const kargonomiCarrier = carriers.find((c) => c.code === 'Kargonomi');
-  const kargonomiConfigured = Boolean(kargonomiCarrier?.hasCredentials);
+  const kargonomiConfigured = Boolean(kargonomiCarrier?.isEnabled && kargonomiCarrier.hasCredentials);
 
   const [form, setForm] = useState({
-    carrierCode: 'Kargonomi',
-    useKargonomi: true,
+    carrierCode: '',
+    useKargonomi: false,
     selectCheapest: true,
     selectedProviderId: '',
     receiverName: '',
@@ -597,7 +597,7 @@ function CreateShipmentPanel({ carriers, canManage, onOpenKargonomiSettings, onC
   const normalizedPackages = packages.map((p, idx) => ({
     referenceNo: p.referenceNo?.trim() || null,
     desi: Math.max(0.5, Number(String(p.desi).replace(',', '.')) || 1),
-    weightKg: Math.max(0.5, Number(String(p.weightKg || p.desi).replace(',', '.')) || 1),
+    weightKg: Number(String(p.weightKg).replace(',', '.')),
     content: p.content?.trim() || `Koli ${idx + 1}`,
   }));
   const totalDesi = normalizedPackages.reduce((sum, p) => sum + p.desi, 0);
@@ -633,7 +633,7 @@ function CreateShipmentPanel({ carriers, canManage, onOpenKargonomiSettings, onC
       });
       if (seq !== reqSeqRef.current) return;
       if (res.externalShipmentId) draftExtIdRef.current = res.externalShipmentId;
-      const list = Array.isArray(res.quotes) ? res.quotes : [];
+      const list = Array.isArray(res.quotes) ? res.quotes.filter((q) => carriers.some((c) => c.isEnabled && c.code === q.carrierCode)) : [];
       setQuoteState({
         loading: false,
         succeeded: Boolean(res.succeeded),
@@ -662,6 +662,8 @@ function CreateShipmentPanel({ carriers, canManage, onOpenKargonomiSettings, onC
 
   const submit = async (saveAsDraft = false) => {
     setError(null);
+    if (!enabledCarriers.some((c) => c.code === form.carrierCode) || normalizedPackages.some((p) => !Number.isFinite(p.weightKg) || p.weightKg < 0.1))
+      return setError({ message: 'Etkin taşıyıcı ve her paket için en az 0,1 kg ağırlık girin.' });
     if (!form.receiverName.trim() || !form.receiverPhone.trim() || !form.receiverCity.trim() || !form.receiverAddress.trim()) {
       setError({ message: 'Alıcı adı, mobil telefon, şehir ve açık adres alanları zorunludur.' });
       return;
@@ -675,7 +677,8 @@ function CreateShipmentPanel({ carriers, canManage, onOpenKargonomiSettings, onC
         contentDescription: normalizedPackages.map((p) => p.content).join(', '),
         packages: normalizedPackages,
         existingExternalShipmentId: draftExtIdRef.current,
-        selectedProviderId: form.selectedProviderId || null,
+        selectedProviderId: form.useKargonomi && quoteState.quotes.some((q) => q.carrierCode === form.carrierCode &&
+          q.providerId === form.selectedProviderId && q.available !== false) ? form.selectedProviderId : null,
         saveAsDraft,
       });
       draftExtIdRef.current = null;
@@ -689,6 +692,12 @@ function CreateShipmentPanel({ carriers, canManage, onOpenKargonomiSettings, onC
   };
 
   const enabledCarriers = carriers.filter((c) => c.isEnabled);
+  useEffect(() => {
+    if (!form.carrierCode && !carriers.some((c) => c.isEnabled)) return;
+    if (carriers.some((c) => c.isEnabled && c.code === form.carrierCode)) return;
+    const chosen = carriers.find((c) => c.isEnabled && c.isDefault) || carriers.find((c) => c.isEnabled);
+    setForm((f) => ({ ...f, carrierCode: chosen?.code || '', selectedProviderId: '', useKargonomi: chosen?.code === 'Kargonomi', selectCheapest: chosen?.code === 'Kargonomi' }));
+  }, [carriers, form.carrierCode]);
 
   return (
     <div className="row g-4">
@@ -708,7 +717,11 @@ function CreateShipmentPanel({ carriers, canManage, onOpenKargonomiSettings, onC
             <div className="col-md-8">
               <label className="form-label" htmlFor="c-carrier">Kargo Firması</label>
               <select className="form-select" id="c-carrier" value={form.carrierCode}
-                onChange={(e) => setForm((f) => ({ ...f, carrierCode: e.target.value, selectCheapest: false }))}>
+                onChange={(e) => {
+                  const carrierCode = e.target.value;
+                  const quote = quoteState.quotes.find((q) => q.carrierCode === carrierCode && q.available !== false);
+                  setForm((f) => ({ ...f, carrierCode, selectedProviderId: f.useKargonomi ? quote?.providerId || '' : '', selectCheapest: carrierCode === 'Kargonomi' }));
+                }}>
                 {enabledCarriers.map((c) => <option key={c.code} value={c.code}>{c.brandName} — {c.legalTitle}</option>)}
               </select>
             </div>
@@ -901,7 +914,7 @@ function CreateShipmentPanel({ carriers, canManage, onOpenKargonomiSettings, onC
                     <tbody>
                       {quoteState.quotes.map((qt) => {
                         const isAvail = qt.available !== false && qt.priceInclVat != null;
-                        const isSelected = form.selectedProviderId === qt.providerId || (!form.selectedProviderId && form.carrierCode === qt.carrierCode);
+                        const isSelected = form.carrierCode === qt.carrierCode && form.selectedProviderId === qt.providerId;
                         return (
                           <tr key={`${qt.providerId}-${qt.carrierCode}`} className={qt.cheapest ? 'table-success' : (!isAvail ? 'opacity-50' : '')}>
                             <td>
@@ -1053,7 +1066,7 @@ function ReturnCodesPanel({ returns, canManage, onNewClick }) {
 function CreateReturnPanel({ carriers, shipments, canManage, onCreated }) {
   const toast = useToast();
   const [form, setForm] = useState({
-    carrierCode: 'YurticiKargo',
+    carrierCode: '',
     shipmentId: '',
     customerName: '',
     customerPhone: '',
@@ -1061,6 +1074,13 @@ function CreateReturnPanel({ carriers, shipments, canManage, onCreated }) {
     validDays: 14,
   });
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (!form.carrierCode && !carriers.some((c) => c.isEnabled)) return;
+    if (carriers.some((c) => c.isEnabled && c.code === form.carrierCode)) return;
+    const chosen = carriers.find((c) => c.isEnabled && c.isDefault) || carriers.find((c) => c.isEnabled);
+    setForm((f) => ({ ...f, carrierCode: chosen?.code || '' }));
+  }, [carriers, form.carrierCode]);
 
   const pickShipment = (id) => {
     const found = shipments.find((s) => s.id === id);
@@ -1076,6 +1096,7 @@ function CreateReturnPanel({ carriers, shipments, canManage, onCreated }) {
 
   const submit = async () => {
     setError(null);
+    if (!carriers.some((c) => c.isEnabled && c.code === form.carrierCode)) return setError({ message: 'Etkin taşıyıcı seçin.' });
     if (!form.customerName.trim()) {
       setError({ message: 'Müşteri adı zorunludur.' });
       return;
@@ -1141,7 +1162,7 @@ function CarrierSettingsPanel({ carriers, capabilities, canManage, onEdit, onSyn
 
   return (
     <Card
-      title={`Resmi Kargo Entegrasyonları (${carriers.length} Aktif Taşıyıcı)`}
+      title={`Resmi Kargo Entegrasyonları (${carriers.filter((c) => c.isEnabled).length} Aktif Taşıyıcı)`}
       icon="buildings"
       actions={(
         <div className="d-flex flex-wrap gap-2">
@@ -1507,7 +1528,7 @@ function MovementModal({ shipment, canManage, onClose, onUpdated }) {
             <div className="col-md-4">
               <label className="form-label small">Yeni Durum</label>
               <select className="form-select form-select-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
-                {STATUS_STEPS.filter((s) => s !== 'Taslak').map((s) => <option key={s} value={s}>{s}</option>)}
+                {STATUS_STEPS.filter((s) => s !== 'Taslak' && s !== 'İptal Edildi').map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
             <div className="col-md-4">

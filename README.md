@@ -22,13 +22,14 @@ Gelir İdaresi Başkanlığı e-Fatura ve e-Arşiv süreçleri için çok amaçl
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
 ![SQL Server](https://img.shields.io/badge/SQL%20Server-2019%2B-CC2927?logo=microsoftsqlserver&logoColor=white)
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.1.0-0778E6)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.5.0-0778E6)
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/hamzadenizyilmaz/gib-framework)
 
 [Proje sitesi](https://framework.hamzadenizyilmaz.com.tr) &nbsp;|&nbsp;
 [API dokümantasyonu](#rest-api) &nbsp;|&nbsp;
 [Kurulum kılavuzu](install.md) &nbsp;|&nbsp;
 [Değişiklik günlüğü](CHANGELOG.md) &nbsp;|&nbsp;
+[Yol haritası](ROADMAP.md) &nbsp;|&nbsp;
 [Güvenlik](SECURITY.md)
 
 </div>
@@ -75,7 +76,7 @@ fatura müşteriye e-posta ve SMS ile, kaynak platforma ise PDF bağlantısı ol
 
 | Alan | Kapsam |
 |---|---|
-| e-Fatura ve e-Arşiv | Cari karttaki e-Fatura durumuna göre belge seçimi, taslak, doğrulama, onay, imza ve gönderim |
+| e-Fatura ve e-Arşiv | Doğrulanmış GİB PK dizinine göre başarısızlıkta kapalı (fail-closed) belge seçimi, taslak, VUK m.230 doğrulama, onay, imza ve gönderim |
 | UBL-TR | UBL-TR 1.2 belge üretimi, XAdES-BES imza, GİB karekodu |
 | Kanıt kasası | Hash zincirli belge arşivi ve okuma sırasında boyut ve SHA-256 doğrulaması |
 | PDF fatura | A4 görünüm, firma logosu, karekod, ürün kodu, KDV, banka ve iade alanı |
@@ -86,7 +87,8 @@ fatura müşteriye e-posta ve SMS ile, kaynak platforma ise PDF bağlantısı ol
 
 | Alan | Kapsam |
 |---|---|
-| GİB e-Arşiv Portal | Test kullanıcısı, ETTN ile taslak mutabakatı, SMS imzası, imzalı belge arşivi ve belge listesi |
+| GİB e-Fatura ve e-Arşiv Portal | Bağımsız e-Fatura ve e-Arşiv oturumları, canlı GİB PK dizini eşitlemesi, birleşik giden/gelen belge listesi, SMS imzası ve imzalı belge arşivi |
+| Kargo kataloğu | `dbo.CargoCarrierDefinitions` SQL Server tablosundan yönetilen 10 etkin taşıyıcı, Kargonomi fiyat karşılaştırması ve resmi PDF barkod etiketi |
 | Kural motoru | Sürümlenen ve yürürlük tarihli KDV, tevkifat ve istisna kuralları; mevzuat kaynağı değişiklik takibi |
 | Referans veriler | 81 il, TKGM ilçe ve mahalle verisi, 860 birimlik GİB vergi dairesi listesi |
 
@@ -106,7 +108,7 @@ fatura müşteriye e-posta ve SMS ile, kaynak platforma ise PDF bağlantısı ol
 |---|---|
 | Yetkilendirme | 14 rollü seviye hiyerarşisi ve politika tabanlı yetki modeli |
 | Kimlik doğrulama | JWT, TOTP iki adımlı doğrulama, hesap kilitleme, firma bazlı oturum ve hareketsizlik politikası |
-| IP Erişimi | Firma ve platform kapsamlarında IP veya CIDR izin ve engel listeleri |
+| IP Erişimi ve Kalkan | Firma ve platform kapsamlarında normalleştirilmiş IP/CIDR izin-engel listeleri, kendi IP'sini kilitleme koruması, Güvenlik Kalkanı ve salt yerel modda `/f/...` müşteri fatura istisnası |
 | Panel | React 19 ve Bootstrap 5; açık ve koyu tema, vurgu rengi ve yoğunluk seçenekleri, mobil uyumlu arayüz |
 | Denetim | Kullanıcı, rol, işlem, tarih ve sonuç filtreli hash zincirli kayıtlar ve belge bütünlük denetimi |
 
@@ -281,10 +283,10 @@ anahtarları ASP.NET Core Data Protection ile şifrelenerek saklanır.
 | Trendyol | Sipariş paketleri (Order V2) belirlenen aralıkla sorgulanır | Fatura bağlantısı `seller-invoice-links` servisine iletilir |
 | Hepsiburada | Faturası yüklenmemiş paketler sorgulanır | Fatura bağlantısı ilgili pakete eklenir |
 | n11 | Sipariş paketleri REST servisi üzerinden sorgulanır | Fatura bağlantısı `SaveLinkSellerInvoice` ile kaydedilir |
-| WooCommerce | [WooCommerce WordPress eklentisi](module/woocommerce/README.md) (`X-GibFramework-Signature`) veya eklentisiz `order.updated` webhook (`X-WC-Webhook-Signature`) | İmzalı callback (`?gibframework_callback=1` ile durum ve 8 haneli erişim kodu bildirimi) veya sipariş notu |
+| WooCommerce | [WooCommerce WordPress eklentisi (v3.0.0)](module/woocommerce/README.md) (`X-GibFramework-Signature`) veya eklentisiz `order.updated` webhook (`X-WC-Webhook-Signature`) | İmzalı callback (`?gibframework_callback=1` ile durum ve 8 haneli erişim kodu bildirimi) veya sipariş notu |
 | Shopify | `orders/paid` webhook, `X-Shopify-Hmac-Sha256` doğrulaması | İmzalı webhook |
-| WHMCS | [WHMCS eklentisi](module/whmcs/README.md) veya bağımsız `InvoicePaid` kancası | İmzalı webhook (eklentide kuyruk + cron yeniden deneme ve `callback.php` ile durum bildirimi) |
-| WISECP | [WISECP eklentisi](module/wisecp/README.md) veya bağımsız `hooks.php` kancası | İmzalı webhook (`?gibframework_callback=1` ile durum ve 8 haneli erişim kodu bildirimi) |
+| WHMCS | [WHMCS eklentisi (v3.0.0)](module/whmcs/README.md) veya bağımsız `InvoicePaid` kancası | İmzalı webhook (eklentide kuyruk + cron yeniden deneme ve `callback.php` ile durum bildirimi) |
+| WISECP | [WISECP eklentisi (v3.0.0)](module/wisecp/README.md) veya bağımsız `hooks.php` kancası | İmzalı webhook (`?gibframework_callback=1` ile durum ve 8 haneli erişim kodu bildirimi) |
 | Özel uygulama | Genel sipariş şeması, `X-GibFramework-Signature` doğrulaması | İmzalı webhook |
 
 Pazaryerlerine iletilen bağlantı HTTPS üzerinden sunulan ve `.pdf` uzantısıyla biten kalıcı PDF adresidir. Aynı sipariş ikinci kez
@@ -360,18 +362,20 @@ dotnet publish GIBFramework/GIBFramework.csproj -c Release -r win-x64 --self-con
 
 IIS/Plesk uygulama havuzuna .NET 10 Hosting Bundle ile gelen ASP.NET Core Module V2 gerekir. Uygulama havuzunda `ASPNETCORE_ENVIRONMENT=Production` tanımlayın ve gizli değerleri dağıtım ortamından verin. Üretim ayarlarını tamamladıktan sonra HTTPS üzerinden `/health` ve `/health/ready` uçlarını doğrulayın. Sistem ekranı hazırlık nedenini ve denetim süresini gösterir.
 
-Bu güncelleme SQL şema 7 ile çalışır. Panel HTTPS üzerinden HttpOnly oturum çerezi kullanır. API anahtarıyla çalışan istemciler `/v3/api/auth/permissions` ve atanmış makine işlemlerini kullanabilir. Hesap, fatura onayı, imza ve portal işlemleri için kullanıcı oturumu gerekir. Portal kayıtlarının dış bağlantıları doğrulanmış düzenleme kanıtı gerektirir. IIS ve ters proxy erişim günlüklerinde `/f/` yollarındaki bağlantı belirteçlerini ve hassas sorgu dizelerini kaydetmeyin.
+Bu güncelleme SQL şema 8 ile sınandı. Uygulama en az sürüm 7 arar. Mevcut kurulumlarda mesaj şablonları için güncel yükseltme betiğini de uygulayın. Panel HTTPS üzerinden HttpOnly oturum çerezi kullanır. API anahtarıyla çalışan istemciler `/v3/api/auth/permissions` ve atanmış makine işlemlerini kullanabilir. Hesap, fatura onayı, imza ve portal işlemleri için kullanıcı oturumu gerekir. Portal kayıtlarının dış bağlantıları doğrulanmış düzenleme kanıtı gerektirir. IIS ve ters proxy erişim günlüklerinde `/f/` yollarındaki bağlantı belirteçlerini ve hassas sorgu dizelerini kaydetmeyin.
 
-Şema 4 için 06 numaralı, şema 5 için 07 numaralı, şema 6 için 08 numaralı yükseltmeden başlayın ve kalan betikleri sırayla çalıştırın. Kurulumdan sonra `dbo.SchemaInfo` tablosundaki son sürüm 7 ve `dbo.TenantIsolation` politikası etkin olmalıdır. Temiz kurulumda `/install`, ilk firmayı, platform yöneticisini ve firma sahibini oluşturur. Kurulum adresi işlem tamamlanınca kapanır. [Kurulum adımları](install.md#tarayıcıdan-ilk-yönetici-kurulumu)
+Mevcut kurulumun yedeğini alıp ayrı bir kopyada `database/GIBFramework-Update-v7.5.0.sql` betiğini sınayın. Son şema sürümü 8 ve `dbo.TenantIsolation` politikası etkin olmalıdır. Temiz kurulumda `/install`, ilk firmayı, platform yöneticisini ve firma sahibini oluşturur. Kurulum adresi işlem tamamlanınca kapanır. [Kurulum adımları](install.md#tarayıcıdan-ilk-yönetici-kurulumu)
 
 ### Yapılandırma
 
-Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde bölüm ayırıcı olarak çift alt çizgi kullanın. SQL için güvenilir TLS sertifikası, uygulama havuzu kimliği ve şema 7 gerekir. Kanıt ve Data Protection dizinlerine yalnızca uygulama havuzu kimliği ve yetkili operatörler erişebilmelidir.
+Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde bölüm ayırıcı olarak çift alt çizgi kullanın. SQL için güvenilir TLS sertifikası, uygulama havuzu kimliği ve güncel şema 8 gerekir. Kanıt ve Data Protection dizinlerine yalnızca uygulama havuzu kimliği ve yetkili operatörler erişebilmelidir.
 
 | Anahtar | Açıklama |
 |---|---|
 | `ConnectionStrings:GibFramework` | SQL Server bağlantı dizesi |
 | `Jwt:Issuer`, `Jwt:SigningKey` | Yerel JWT issuer ve en az 32 baytlık gizli anahtar |
+| `Security:InvoiceLinkSigningKey`, `Security:AllowPublicInvoiceLinksInOnlyLocal` | Fatura paylaşım bağlantıları için bağımsız 32+ bayt imzalama anahtarı ve salt yerel modda `/f/...` müşteri bağlantısı istisnası |
+| `EFatura:Enabled`, `EFatura:AllowProductionLogin`, `EFatura:DirectoryPath` | Bağımsız e-Fatura portal akışı ve doğrulanmış GİB PK dizini (`pk.xml` / `pk.json`) yolu |
 | `Bootstrap:AdminPassword` | İlk platform yöneticisi şifresi |
 | `Compliance:SeedPath` | Mevzuat kaynağı, yürürlükteki onaylı belge yönlendirme kuralları ve vergi kataloğu dizini |
 | `App:PublicUrl` | E-posta, paylaşım ve pazaryeri bağlantılarında kullanılan genel adres |
@@ -389,10 +393,10 @@ Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde 
 
 | Dosya | İçerik |
 |---|---|
-| `GIBFramework-Install-v7.0.0.sql` | Boş hedef veritabanı için tam kurulum (tüm tablolar, trigger'lar, RLS, 860 vergi dairesi, seed verileri ve ERP modülleri) |
-| `GIBFramework-Update-v7.0.0.sql` | Mevcut eski sürüm veritabanlarını tek seferde en güncel v7.0.0 şemasına yükselten idempotent güncelleme betiği |
+| `GIBFramework-Install-v7.5.0.sql` | Boş hedef veritabanı için tam kurulum (tüm tablolar, trigger'lar, RLS, 860 vergi dairesi, seed verileri ve ERP modülleri) |
+| `GIBFramework-Update-v7.5.0.sql` | Mevcut eski sürüm veritabanlarını tek seferde şema 8’e yükselten idempotent güncelleme betiği |
 
-Boş veritabanında doğrudan `database/GIBFramework-Install-v7.0.0.sql` betiğini çalıştırın. Mevcut bir kurulumu güncelliyorsanız `database/GIBFramework-Update-v7.0.0.sql` betiğini çalıştırın (`sqlcmd` ile `-b -f 65001` kullanın). Uygulama başlangıcında şema sürümü doğrulanır.
+Boş veritabanında doğrudan `database/GIBFramework-Install-v7.5.0.sql` betiğini çalıştırın. Mevcut bir kurulumu güncelliyorsanız `database/GIBFramework-Update-v7.5.0.sql` betiğini çalıştırın (`sqlcmd` ile `-b -f 65001` kullanın). Uygulama başlangıcında şema sürümü doğrulanır.
 
 ## Lisans ve iletişim
 

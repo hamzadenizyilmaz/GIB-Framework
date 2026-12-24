@@ -88,7 +88,8 @@ public sealed class MessageRepository(SqlConnectionFactory connections)
             SELECT @id, @t, @ch, @to, @name, @sub, @body, @tk, @et, @eid, @x, @st, 0, @next, @by, @at, @outbox
             WHERE @outbox IS NULL OR NOT EXISTS (
                 SELECT 1 FROM dbo.Messages WITH (UPDLOCK, HOLDLOCK)
-                WHERE OutboxEventId = @outbox AND Channel = @ch AND Recipient = @to)
+                WHERE OutboxEventId = @outbox AND Channel = @ch AND Recipient = @to
+                  AND (TemplateKey = @tk OR (TemplateKey IS NULL AND @tk IS NULL)))
             """);
         return await cmd.With("@id", m.Id).With("@t", m.TenantId).With("@ch", m.Channel.ToString()).With("@to", m.Recipient).With("@name", m.RecipientName)
             .With("@sub", m.Subject).WithMax("@body", m.Body).With("@tk", m.TemplateKey).With("@et", m.EntityType).With("@eid", m.EntityId)

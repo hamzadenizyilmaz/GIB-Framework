@@ -11,8 +11,14 @@ const SCHEDULE_OPTIONS = [
   ['12h', '12 Saatte Bir'],
   ['daily', 'Günlük (24 Saat)'],
   ['weekly', 'Haftalık'],
-  ['monthly', 'Aylık'],
+  ['monthly', '30 Günde Bir'],
 ];
+
+const restoreWarning = (scope) => {
+  if (scope === 'Files') return 'Arşivdeki dosyalar mevcut dosyaların üzerine yazılacak.';
+  return 'Mevcut veritabanı kayıtları korunacak. Yalnızca eksik kayıtlar eklenecek.' +
+    (scope === 'Full' ? ' Arşivdeki dosyalar mevcut dosyaların üzerine yazılacak.' : '');
+};
 
 const EMPTY_SETTINGS = {
   directoryPath: '',
@@ -87,15 +93,16 @@ export function BackupSettings() {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    if (!await dialogs.confirm('Arşivden Geri Yükleme', `${file.name} yedek arşivi veritabanına ve dosyalara geri yüklenecek. Devam edilsin mi?`, 'Geri Yükle', 'danger')) return;
+    if (!await dialogs.confirm('Arşivden Geri Yükleme', `${file.name} · ${restoreWarning(uploadScope)} Devam edilsin mi?`, 'Geri Yükle', 'danger')) return;
     const fd = new FormData();
     fd.append('file', file);
     fd.append('scope', uploadScope);
+    fd.append('confirmMerge', String(uploadScope !== 'Files'));
     if (uploadPass) fd.append('encryptionPassphrase', uploadPass);
     fd.append('restoreAuditEvents', String(uploadRestoreAudit));
     try {
       const r = await api.upload('/v3/api/backups/restore/upload', fd);
-      toast(`Yedek geri yüklendi: ${r.tableCount} tablo, ${r.recordCount} kayıt.`);
+      toast(`Arşiv uygulandı · ${r.tableCount} tablo, ${r.recordCount} kayıt.`);
       await reload();
     } catch (err) {
       toast.error(err);
@@ -215,8 +222,8 @@ export function BackupSettings() {
               <div className="col-md-3">
                 <label className="form-label small">Geri Yükleme Kapsamı</label>
                 <select className="form-select" value={uploadScope} onChange={(e) => setUploadScope(e.target.value)}>
-                  <option value="Full">Tam (Veritabanı + Dosyalar)</option>
-                  <option value="Database">Yalnızca Veritabanı</option>
+                  <option value="Full">Eksik kayıtları ekle ve dosyaları değiştir</option>
+                  <option value="Database">Yalnızca eksik kayıtları ekle</option>
                   <option value="Files">Yalnızca Belge Kasası / Ayarlar</option>
                 </select>
               </div>
@@ -277,7 +284,7 @@ export function BackupSettings() {
                           {r.errorMessage && <div className="small text-danger">{r.errorMessage}</div>}
                         </td>
                         <td className="text-end">
-                          {(r.status === 'Succeeded' || r.status === 'Success') && r.kind !== 'Restore' && (
+                          {(r.status === 'Succeeded' || r.status === 'Success') && r.kind !== 'Restore' && r.remoteKey && (
                             <div className="btn-group btn-group-sm">
                               <button type="button" className="btn btn-outline-primary" title="Yedek Dosyasını İndir"
                                 onClick={() => download(`/v3/api/backups/runs/${r.id}/download`, r.fileName)}>
@@ -317,7 +324,7 @@ export function BackupSettings() {
               onClose={() => setRestoreRun(null)}
               onDone={async (res) => {
                 setRestoreRun(null);
-                toast(`Sistem yedekten geri yüklendi (${res.tableCount} tablo, ${res.recordCount} kayıt).`);
+                toast(`Arşiv uygulandı (${res.tableCount} tablo, ${res.recordCount} kayıt).`);
                 await reload();
               }}
             />
@@ -480,13 +487,16 @@ function RestoreModal({ run, onClose, onDone }) {
   const [restoreAuditEvents, setRestoreAuditEvents] = useState(false);
   const [error, setError] = useState(null);
 
+  const dialogs = useDialogs();
   const restore = async () => {
+    if (!await dialogs.confirm('Geri yüklemeyi onayla', restoreWarning(scope), 'Uygula', 'danger')) return;
     setError(null);
     try {
       const res = await api.post(`/v3/api/backups/runs/${run.id}/restore`, {
         scope,
         encryptionPassphrase: pass || null,
         restoreAuditEvents,
+        confirmMerge: scope !== 'Files',
       });
       await onDone(res);
     } catch (err) {
@@ -508,8 +518,8 @@ function RestoreModal({ run, onClose, onDone }) {
         <div className="mb-3">
           <label className="form-label small">Kapsam</label>
           <select className="form-select" value={scope} onChange={(e) => setScope(e.target.value)}>
-            <option value="Full">Tam Geri Yükleme (Veritabanı + Dosyalar)</option>
-            <option value="Database">Yalnızca Veritabanı</option>
+            <option value="Full">Eksik kayıtları ekle ve dosyaları değiştir</option>
+            <option value="Database">Yalnızca eksik kayıtları ekle</option>
             <option value="Files">Yalnızca Dosyalar</option>
           </select>
         </div>

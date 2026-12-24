@@ -9,6 +9,7 @@ using GIBFramework.Infrastructure;
 using GIBFramework.Infrastructure.Swagger;
 using GIBFramework.Models.Audit;
 using GIBFramework.Services.Auth;
+using GIBFramework.Services.Compliance;
 
 namespace GIBFramework.Controllers;
 
@@ -64,6 +65,8 @@ public sealed class SystemController(
     IHostEnvironment environment,
     JwtOptions jwt,
     GibPortalOptions portal,
+    EFaturaOptions efatura,
+    EFaturaDirectory directory,
     IConfiguration configuration,
     ReadinessCheck readiness,
     IClock clock) : ControllerBase
@@ -104,7 +107,7 @@ public sealed class SystemController(
               (SELECT COUNT(*) FROM dbo.Customers{filter}) AS Customers,
               (SELECT COUNT(*) FROM dbo.Products{filter}) AS Products,
               (SELECT COUNT(*) FROM dbo.Users{filter}) AS Users,
-              (SELECT COUNT(*) FROM dbo.ApiKeys{filter}{(tenantId is null ? " WHERE" : " AND")} RevokedAt IS NULL) AS ApiKeys,
+              (SELECT COUNT(*) FROM dbo.ApiKeys{filter}{(tenantId is null ? " WHERE" : " AND")} RevokedAt IS NULL AND (ExpiresAt IS NULL OR ExpiresAt > SYSUTCDATETIME())) AS ApiKeys,
               (SELECT COUNT(*) FROM dbo.AuditEvents{filter}) AS AuditEvents,
               (SELECT COUNT(*) FROM dbo.Tenants) AS Tenants
             """);
@@ -157,6 +160,8 @@ public sealed class SystemController(
                 swaggerEnabled = configuration.GetSection(SwaggerOptions.Section).Get<SwaggerOptions>()?.Enabled ?? environment.IsDevelopment(),
                 gibPortalEnabled = portal.Enabled,
                 gibPortalProduction = portal.AllowProduction,
+                efaturaProductionLogin = efatura.AllowProductionLogin,
+                efaturaDirectoryReady = directory.Ready && !directory.Sandbox,
                 headers = new[]
                 {
                     "Content-Security-Policy", "Strict-Transport-Security", "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy",
@@ -191,6 +196,8 @@ public sealed class SystemSettingsController(AppSettingsSync appSettings, IAudit
             saved.App.SwaggerEnabled,
             saved.GibPortal.Enabled,
             saved.GibPortal.AllowProduction,
+            efaturaAllowProductionLogin = saved.EFatura?.AllowProductionLogin,
+            efaturaDirectoryConfigured = !string.IsNullOrWhiteSpace(saved.EFatura?.DirectoryPath),
             saved.Providers.Active,
             saved.Providers.PortalOnly,
             saved.Signing.Mode,

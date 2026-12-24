@@ -81,7 +81,8 @@ function ReportsView() {
 
   const exportFile = async (format) => {
     try {
-      const targetKey = key === 'custom' || key === 'schedules' ? 'summary' : key;
+      if (isScheduleView) return;
+      const targetKey = key;
       const qs = new URLSearchParams({ format });
       if (from) qs.set('from', from);
       if (to) qs.set('to', to);
@@ -98,7 +99,7 @@ function ReportsView() {
         icon="bar-chart-line"
         title={data?.title || 'Detaylı Rapor Merkezi'}
         subtitle={data?.subtitle || 'Satış, finans, stok, sipariş, kargo ve resmi e-Belge analizleri'}
-        actions={canExport && (
+        actions={canExport && !isScheduleView && (
           <div className="d-flex flex-wrap gap-2">
             <button type="button" className="btn btn-outline-success" onClick={() => exportFile('xlsx')}>
               <i className="bi bi-file-earmark-excel me-1" />Excel İndir (.xlsx)
@@ -200,7 +201,7 @@ function ReportsView() {
 
 function formatCell(val) {
   if (val === null || val === undefined || val === '') return '—';
-  if (typeof val === 'number') return new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 }).format(val);
+  if (typeof val === 'number') return new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 8 }).format(val);
   if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(val)) return fmtDate(val);
   return String(val);
 }

@@ -545,10 +545,12 @@ final class Queue
 
     private static function exchangeRate(string $rates, string $currency): ?float
     {
-        foreach (preg_split('/[\s,;]+/', strtoupper(trim($rates)), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $entry) {
-            $parts = explode('=', $entry, 2);
-            if ($parts[0] === $currency && is_numeric($parts[1] ?? null)) {
-                return (float) $parts[1];
+        $pairs = preg_replace('/\s*[:=]\s*/', '=', trim($rates));
+        foreach (preg_split('/(?:[\s;]+|,(?=[a-z]{3}=))/i', $pairs ?? '') ?: [] as $pair) {
+            if (preg_match('/^([A-Z]{3})=([0-9]+(?:[.,][0-9]+)?)$/i', $pair, $match)
+                && strtoupper($match[1]) === $currency) {
+                $rate = (float) str_replace(',', '.', $match[2]);
+                return is_finite($rate) && $rate > 0 ? $rate : null;
             }
         }
         return null;

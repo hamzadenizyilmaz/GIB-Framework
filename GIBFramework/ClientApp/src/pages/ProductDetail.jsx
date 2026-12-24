@@ -15,9 +15,9 @@ function ProductDetailView() {
       api.get(`/v3/api/products/${id}`),
       api.get('/v3/api/catalog-ext/items/StockMovement').catch(() => []),
     ]);
-    const related = (movements || []).filter((m) =>
-      (product.code && `${m.name} ${m.code || ''}`.toLowerCase().includes(product.code.toLowerCase()))
-      || `${m.name}`.toLowerCase().includes(product.name.toLowerCase()));
+    const related = (movements || []).filter((m) => m.data?.productId
+      ? m.data.productId === product.id
+      : [product.code, product.name].filter(Boolean).some((key) => key === m.name || key === m.code));
     return { product, movements: related };
   }, [id]);
 
@@ -33,7 +33,7 @@ function ProductDetailView() {
   if (!data?.product) return null;
 
   const { product: p, movements } = data;
-  const inclVat = Math.round(Number(p.unitPrice) * (1 + Number(p.vatRate) / 100) * 100) / 100;
+  const inclVat = p.unitPriceWithVat;
 
   return (
     <>

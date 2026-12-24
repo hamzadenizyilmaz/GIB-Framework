@@ -1,2 +1,9 @@
 * text=auto
 *.sln text eol=crlf
+*.sh text eol=lf
+*.glyphs binary
+*.png binary
+*.jpg binary
+*.woff binary
+*.woff2 binary
+*.zip binary

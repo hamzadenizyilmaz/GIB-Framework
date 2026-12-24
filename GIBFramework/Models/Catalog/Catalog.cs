@@ -67,6 +67,8 @@ public sealed class Product
 
     public decimal UnitPrice { get; set; }
 
+    public decimal UnitPriceWithVat => decimal.Round(UnitPrice * (1m + VatRate / 100m), 2, MidpointRounding.AwayFromZero);
+
     public string Currency { get; set; } = "TRY";
 
     public decimal VatRate { get; set; } = 20;

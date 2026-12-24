@@ -2,10 +2,11 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>7.1.0</Version>
-    <AssemblyVersion>7.1.0.0</AssemblyVersion>
-    <FileVersion>7.1.0.0</FileVersion>
-    <InformationalVersion>7.1.0</InformationalVersion>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <Version>7.5.0</Version>
+    <AssemblyVersion>7.5.0.0</AssemblyVersion>
+    <FileVersion>7.5.0.0</FileVersion>
+    <InformationalVersion>7.5.0</InformationalVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>GIBFramework</RootNamespace>
@@ -76,4 +77,8 @@
     </ItemGroup>
   </Target>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Services/Documents/Pdf/Fallback.glyphs" LogicalName="Gib.Pdf.Fallback" />
+    <None Update="Services/Documents/Pdf/OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

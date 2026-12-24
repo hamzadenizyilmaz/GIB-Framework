@@ -122,6 +122,14 @@ public static class UblInvoiceReader
 
     private static string? Cbc(XElement parent, string name) => parent.Element(UblNs.Cbc + name)?.Value.Trim();
 
-    private static decimal? Dec(XElement? parent, string name) =>
-        decimal.TryParse(parent?.Element(UblNs.Cbc + name)?.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : null;
+    private static decimal? Dec(XElement? parent, string name)
+    {
+        var element = parent?.Element(UblNs.Cbc + name);
+        if (element is null) return null;
+        try { return XmlConvert.ToDecimal(element.Value); }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            throw new DomainException("UBL_DECIMAL", $"Geçersiz UBL ondalık değeri ({name}).");
+        }
+    }
 }

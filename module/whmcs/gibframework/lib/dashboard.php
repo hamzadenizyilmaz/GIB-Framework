@@ -351,7 +351,7 @@ $subtitles = [
             $curVkn = trim((string) ($settings['vknField'] ?? ''));
             $curTaxOffice = trim((string) ($settings['taxOfficeField'] ?? ''));
             $curScenario = strtoupper(trim((string) ($settings['invoiceScenario'] ?? '')));
-            $sendImm = $isBoolOn($settings['sendImmediately'] ?? null, true);
+            $sendImm = $isBoolOn($settings['sendImmediately'] ?? 'on', false);
             $formalizeInv = $isBoolOn($settings['formalizeInvoices'] ?? null, false);
             ?>
             <section class="gf-card">
@@ -540,7 +540,7 @@ $subtitles = [
                         <div><dt>e-Fatura senaryosu</dt><dd><?= $escape(($settings['invoiceScenario'] ?? '') !== '' ? $settings['invoiceScenario'] : 'Otomatik / Panel varsayılanı') ?></dd></div>
                         <div><dt>Faturaları resmileştir</dt><dd><?= $isBoolOn($settings['formalizeInvoices'] ?? null, false) ? $badge('success', 'Açık (otomatik onay + imza)') : $badge('muted', 'Kapalı (taslak / ayarlanan akış)') ?></dd></div>
                         <div><dt>Vergi dairesi özel alanı</dt><dd><?= $escape(($settings['taxOfficeField'] ?? '') !== '' ? $settings['taxOfficeField'] : '—') ?></dd></div>
-                        <div><dt>Ödeme anında gönder</dt><dd><?= $isBoolOn($settings['sendImmediately'] ?? null, true) ? $badge('success', 'Açık') : $badge('muted', 'Kapalı (yalnızca cron)') ?></dd></div>
+                        <div><dt>Ödeme anında gönder</dt><dd><?= $isBoolOn($settings['sendImmediately'] ?? 'on', false) ? $badge('success', 'Açık') : $badge('muted', 'Kapalı (yalnızca cron)') ?></dd></div>
                         <div><dt>Geçmiş faturalar</dt><dd><?= $escape(($settings['startDate'] ?? '') !== '' ? $settings['startDate'] . ' tarihinden itibaren' : 'Gönderilmez (yalnızca yeni ödemeler)') ?></dd></div>
                     </dl>
                     <div class="gf-card-actions">

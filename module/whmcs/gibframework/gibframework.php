@@ -8,7 +8,7 @@ use WHMCS\Config\Setting;
 
 defined('WHMCS') || exit;
 
-const GIBFRAMEWORK_MODULE_VERSION = '2.3.3';
+const GIBFRAMEWORK_MODULE_VERSION = '3.0.0';
 
 require_once __DIR__ . '/lib/WebhookClient.php';
 require_once __DIR__ . '/lib/Rules.php';

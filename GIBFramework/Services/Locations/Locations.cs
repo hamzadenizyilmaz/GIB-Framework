@@ -313,7 +313,7 @@ public sealed partial class LocationService(LocationRepository repository, TkgmC
 
         if (!await TryFetchAsync(() => LoadDistrictsAsync(provinceId, ct)))
         {
-            return new LocationList(items, false, LimitMessage);
+            return new LocationList(items, false, state.IsLimited ? LimitMessage : "Konum servisi geçici olarak kullanılamıyor. Daha sonra tekrar deneyin.");
         }
 
         return new LocationList((await repository.DistrictsAsync(provinceId, ct)).Items, true, null);
@@ -329,7 +329,7 @@ public sealed partial class LocationService(LocationRepository repository, TkgmC
 
         if (!await TryFetchAsync(() => LoadNeighborhoodsAsync(districtId, ct)))
         {
-            return new LocationList(items, false, LimitMessage);
+            return new LocationList(items, false, state.IsLimited ? LimitMessage : "Konum servisi geçici olarak kullanılamıyor. Daha sonra tekrar deneyin.");
         }
 
         return new LocationList((await repository.NeighborhoodsAsync(districtId, ct)).Items, true, null);

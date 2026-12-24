@@ -1,4 +1,4 @@
-# GIB Framework 7.1.0 kurulum kılavuzu
+# GIB Framework 7.5.0 kurulum kılavuzu
 
 ## Gereksinimler
 
@@ -15,7 +15,7 @@ Komutları deponun kökünde PowerShell ile çalıştırın.
 2. Yerel veya uzak boş veritabanında tam kurulumu çalıştırın:
 
    ```powershell
-   sqlcmd -S '.\SQLEXPRESS' -d 'GIBFramework' -E -C -b -f 65001 -i database/GIBFramework-Install-v7.0.0.sql
+   sqlcmd -S '.\SQLEXPRESS' -d 'GIBFramework' -E -C -b -f 65001 -i database/GIBFramework-Install-v7.5.0.sql
    ```
 
 3. JWT anahtarını ve ilk yönetici bilgilerini yerel kullanıcı sırlarına ekleyin. Parola kullanıcı kodunu içermemeli ve uygulamanın parola kurallarını karşılamalıdır.
@@ -60,8 +60,8 @@ Paneli anlık yenilemeyle geliştirmek için API 5097'de çalışırken ikinci t
 
 | Hedef | Betik |
 |---|---|
-| Sıfırdan tam kurulum (Yerel / Plesk) | [GIBFramework-Install-v7.0.0.sql](database/GIBFramework-Install-v7.0.0.sql) |
-| Mevcut veritabanını yükseltme (tüm eski sürümler) | [GIBFramework-Update-v7.0.0.sql](database/GIBFramework-Update-v7.0.0.sql) |
+| Sıfırdan tam kurulum (Yerel / Plesk) | [GIBFramework-Install-v7.5.0.sql](database/GIBFramework-Install-v7.5.0.sql) |
+| Mevcut veritabanını yükseltme (tüm eski sürümler) | [GIBFramework-Update-v7.5.0.sql](database/GIBFramework-Update-v7.5.0.sql) |
 
 ### Tarayıcıdan ilk yönetici kurulumu
 
@@ -85,10 +85,13 @@ SELECT MAX(Version) AS SchemaVersion FROM dbo.SchemaInfo;
 SELECT name, is_enabled FROM sys.security_policies WHERE name = N'TenantIsolation';
 ```
 
-Beklenen şema sürümü `5`, satır güvenliği durumu `is_enabled = 1`. Birleşik betiklerin numaralı kaynaklarla aynı olduğunu kontrol etmek için aşağıdaki komutu kullanın.
+Kurulum ve yükseltme hedefi `8`, satır güvenliği durumu `is_enabled = 1`. Uygulama başlangıcındaki asgari sürüm kontrolü `7` olduğundan tek başına yeterli değildir. Önce geri yüklenebilir yedek alın ve yükseltmeyi bir kopyada sınayın. Sürüm 8 dahil mevcut tesislerde güncel `database/GIBFramework-Update-v7.5.0.sql` betiğiyle mesaj indeksini yenileyin. Aşağıdaki sorgu anahtarları sırasıyla OutboxEventId, Channel, Recipient, TemplateKey olarak döndürmelidir.
 
-```powershell
-pwsh -File database/Build-Kurulum.ps1 -Check
+```sql
+SELECT COL_NAME(c.object_id, c.column_id) AS KeyColumn
+FROM sys.index_columns c JOIN sys.indexes i ON i.object_id=c.object_id AND i.index_id=c.index_id
+WHERE i.object_id=OBJECT_ID(N'dbo.Messages') AND i.name=N'UX_Messages_Outbox' AND c.key_ordinal>0
+ORDER BY c.key_ordinal;
 ```
 
 ## IIS/Plesk için manuel yayın
@@ -108,12 +111,14 @@ pwsh -File database/Build-Kurulum.ps1 -Check
 | `ConnectionStrings__GibFramework` | Üretim SQL bağlantı dizesi (`Encrypt=True;TrustServerCertificate=False` zorunludur) |
 | `Jwt__Issuer` / `Jwt__SigningKey` | Ortama özel issuer ve en az 32 baytlık rastgele gizli anahtar |
 | `Security__InvoiceLinkSigningKey` | Fatura paylaşım bağlantıları için `Jwt__SigningKey`'den bağımsız en az 32 baytlık rastgele gizli anahtar (üretimde zorunludur) |
+| `Security__AllowPublicInvoiceLinksInOnlyLocal` | Salt yerel mod (`Only-Local`) açıkken müşteriye giden `/f/{token}` fatura bağlantılarının erişilebilir kalması için `true` (varsayılan) |
 | `Bootstrap__AdminUserCode` / `Bootstrap__AdminPassword` | Yalnızca ilk kurulum için yönetici bilgileri |
 | `App__PublicUrl` / `AllowedHosts` | Panelin HTTPS kök adresi ve noktalı virgülle ayrılmış izinli sunucu adları. Liste boşsa HTTPS kök adresinin alan adı kullanılır. |
 | `Demo__Enabled` / `Compliance__AllowUnapprovedRules` | `false` |
 | `Compliance__SeedPath` | Onaylı kural ve vergi veri paketinin dizini |
 | `Signing__Mode` / `Signing__TrustedRootSha256__0` | `WindowsStore` ve güvenilen kök sertifikanın SHA-256 değeri. Diğer kökler için dizi indeksini artırın. |
-| `Providers__PortalOnly` / `GibPortal__Enabled` / `GibPortal__AllowProduction` | Desteklenen üretim portal akışı için `true` |
+| `Providers__PortalOnly` / `GibPortal__Enabled` / `GibPortal__AllowProduction` | Desteklenen üretim e-Arşiv portal akışı için `true` |
+| `EFatura__Enabled` / `EFatura__AllowProductionLogin` / `EFatura__DirectoryPath` | Bağımsız e-Fatura portal akışı ve doğrulanmış GİB PK posta kutusu dizini (`pk.xml` / `pk.json`) yolu |
 | `Ubl__SchemaDirectory`, `Ubl__SchemaVersion`, `Ubl__SchemaSha256` | Onaylı UBL-TR XSD paketi ve sürüm özeti |
 | `Ubl__SchematronPath`, `Ubl__SchematronSha256` | SVRL çıktısı üreten XSLT 1.0 şematronu ve dosya özeti |
 | `EvidenceVault__RootPath` / `Security__DataProtectionKeysPath` | Kalıcı, yalnızca servis kimliğinin ve yetkili operatörlerin eriştiği dizinler |
@@ -126,18 +131,18 @@ Ayar ayrıntıları ve XSD dizin özetinin hesaplanması [README.md](README.md#y
 
 ### Yükseltme ve geri dönüş
 
-1. SQL veritabanını, kanıt kasasını, anahtar dizinini ve `App_Data` altındaki IP kurallarını yedekleyin. Mevcut JWT anahtarını, Data Protection anahtarlarını ve uygulama adını koruyun.
-2. IIS uygulamasını durdurun. Şema 4 ise yükseltme betiğini uygulayın. Yeni uygulama dosyalarını aktarın ve siteyi başlatın.
+1. SQL veritabanını, kanıt kasasını, anahtar dizinini ve `App_Data` altındaki IP/güvenlik kurallarını yedekleyin. Mevcut JWT anahtarını, fatura bağlantı imzalama anahtarını, Data Protection anahtarlarını ve uygulama adını koruyun.
+2. IIS uygulamasını durdurun. Mevcut veritabanında `database/GIBFramework-Update-v7.5.0.sql` yükseltme betiğini uygulayın (tüm eski sürümleri veri kaybı olmadan Şema 8 ve `dbo.CargoCarrierDefinitions` tablosuna yükseltir). Yeni uygulama dosyalarını aktarın ve siteyi başlatın.
 3. HTTPS üzerinden `/health/ready`, yönetici girişi, IP Erişimi, fatura okuma ve örnek PDF indirmeyi kontrol edin. HTTP 503 alırsanız yetkili hesapla **Ayarlar → Sistem durumu** sayfasındaki nedeni inceleyin.
 4. Geri dönüş gerekiyorsa önceki uygulama dosyalarını ve o sürümle uyumlu veri yedeğini birlikte kullanın.
 
 ## GitHub'a kaynak yükleme
 
-Mevcut GitHub deposunun temiz bir klonunda çalışma dalı açın ve gözden geçirilmiş kaynak dosyalarını kopyalayın. `git status --short` ile değişiklikleri, `git diff --cached --name-only` ile eklenecek dosyaları doğrulayın. `database/` altına şema ve başlangıç verisi betiklerini alın. Üretim SQL yedeği, uygulama anahtarları, kanıtlar, günlükler, kişisel dosyalar ve `publish/` çalışma ortamına aittir.
+Mevcut GitHub deposunun temiz bir klonunda çalışma dalı açın ve gözden geçirilmiş kaynak dosyalarını kopyalayın. `git status --short` ile değişiklikleri, `git diff --cached --name-only` ile eklenecek dosyaları doğrulayın. `database/` altına şema ve başlangıç verisi betiklerini alın. Üretim SQL yedeği, uygulama anahtarları, kanıtlar, günlükler, kişisel dosyalar, `publish/` ve `artifacts/` çalışma ortamına aittir.
 
-Kaynağı doğrulamak için aşağıdaki komutları çalıştırın. İnceleme tamamlandıktan sonra sürüm etiketi olarak `v6.0.0` kullanın.
+Proje sürümü `7.5.0` ve hedef etiket `v7.5.0`. Göndermeden önce çözümün Release derlemesini ve birim testlerini çalıştırın:
 
 ```powershell
-pwsh -File database/Build-Kurulum.ps1 -Check
 dotnet build GIBFramework.sln -c Release
+dotnet test GIBFramework.sln -c Release --no-build
 ```

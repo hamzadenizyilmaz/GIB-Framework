@@ -74,14 +74,14 @@ public sealed class TaxOfficeRepository(SqlConnectionFactory connections) : ITax
         return new StoredSnapshot(
             snapshot,
             JsonDefaults.Deserialize<List<TaxOfficeRecord>>(r.Get<string>("RecordsJson")),
-            JsonDefaults.Deserialize<TaxOfficeDiff>(r.Get<string>("DiffJson")),
+            r.Get<string>("DiffJson").Trim() == "[]" ? new TaxOfficeDiff([]) : JsonDefaults.Deserialize<TaxOfficeDiff>(r.Get<string>("DiffJson")),
             r.GetNullableDateOnly("EffectiveFrom"));
     }
 
     public async Task<Guid?> GetLatestAppliedSnapshotIdAsync(CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenSystemAsync(cancellationToken);
-        await using var cmd = connection.Command("SELECT TOP 1 Id FROM dbo.TaxOfficeSnapshots WHERE ValidationStatus = 'Applied' ORDER BY ApprovedAt DESC");
+        await using var cmd = connection.Command("SELECT TOP 1 Id FROM dbo.TaxOfficeSnapshots WHERE ValidationStatus = 'Applied' ORDER BY EffectiveFrom DESC, ApprovedAt DESC, Id DESC");
         return (Guid?)await cmd.ExecuteScalarAsync(cancellationToken);
     }
 
@@ -98,6 +98,18 @@ public sealed class TaxOfficeRepository(SqlConnectionFactory connections) : ITax
         ArgumentNullException.ThrowIfNull(result);
         await using var connection = await connections.OpenSystemAsync(cancellationToken);
         await using var tx = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+        await using (var head = connection.Command("""
+            SELECT TOP 1 Id, EffectiveFrom FROM dbo.TaxOfficeSnapshots WITH (UPDLOCK, HOLDLOCK)
+            WHERE ValidationStatus = 'Applied' ORDER BY EffectiveFrom DESC, ApprovedAt DESC, Id DESC
+            """, tx))
+        {
+            await using var reader = await head.ExecuteReaderAsync(cancellationToken);
+            var found = await reader.ReadAsync(cancellationToken);
+            if ((found ? reader.GetGuid(0) : (Guid?)null) != snapshot.PreviousSnapshotId ||
+                (found && !reader.IsDBNull(1) && DateOnly.FromDateTime(reader.GetDateTime(1)) >= effectiveFrom))
+                throw new ConflictException("SNAPSHOT_ORDER", "Son onaylı sürüm veya yürürlük tarihi değişti.");
+        }
 
         await using (var update = connection.Command("""
             UPDATE dbo.TaxOfficeSnapshots SET ValidationStatus = @vs, ApprovedBy = @by, ApprovedAt = @at, EffectiveFrom = @ef

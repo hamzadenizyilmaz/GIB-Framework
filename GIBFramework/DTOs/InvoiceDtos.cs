@@ -109,7 +109,7 @@ public sealed record CreateInvoiceRequest
 
     public List<string> Notes { get; init; } = [];
 
-    public bool DespatchRequired { get; init; }
+    public bool? DespatchRequired { get; init; }
 
     [StringLength(50)]
     public string? DespatchNumber { get; init; }
@@ -203,6 +203,8 @@ public sealed record InvoiceView
 
     public IReadOnlyList<InvoiceLine> Lines { get; init; } = [];
 
+    public bool DespatchRequired { get; init; }
+    public DateOnly? DespatchDate { get; init; }
     public IReadOnlyList<string> Notes { get; init; } = [];
 
     public IReadOnlyList<string> Tags { get; init; } = [];

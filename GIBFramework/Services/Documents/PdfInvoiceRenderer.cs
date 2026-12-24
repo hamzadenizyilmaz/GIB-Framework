@@ -204,7 +204,7 @@ public static class PdfInvoiceRenderer
 
             var unit = Units.TryGetValue(l.UnitCode, out var u) ? u : l.UnitCode;
             Cell(page, Columns[3], y + 4, $"{l.Quantity.ToString("0.####", Tr)} {unit}", 7.5);
-            Cell(page, Columns[4], y + 4, M(l.UnitPrice), 7.5);
+            Cell(page, Columns[4], y + 4, l.UnitPrice.ToString("0.00##########################", Tr) + (cur == "TRY" ? " TL" : " " + cur), 7.5);
             Cell(page, Columns[5], y + 4, l.DiscountAmount > 0 ? M(l.DiscountAmount) : "-", 7.5);
             Cell(page, Columns[6], y + 4, "%" + l.VatRate.ToString("0.##", Tr), 7.5);
             Cell(page, Columns[7], y + 4, M(l.VatAmount), 7.5);

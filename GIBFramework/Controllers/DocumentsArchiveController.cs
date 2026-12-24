@@ -29,7 +29,9 @@ public sealed record ArchiveDocumentRow(
     decimal PayableAmount,
     string Currency,
     bool HasSignedXml,
-    string? SignedSha256);
+    string? SignedSha256,
+    bool? SignaturePresent = null,
+    bool? SignatureValid = null);
 
 public sealed record XmlImportInspectRequest(string? XmlContent, bool SaveAsIncoming = false);
 
@@ -69,7 +71,7 @@ public sealed class DocumentsArchiveController(
         CancellationToken ct = default)
     {
         var tenantId = context.RequireTenant();
-        var rows = await QueryAsync(tenantId, view, q, from, to, take, ct);
+        var rows = await QueryAsync(tenantId, view, q, from, to, Math.Clamp(take, 1, 1000), ct);
         return Ok(rows);
     }
 
@@ -93,10 +95,13 @@ public sealed class DocumentsArchiveController(
         CancellationToken ct = default)
     {
         var tenantId = context.RequireTenant();
-        var rows = await QueryAsync(tenantId, view, q, from, to, 1000, ct);
+        var rows = await QueryAsync(tenantId, view, q, from, to, ExportService.RowLimit + 1, ct);
+        ExportService.RequireSize(rows.Count);
 
         if (string.Equals(format, "zip", StringComparison.OrdinalIgnoreCase))
         {
+            if (rows.Count(r => r.Source == "Outgoing") > 100)
+                throw new ValidationFailedException("ZIP_LIMIT", "ZIP en fazla 100 giden belge içerebilir. Filtreyi daraltın.", []);
             using var ms = new MemoryStream();
             using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
             {
@@ -140,7 +145,7 @@ public sealed class DocumentsArchiveController(
             x.Date.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture),
             x.PayableAmount,
             x.Currency,
-            x.HasSignedXml ? "İmzalı (XAdES)" : "Taslak / İmzalanmamış",
+            x.SignaturePresent == false ? "İmza yok" : x.HasSignedXml ? "İmzalı (XAdES)" : "İmza doğrulanmadı",
         ]).ToList();
 
         if (string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase))
@@ -201,9 +206,16 @@ public sealed class DocumentsArchiveController(
         }
 
         var payableEl = root.Descendants().FirstOrDefault(e => e.Name.LocalName == "PayableAmount");
-        decimal? payable = decimal.TryParse(payableEl?.Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
+        decimal? payable = decimal.TryParse(payableEl?.Value.Trim().Replace(',', '.'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
         var currency = payableEl?.Attribute("currencyID")?.Value ?? FirstVal("DocumentCurrencyCode");
 
+        // This is a structural preview. Schema and signature verification belong to the incoming service.
+        var recognized = rootName is "Invoice" or "ApplicationResponse" or "DespatchAdvice" or "ReceiptAdvice";
+        var complete = recognized && !string.IsNullOrWhiteSpace(FirstVal("ID"))
+            && DateOnly.TryParseExact(FirstVal("IssueDate"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+            && (rootName != "Invoice" || (payable.HasValue && !string.IsNullOrWhiteSpace(currency)));
+        if (req.SaveAsIncoming && (!complete || rootName != "Invoice"))
+            throw new ValidationFailedException("XML_INVOICE_INCOMPLETE", "Fatura bilgileri eksik veya belge türü desteklenmiyor.", []);
         Guid? savedId = null;
         if (req.SaveAsIncoming && rootName == "Invoice")
         {
@@ -214,7 +226,7 @@ public sealed class DocumentsArchiveController(
         await audit.AppendAsync(new AuditEntry("XML_INSPECTED", "DocumentArchive", FirstVal("UUID") ?? "-", Data: new { rootName, Saved = savedId.HasValue }), null, ct);
 
         return Ok(new XmlImportInspectResult(
-            Valid: rootName is "Invoice" or "ApplicationResponse" or "DespatchAdvice" or "ReceiptAdvice",
+            Valid: complete,
             RootElement: rootName,
             Uuid: FirstVal("UUID"),
             DocumentId: FirstVal("ID"),
@@ -243,7 +255,7 @@ public sealed class DocumentsArchiveController(
         var list = new List<ArchiveDocumentRow>();
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
 
-        if (v != "responses")
+        if (v is not ("responses" or "incoming"))
         {
             await using var cmd = conn.Command("""
                 SELECT TOP (@take)
@@ -255,16 +267,16 @@ public sealed class DocumentsArchiveController(
                  WHERE TenantId = @t
                    AND (@signedOnly = 0 OR SignedXmlSha256 IS NOT NULL)
                    AND (@q IS NULL OR DocumentNumber LIKE @q OR DraftNumber LIKE @q OR JSON_VALUE(ContentJson, '$.customer.title') LIKE @q OR CustomerTaxId LIKE @q OR CAST(Ettn AS nvarchar(50)) LIKE @q)
-                   AND (@from IS NULL OR CreatedAt >= @from)
-                   AND (@to IS NULL OR CreatedAt < DATEADD(day, 1, @to))
-                 ORDER BY CreatedAt DESC
+                   AND (@from IS NULL OR COALESCE(TransmittedAt, SignedAt, CreatedAt) >= @from)
+                   AND (@to IS NULL OR COALESCE(TransmittedAt, SignedAt, CreatedAt) < @to)
+                 ORDER BY DocDate DESC, Id DESC
                 """);
-            cmd.With("@take", Math.Clamp(take, 1, 1000))
+            cmd.With("@take", Math.Clamp(take, 1, ExportService.RowLimit + 1))
                 .With("@t", tenantId)
                 .With("@signedOnly", v == "signed")
                 .With("@q", SqlExtensions.LikePattern(q))
-                .With("@from", from?.ToDateTime(TimeOnly.MinValue))
-                .With("@to", to?.ToDateTime(TimeOnly.MinValue));
+                .With("@from", from is { } start ? new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)) : (DateTimeOffset?)null)
+                .With("@to", to is { } end && end < DateOnly.MaxValue ? new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)) : (DateTimeOffset?)null);
 
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
@@ -287,22 +299,22 @@ public sealed class DocumentsArchiveController(
             }
         }
 
-        if (v is "all" or "responses" or "xml")
+        if (v is "all" or "incoming" or "xml")
         {
             await using var incCmd = conn.Command("""
-                SELECT TOP (@take) Id, Ettn, DocumentNumber, SupplierTitle, SupplierTaxId, Status, PayableAmount, Currency, ReceivedAt
+                SELECT TOP (@take) Id, Ettn, DocumentNumber, SupplierTitle, SupplierTaxId, Status, PayableAmount, Currency, ReceivedAt, SignaturePresent, SignatureValid
                   FROM dbo.IncomingInvoices
                  WHERE TenantId = @t
                    AND (@q IS NULL OR DocumentNumber LIKE @q OR SupplierTitle LIKE @q OR SupplierTaxId LIKE @q OR CAST(Ettn AS nvarchar(50)) LIKE @q)
                    AND (@from IS NULL OR ReceivedAt >= @from)
-                   AND (@to IS NULL OR ReceivedAt < DATEADD(day, 1, @to))
-                 ORDER BY ReceivedAt DESC
+                   AND (@to IS NULL OR ReceivedAt < @to)
+                 ORDER BY ReceivedAt DESC, Id DESC
                 """);
-            incCmd.With("@take", Math.Clamp(take, 1, 500))
+            incCmd.With("@take", Math.Clamp(take, 1, ExportService.RowLimit + 1))
                 .With("@t", tenantId)
                 .With("@q", SqlExtensions.LikePattern(q))
-                .With("@from", from?.ToDateTime(TimeOnly.MinValue))
-                .With("@to", to?.ToDateTime(TimeOnly.MinValue));
+                .With("@from", from is { } start ? new DateTimeOffset(start.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)) : (DateTimeOffset?)null)
+                .With("@to", to is { } end && end < DateOnly.MaxValue ? new DateTimeOffset(end.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(3)) : (DateTimeOffset?)null);
 
             await using var ir = await incCmd.ExecuteReaderAsync(ct);
             while (await ir.ReadAsync(ct))
@@ -319,11 +331,11 @@ public sealed class DocumentsArchiveController(
                     ir.Get<DateTimeOffset>("ReceivedAt"),
                     ir.Get<decimal>("PayableAmount"),
                     ir.Get<string>("Currency"),
-                    true,
-                    null));
+                    ir.Get<bool>("SignaturePresent") && ir.Get<bool>("SignatureValid"),
+                    null, ir.Get<bool>("SignaturePresent"), ir.Get<bool>("SignatureValid")));
             }
         }
 
-        return list.OrderByDescending(x => x.Date).Take(Math.Clamp(take, 1, 1000)).ToList();
+        return list.OrderByDescending(x => x.Date).Take(Math.Clamp(take, 1, ExportService.RowLimit + 1)).ToList();
     }
 }

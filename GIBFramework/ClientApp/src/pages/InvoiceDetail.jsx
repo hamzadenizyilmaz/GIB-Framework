@@ -77,6 +77,7 @@ const ACTIONS = [
   { id: 'approve', label: 'Onayla', icon: 'hand-thumbs-up', variant: 'success', policy: 'InvoiceApprove', when: (i) => i.status === 'AwaitingApproval' },
   { id: 'reject', label: 'Reddet', icon: 'hand-thumbs-down', variant: 'outline-danger', policy: 'InvoiceApprove', when: (i) => i.status === 'AwaitingApproval' },
   { id: 'sign', label: 'Yerel imza', icon: 'pen', variant: 'primary', policy: 'InvoiceSign', when: (i) => i.status === 'Approved' || (i.status === 'Signing' && !isPortal(i)) },
+  { id: 'efatura-entry', label: 'e-Fatura girişi', icon: 'box-arrow-up-right', variant: 'outline-primary', policy: 'GibPortal', when: (i) => i.status === 'Approved' && i.documentType === 'EFatura' },
   { id: 'portal-draft', label: "GİB e-Arşiv Portal'da düzenle", icon: 'bank', variant: 'outline-primary', policy: 'GibPortal', when: (i) => i.status === 'Approved' && i.documentType === 'EArsiv' },
   { id: 'portal-preview', label: 'GİB önizleme', icon: 'eye', variant: 'outline-secondary', policy: 'GibPortal', when: (i) => i.status === 'Signing' && isPortal(i) },
   { id: 'portal-sms', label: 'SMS onay kodu gönder', icon: 'phone', variant: 'outline-primary', policy: 'InvoiceSign', when: (i) => i.status === 'Signing' && isPortal(i) && i.portalEnvironment === 'Production' && !i.portalReconciliationRequired },
@@ -101,8 +102,9 @@ function Party({ title, party, showRegistration }) {
       <div className="small">{[party.street, party.buildingNumber, party.district, party.city].filter(Boolean).join(' ')}</div>
       {party.taxOffice && <div className="small text-body-secondary">VD: {party.taxOffice}</div>}
       {showRegistration && (
-        <div className="mt-2">
+        <div className="mt-2 d-flex flex-wrap gap-1 align-items-center">
           {party.isEFaturaRegistered ? <span className="badge text-bg-primary">e-Fatura kayıtlı</span> : <span className="badge text-bg-light border">e-Fatura kayıtlı değil</span>}
+          {party.alias && <span className="badge text-bg-light border mono">{party.alias}</span>}
         </div>
       )}
     </Card>
@@ -314,6 +316,7 @@ function InvoiceDetailView() {
         if (!await dialogs.confirm('İmzala', 'Belge numarası atanacak, UBL-TR üretilip imzalanacak ve gönderim kuyruğuna alınacak. Bu işlemden sonra fatura içeriği değiştirilemez.', 'İmzala')) return;
         await api.post(`${base}/sign`); toast('Fatura imzalandı ve gönderim kuyruğuna alındı.');
         break;
+      case 'efatura-entry': navigate('/efatura-portal'); return;
       case 'portal-draft': {
         const status = await api.get('/v3/api/gib-portal/status');
         if (!status.connected) {
@@ -373,7 +376,12 @@ function InvoiceDetailView() {
         await api.post(`${portal}/delete-draft`, f); toast('GİB portal taslağı silindi; fatura onaylı duruma döndü.', 'warning');
         break;
       }
-      case 'transmit': await api.post(`${base}/transmit`); toast('Gönderim tamamlandı.'); break;
+      case 'transmit': {
+        const result = await api.post(base + '/transmit');
+        if (['Delivered', 'Accepted', 'Sent', 'Acknowledged'].includes(result?.status)) toast('Gönderim tamamlandı.');
+        else if (['Failed', 'Rejected', 'Cancelled'].includes(result?.status)) toast.error('Gönderim başarısız. İşlem geçmişini kontrol edin.');
+        else toast('Gönderim sonucu kesinleşmedi. Durum sorgulayın.', 'warning');
+      } break;
       case 'refresh': await api.post(`${base}/refresh-status`); toast('Durum güncellendi.', 'info'); break;
       case 'retry': await api.post(`${base}/retry`); toast('Fatura yeniden kuyruğa alındı.'); break;
       case 'cancel': {
@@ -543,22 +551,24 @@ function InvoiceDetailView() {
       />
 
       {i.lastError && (
-        <div className="alert alert-warning" role="alert">
+        <div className="alert alert-warning mb-3" role="alert">
           <div className="fw-semibold mb-2"><i className="bi bi-exclamation-triangle me-2" />Fatura düzenlenemiyor</div>
           <ul className="mb-0 ps-3 d-grid gap-2">
             {parseIssues(i.lastError).map((issue, index) => (
               <li key={index}>
                 {issue.title && <strong className="d-block">{issue.title}</strong>}
-                <span>{issue.message}</span>
+                <div className="d-flex flex-wrap align-items-baseline gap-2">
+                  <span>{issue.message}</span>
+                  {issue.code && <code className="small px-2 py-0 rounded border bg-body-tertiary text-nowrap">{issue.code}</code>}
+                </div>
                 {issue.hint && <span className="d-block small mt-1 opacity-75"><i className="bi bi-lightbulb me-1" />{issue.hint}</span>}
-                {issue.code && <code className="d-inline-block small mt-1">{issue.code}</code>}
               </li>
             ))}
           </ul>
         </div>
       )}
 
-      <div className="card mb-3" style={{ marginTop: '-0.85rem' }}>
+      <div className="card mb-4" style={i.lastError ? undefined : { marginTop: '-0.85rem' }}>
         <div className="card-body py-2 px-3">
           <div className="invoice-actions">
             <section aria-label="Belge ve doğrulama">
@@ -623,7 +633,7 @@ function InvoiceDetailView() {
                       <td>{l.productCode || '—'}</td>
                       <td>{l.name}{l.description && <div className="small text-body-secondary">{l.description}</div>}</td>
                       <td className="num">{fmtNumber(l.quantity)} {UNIT_LABELS[l.unitCode] || l.unitCode}</td>
-                      <td className="num">{fmtMoney(l.unitPrice, i.currency)}</td>
+                      <td className="num">{Number(l.unitPrice).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 16 })} {i.currency === 'TRY' ? '₺' : i.currency}</td>
                       <td className="num">{l.discountAmount ? fmtMoney(l.discountAmount, i.currency) : '—'}</td>
                       <td className="num">%{fmtNumber(l.vatRate)} · {fmtMoney(l.vatAmount, i.currency)}{l.vatExemptionCode && <div className="small">İstisna {l.vatExemptionCode}</div>}</td>
                       <td className="num">{l.withholdingAmount ? `${l.withholdingCode} · ${fmtMoney(l.withholdingAmount, i.currency)}` : '—'}</td>
@@ -666,7 +676,12 @@ function InvoiceDetailView() {
             <dl className="row mb-0 small">
               <dt className="col-6">Belge no</dt><dd className="col-6 mono">{i.documentNumber || '—'}</dd>
               <dt className="col-6">Taslak no</dt><dd className="col-6 mono">{i.draftNumber || '—'}</dd>
-              <dt className="col-6">ETTN</dt><dd className="col-6 mono">{i.ettn}</dd>
+              <dt className="col-6">Senaryo / Profil</dt><dd className="col-6 mono">{i.profile || '—'}</dd>
+              <dt className="col-6">{signed || i.documentNumber ? 'ETTN' : 'Taslak UUID'}</dt>
+              <dd className="col-6 mono">
+                {i.ettn}
+                {!signed && !i.documentNumber && <span className="d-block text-body-secondary small" style={{ fontFamily: 'inherit' }}>Henüz GİB’e gönderilmedi</span>}
+              </dd>
               <dt className="col-6">Düzenleme</dt><dd className="col-6">{fmtDate(i.issueDate)} {String(i.issueTime).slice(0, 8)}</dd>
               <dt className="col-6">Teslim/hizmet</dt><dd className="col-6">{fmtDate(i.deliveryDate) || '—'}</dd>
               <dt className="col-6">Oluşturan</dt><dd className="col-6">{(() => { const a = actorLabel(i.createdBy); return a.integration

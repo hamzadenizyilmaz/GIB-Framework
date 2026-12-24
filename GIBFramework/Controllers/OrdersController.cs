@@ -126,9 +126,11 @@ public sealed class OrdersController(OrderService orders, IAuditTrail audit, ITe
         [FromQuery] string? fulfillmentStatus = null,
         [FromQuery] string? channel = null,
         [FromQuery] string? q = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        [FromQuery] bool foreignOnly = false)
     {
-        var items = await orders.ListAsync(context.RequireTenant(), status, invoiceStatus, fulfillmentStatus, channel, q, null, null, ct);
+        var items = await orders.ListAsync(context.RequireTenant(), status, invoiceStatus, fulfillmentStatus, channel, q, null, null, ct, foreignOnly, ExportService.RowLimit + 1);
+        ExportService.RequireSize(items.Count);
         string[] headers = ["Sipariş No", "Kanal", "Mağaza", "Müşteri", "VKN/TCKN", "Durum", "Kargo", "Fatura", "Tutar", "Para Birimi", "Tarih"];
         await audit.AppendAsync(new AuditEntry("ORDERS_EXPORTED", "Order", format), null, ct);
         if (string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase))

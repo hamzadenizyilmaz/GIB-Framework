@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace GIBFramework.Services.Cargo;
 
-public sealed class KargonomiClient(IHttpClientFactory httpFactory, ILogger<KargonomiClient> logger)
+public sealed class KargonomiClient(IHttpClientFactory httpFactory, CargoCatalogStore catalog, ILogger<KargonomiClient> logger)
 {
     private const int MaxPdfBytes = 15 * 1024 * 1024;
     private static readonly byte[] PdfMagic = "%PDF-"u8.ToArray();
@@ -14,25 +14,6 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, ILogger<Karg
     private readonly ConcurrentDictionary<string, (IReadOnlyList<KargonomiLocationItem> Items, DateTimeOffset ExpiresAt)> _statesCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (IReadOnlyList<KargonomiLocationItem> Items, DateTimeOffset ExpiresAt)> _citiesCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (long? WarehouseId, DateTimeOffset ExpiresAt)> _warehouseCache = new(StringComparer.OrdinalIgnoreCase);
-
-    private static readonly Dictionary<string, int> DefaultProviderIds = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Aras"] = 1,
-        ["ArasKargo"] = 1,
-        ["Yurtici"] = 2,
-        ["YurticiKargo"] = 2,
-        ["MNG"] = 3,
-        ["DhlEcommerce"] = 3,
-        ["Surat"] = 4,
-        ["SuratKargo"] = 4,
-        ["PTT"] = 5,
-        ["PttKargo"] = 5,
-        ["HepsiJET"] = 6,
-        ["HepsiJet"] = 6,
-        ["UPS"] = 7,
-        ["UpsKargo"] = 7,
-        ["KolayGelsin"] = 8,
-    };
 
     public static string? NormalizeToken(string? raw)
     {
@@ -354,10 +335,10 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, ILogger<Karg
             var name = TryReadString(p, "name") ?? string.Empty;
             var slug = TryReadString(p, "slug") ?? pid;
 
-            if (CargoCatalog.IsExcludedCarrier(name) || CargoCatalog.IsExcludedCarrier(slug))
+            if (await catalog.IsExcludedCarrierAsync(name, ct) || await catalog.IsExcludedCarrierAsync(slug, ct))
                 continue;
 
-            var mappedCode = CargoCatalog.MapSlugToCarrierCode(string.IsNullOrWhiteSpace(slug) ? name : slug, pid);
+            var mappedCode = await catalog.MapSlugToCarrierCodeAsync(string.IsNullOrWhiteSpace(slug) ? name : slug, pid, ct);
             var priceEl = p.TryGetProperty("price", out var prEl) ? prEl : default;
             var priceText = priceEl.ValueKind switch
             {
@@ -425,7 +406,7 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, ILogger<Karg
         {
             if (int.TryParse(providerIdOrCarrierCode.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedId) && parsedId > 0)
                 providerId = parsedId;
-            else if (DefaultProviderIds.TryGetValue(providerIdOrCarrierCode.Trim(), out var mapped))
+            else if (await catalog.ResolveKargonomiProviderIdAsync(providerIdOrCarrierCode, ct) is { } mapped)
                 providerId = mapped;
         }
 
@@ -470,7 +451,7 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, ILogger<Karg
         }
 
         var carrierName = details.CarrierName ?? "Kargonomi";
-        var carrierCode = CargoCatalog.MapSlugToCarrierCode(carrierName, providerId.ToString(CultureInfo.InvariantCulture));
+        var carrierCode = await catalog.MapSlugToCarrierCodeAsync(carrierName, providerId.ToString(CultureInfo.InvariantCulture), ct);
 
         return new ProviderShipmentResult(
             Succeeded: true,
@@ -557,6 +538,21 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, ILogger<Karg
         return new ProviderLabelResult(false, code, null, null, "Kargonomi barkod yanıtı geçerli PDF veya Base64 formatında değil.");
     }
 
+    internal static bool CancellationConfirmed(int code, string raw)
+    {
+        if (code == 204 && string.IsNullOrWhiteSpace(raw)) return true;
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            if (root.TryGetProperty("success", out var success)) return success.ValueKind == JsonValueKind.True;
+            return root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String
+                && status.GetString()?.ToLowerInvariant() is "cancelled" or "canceled";
+        }
+        catch (JsonException) { return false; }
+    }
+
     public async Task<ProviderCancelResult> CancelShipmentAsync(string? bearerToken, string? baseUrl, string? externalId, CancellationToken ct)
     {
         var token = NormalizeToken(bearerToken);
@@ -581,6 +577,8 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, ILogger<Karg
                 var err = ExtractApiError(raw, code);
                 return new ProviderCancelResult(false, code, $"Uzak iptal reddedildi (HTTP {code})", $"Kargonomi iptal isteği başarısız (HTTP {code}): {err}");
             }
+            if (!CancellationConfirmed(code, raw))
+                return new ProviderCancelResult(false, code, "İptal doğrulanamadı.", "Taşıyıcı onayı alınamadı.");
             return new ProviderCancelResult(true, code, $"Kargonomi API üzerinden gönderi iptal edildi (HTTP {code}).");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -654,10 +652,7 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, ILogger<Karg
 
         var numericToken = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
         numericToken = numericToken.Replace("₺", "", StringComparison.Ordinal).Replace("TL", "", StringComparison.OrdinalIgnoreCase).Trim();
-        if (numericToken.Contains(',') && !numericToken.Contains('.'))
-            numericToken = numericToken.Replace(',', '.');
-
-        if (!decimal.TryParse(numericToken, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed) || parsed <= 0)
+        if (!TryMoney(numericToken, out var parsed) || parsed <= 0)
             return (null, null, false, trimmed);
 
         var safeVat = Math.Clamp(vatRate, 0m, 100m);
@@ -677,12 +672,44 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, ILogger<Karg
         }
     }
 
+    private static bool TryMoney(string? value, out decimal amount)
+    {
+        amount = 0m;
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 48) return false;
+        var text = value.Trim();
+        if (text.Contains(',') && text.Contains('.'))
+        {
+            var tr = text.LastIndexOf(',') > text.LastIndexOf('.');
+            var pattern = tr ? @"^[0-9]{1,3}(\.[0-9]{3})+,[0-9]{1,2}$" : @"^[0-9]{1,3}(,[0-9]{3})+\.[0-9]{1,2}$";
+            if (!System.Text.RegularExpressions.Regex.IsMatch(text, pattern)) return false;
+            text = text.Replace(tr ? "." : ",", "");
+        }
+        text = text.Replace(',', '.');
+        var point = text.IndexOf('.');
+        if (point >= 0 && (point == 0 || text.Length - point is < 2 or > 3)) return false;
+        return decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out amount);
+    }
+
     public static string NormalizeStatus(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "Hazırlanıyor";
-        var s = raw.ToLower(CultureInfo.GetCultureInfo("tr-TR"));
+        if (raw.TrimStart().StartsWith('{'))
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(raw);
+                var root = json.RootElement;
+                if (!root.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.String)
+                    return "Hazırlanıyor";
+                raw = status.GetString() ?? "";
+            }
+            catch (JsonException) { return "Hazırlanıyor"; }
+        }
+        var s = raw.Trim().Replace('İ', 'i').ToLowerInvariant().Replace('_', ' ').Replace('-', ' ');
         if (s.Contains("draft") || s.Contains("taslak")) return "Taslak";
-        if (s.Contains("deliver") || s.Contains("teslim")) return "Teslim Edildi";
+        if (s is "delivered" or "teslim edildi" or "teslim edildi." or "delivered successfully") return "Teslim Edildi";
+        if (s is "out for delivery" or "dağıtımda") return "Dağıtımda";
+        if (s is "undelivered" or "delivery failed" or "teslim edilemedi") return "Teslim Edilemedi";
         if (s.Contains("cancel") || s.Contains("iptal")) return "İptal Edildi";
         if (s.Contains("return") || s.Contains("iade")) return "İade Sürecinde";
         if (s.Contains("distribut") || s.Contains("dağıt") || s.Contains("dagit")) return "Dağıtımda";
@@ -799,7 +826,7 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, ILogger<Karg
     {
         if (el.ValueKind != JsonValueKind.Object || !el.TryGetProperty(key, out var v)) return null;
         if (v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d)) return d;
-        if (v.ValueKind == JsonValueKind.String && decimal.TryParse(v.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var ds)) return ds;
+        if (v.ValueKind == JsonValueKind.String && TryMoney(v.GetString(), out var ds)) return ds;
         return null;
     }
 

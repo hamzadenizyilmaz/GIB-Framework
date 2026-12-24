@@ -47,12 +47,12 @@ function CertificateBody({ cert }) {
   const total = Math.max(1, (new Date(cert.validTo) - new Date(cert.validFrom)) / 86400000);
   const used = Math.min(100, Math.max(0, Math.round(((total - cert.daysLeft) / total) * 100)));
   const [modeLabel, modeColor] = SIGNING_MODES[cert.mode] || [cert.mode, 'secondary'];
-  const tone = cert.daysLeft <= 0 ? 'danger' : cert.daysLeft <= 30 ? 'warning' : 'success';
+  const tone = cert.expired ? 'danger' : cert.daysLeft <= 30 ? 'warning' : 'success';
   return (
     <>
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <span className={`badge text-bg-${modeColor}`}>{modeLabel}</span>
-        <span className={`badge text-bg-${tone}`}>{cert.daysLeft <= 0 ? 'Süresi doldu' : `${cert.daysLeft} gün kaldı`}</span>
+        <span className={`badge text-bg-${tone}`}>{cert.expired ? 'Süresi doldu' : cert.daysLeft < 1 ? '24 saatten az kaldı' : `${cert.daysLeft} gün kaldı`}</span>
       </div>
       <div className="progress mb-1" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} style={{ height: '.45rem' }}>
         <div className={`progress-bar bg-${tone}`} style={{ width: `${used}%` }} />

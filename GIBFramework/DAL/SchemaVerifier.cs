@@ -6,8 +6,8 @@ public sealed class SchemaVerifier(DatabaseOptions options)
 {
     public const int RequiredVersion = 7;
 
-    private const string InstallHint = "Boş veritabanında database/GIBFramework-Install-v7.0.0.sql dosyasını çalıştırın.";
-    private const string UpgradeHint = "Mevcut veritabanında database/GIBFramework-Update-v7.0.0.sql betiğini çalıştırın.";
+    private const string InstallHint = "Boş veritabanında database/GIBFramework-Install-v7.5.0.sql dosyasını çalıştırın.";
+    private const string UpgradeHint = "Mevcut veritabanında database/GIBFramework-Update-v7.5.0.sql betiğini çalıştırın.";
 
     public async Task VerifyAsync(CancellationToken cancellationToken)
     {

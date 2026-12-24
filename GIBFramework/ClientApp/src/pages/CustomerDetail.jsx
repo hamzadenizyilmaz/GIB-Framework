@@ -12,13 +12,13 @@ function CustomerDetailView() {
   const { data, loading, error } = useLoad(async () => {
     const customer = await api.get(`/v3/api/customers/${id}`);
     const [invoicesPage, ledger] = await Promise.all([
-      api.get(`/v3/api/invoices?q=${encodeURIComponent(customer.taxId)}&take=50`).catch(() => ({ items: [] })),
-      api.get(`/v3/api/catalog-ext/ledger?customerId=${encodeURIComponent(customer.id)}`).catch(() => []),
+      api.get(`/v3/api/invoices/page?customerTaxId=${encodeURIComponent(customer.taxId)}&take=50`),
+      api.get(`/v3/api/catalog-ext/ledger?includeBalances=true&customerId=${encodeURIComponent(customer.id)}`),
     ]);
     return {
       customer,
       invoices: invoicesPage?.items || [],
-      ledger: Array.isArray(ledger) ? ledger : [],
+      ledger: ledger.items, balances: ledger.balances,
     };
   }, [id]);
 
@@ -34,10 +34,6 @@ function CustomerDetailView() {
   if (!data?.customer) return null;
 
   const { customer: c, invoices, ledger } = data;
-  const totalDebit = ledger.reduce((s, e) => s + Number(e.debit || 0), 0);
-  const totalCredit = ledger.reduce((s, e) => s + Number(e.credit || 0), 0);
-  const netBalance = totalDebit - totalCredit;
-
   return (
     <>
       <PageHeader
@@ -71,12 +67,15 @@ function CustomerDetailView() {
 
         <div className="col-lg-6">
           <Card title="Cari Hesap Özeti" icon="cash-stack">
-            <div className="row g-3 text-center mb-3">
-              <div className="col-4"><div className="p-3 rounded border bg-body-tertiary"><div className="small text-body-secondary">Toplam Borç</div><div className="fw-bold">{fmtMoney(totalDebit, 'TRY')}</div></div></div>
-              <div className="col-4"><div className="p-3 rounded border bg-body-tertiary"><div className="small text-body-secondary">Toplam Alacak</div><div className="fw-bold">{fmtMoney(totalCredit, 'TRY')}</div></div></div>
-              <div className="col-4"><div className="p-3 rounded border bg-body-tertiary"><div className="small text-body-secondary">Net Bakiye</div><div className={`fw-bold ${netBalance > 0 ? 'text-danger' : 'text-success'}`}>{fmtMoney(netBalance, 'TRY')}</div></div></div>
+            {data.balances.map(({ currency, debit: totalDebit, credit: totalCredit, net: netBalance }) => (
+            <div key={currency} className="row g-3 text-center mb-3">
+              <div className="col-4"><div className="p-3 rounded border bg-body-tertiary"><div className="small text-body-secondary">Toplam Borç</div><div className="fw-bold">{fmtMoney(totalDebit, currency)}</div></div></div>
+              <div className="col-4"><div className="p-3 rounded border bg-body-tertiary"><div className="small text-body-secondary">Toplam Alacak</div><div className="fw-bold">{fmtMoney(totalCredit, currency)}</div></div></div>
+              <div className="col-4"><div className="p-3 rounded border bg-body-tertiary"><div className="small text-body-secondary">Net Bakiye</div><div className={`fw-bold ${netBalance > 0 ? 'text-danger' : 'text-success'}`}>{fmtMoney(netBalance, currency)}</div></div></div>
             </div>
-            <div className="small text-body-secondary">Toplam {invoices.length} fatura ve {ledger.length} cari hesap hareketi listeleniyor.</div>
+            ))}
+            {data.balances.length === 0 && <p>Hesap hareketi bulunamadı.</p>}
+            <div className="small text-body-secondary">Özet tüm hareketleri kapsar. Listede {ledger.length} hareket gösteriliyor.</div>
           </Card>
         </div>
       </div>

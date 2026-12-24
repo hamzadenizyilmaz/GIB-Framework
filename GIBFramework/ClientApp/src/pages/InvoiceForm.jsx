@@ -5,7 +5,7 @@ import { fmtDate, fmtMoney, istanbulNow, round2, todayIso, UNITS } from '../form
 import { validateTaxId, ANONYMOUS_TCKN } from '../taxid.js';
 import { useSession } from '../session.jsx';
 import { LocationPicker, TaxIdInput } from '../components/inputs.jsx';
-import { BusyButton, Card, ErrorAlert, PageHeader, Spinner, useDialogs, useLoad, useToast } from '../components/ui.jsx';
+import { BusyButton, Card, ErrorAlert, PageHeader, Spinner, useLoad, useToast } from '../components/ui.jsx';
 import { TenantRequired } from './settings/SettingsLayout.jsx';
 
 const EMPTY_CUSTOMER = {
@@ -85,7 +85,6 @@ export const InvoiceForm = () => <TenantRequired><InvoiceFormView /></TenantRequ
 function InvoiceFormView() {
   const { id: editId } = useParams();
   const isEdit = Boolean(editId);
-  const dialogs = useDialogs();
   const lookupRequest = useRef(null);
   const session = useSession();
   const navigate = useNavigate();
@@ -93,6 +92,7 @@ function InvoiceFormView() {
   const toast = useToast();
   const formRef = useRef(null);
   const submission = useRef(false);
+  const autoFilledTitle = useRef(false);
   const idempotencyKey = useMemo(() => uuid(), []);
 
   const { data: refs, error: referenceError, reload: reloadReferences } = useLoad(async () => {
@@ -110,12 +110,13 @@ function InvoiceFormView() {
   }, [editId]);
 
   const [customer, setCustomer] = useState(EMPTY_CUSTOMER);
-  const [card, setCard] = useState({ known: null, isEFatura: false, save: true });
+  const [card, setCard] = useState({ save: true, isEFatura: false });
   const [doc, setDoc] = useState({ deliveryDate: todayIso(), profile: 'TEMELFATURA', typeCode: searchParams.get('typeCode') || 'SATIS', currency: 'TRY', exchangeRate: '', orderNumber: '', despatchNumber: '', despatchRequired: false });
   const [shipping, setShipping] = useState({ orderId: '', cargoShipmentId: '', deliveryMode: '', carrierCode: '', carrierName: '', carrierTaxId: '', trackingNumber: '', createShipment: false });
   const [lines, setLines] = useState(null);
   const [notes, setNotes] = useState({ selected: [], banks: [], free: '' });
   const [sale, setSale] = useState({});
+  const [alias, setAlias] = useState('');
   const [lookupInfo, setLookupInfo] = useState(null);
   const [customerSearch, setCustomerSearch] = useState('');
   const [taxOffices, setTaxOffices] = useState([]);
@@ -142,7 +143,7 @@ function InvoiceFormView() {
       }
       const c = ex.customer || {};
       setCustomer({
-        taxId: c.taxId || '',
+        taxId: c.taxId || '', natural: c.kind === 'NaturalPerson',
         title: c.title || '',
         firstName: c.firstName || '',
         familyName: c.familyName || '',
@@ -157,17 +158,20 @@ function InvoiceFormView() {
         email: c.email || '',
         phone: c.phone || '',
       });
-      setCard({ known: true, isEFatura: ex.documentType === 'EFatura', save: false });
-      setLookupInfo({ inSystem: true, isEFatura: ex.documentType === 'EFatura' });
+      setCard({ save: false, isEFatura: Boolean(c.isEFaturaRegistered || ex.documentType === 'EFatura') });
+      setLookupInfo(null);
+      setAlias(c.alias || '');
       setDoc({
         deliveryDate: ex.deliveryDate || todayIso(),
-        profile: ex.profile || 'TEMELFATURA',
+        profile: ex.profile === 'TICARIFATURA' ? 'TICARIFATURA' : 'TEMELFATURA',
         typeCode: ex.typeCode || 'SATIS',
         currency: ex.currency || 'TRY',
         exchangeRate: ex.exchangeRate != null ? String(ex.exchangeRate) : '',
         orderNumber: ex.orderNumber || '',
         despatchNumber: ex.despatchNumber || '',
-        despatchRequired: Boolean(ex.despatchNumber),
+        despatchRequired: Boolean(ex.despatchRequired),
+        despatchDate: ex.despatchDate || '',
+        issueDate: ex.issueDate,
       });
       setShipping({
         orderId: ex.orderId || '',
@@ -187,16 +191,19 @@ function InvoiceFormView() {
         description: l.description || '',
         quantity: String(l.quantity ?? 1),
         unitCode: l.unitCode || 'C62',
-        unitPrice: String(l.unitPrice ?? 0),
+        unitPrice: String(l.vatIncludedUnitPrice ?? l.unitPrice ?? 0),
         discountMode: 'amount',
-        discount: l.discountAmount ? String(l.discountAmount) : '',
+        discount: String(l.vatIncludedDiscount ?? l.discountAmount ?? 0),
         vatRate: String(Number(l.vatRate ?? 20)),
-        vatIncluded: false,
+        vatIncluded: l.vatIncludedUnitPrice != null || Boolean(l.vatIncluded),
         vatExemptionCode: l.vatExemptionCode || '',
         withholdingCode: l.withholdingCode || '',
         advanced: Boolean(l.vatExemptionCode || l.withholdingCode || l.description),
       })));
-      setNotes({ selected: [], banks: [], free: (ex.notes || []).join('\n') });
+      const automatic = new Set(['Teslimat şekli: Fiziksel / Elden teslimat']);
+      if (ex.cargoTrackingNumber) automatic.add('Kargo takip no: ' + ex.cargoTrackingNumber.trim());
+      if (ex.cargoCarrierName) automatic.add('Kargo firması: ' + ex.cargoCarrierName + (ex.cargoCarrierTaxId ? ' (VKN: ' + ex.cargoCarrierTaxId + ')' : ''));
+      setNotes({ selected: [], banks: [], free: (ex.notes || []).filter((n) => !automatic.has(n)).join('\n') });
       return;
     }
     const d = refs.settings.defaults || {};
@@ -307,8 +314,8 @@ function InvoiceFormView() {
       email: o.customerEmail || '',
       phone: o.customerPhone || '',
     });
-    if (taxId === ANONYMOUS_TCKN || taxId.length === 11) {
-      setCard((x) => ({ ...x, known: false, isEFatura: false }));
+    setAlias('');
+    if (taxId === ANONYMOUS_TCKN) {
       setLookupInfo({ inSystem: false, isEFatura: false });
     } else {
       setLookupInfo(null);
@@ -363,7 +370,13 @@ function InvoiceFormView() {
     }));
   }
 
-  const docType = card.isEFatura ? 'EFatura' : 'EArsiv';
+  const consumer = !customer.taxId || customer.taxId === ANONYMOUS_TCKN;
+  const isSandbox = !consumer && lookupInfo?.source === 'Sandbox';
+  const docType = consumer
+    ? 'EArsiv'
+    : isSandbox
+      ? (card.isEFatura ? 'EFatura' : 'EArsiv')
+      : (lookupInfo?.documentType || 'Undetermined');
   const cur = doc.currency;
   const dueDays = settings.defaults?.paymentDueDays;
   const applyCustomer = (c, fromLookup = false) => {
@@ -371,13 +384,13 @@ function InvoiceFormView() {
       cancelLookup();
     }
     setCustomer({
-      taxId: c.taxId, title: c.title || '', firstName: c.firstName || '', familyName: c.familyName || '', regime: c.regime || 'NotATaxpayer',
+      taxId: c.taxId, natural: !!c.firstName && !!c.familyName, title: c.title || '', firstName: c.firstName || '', familyName: c.familyName || '', regime: c.regime || 'NotATaxpayer',
       taxOffice: c.taxOffice || '', neighborhood: c.neighborhoodName || '', street: c.street || '', buildingNumber: c.buildingNumber || '',
       district: c.districtName || '', city: c.provinceName || '', postalCode: c.postalCode || '', email: c.email || '', phone: c.phone || '',
     });
-    const registered = c.isActive !== false && !!c.isEFaturaRegistered;
-    setCard((x) => ({ ...x, known: true, isEFatura: registered }));
-    setLookupInfo({ inSystem: true, isEFatura: registered });
+    setCard((x) => ({ ...x, isEFatura: Boolean(c.isEFaturaRegistered) }));
+    autoFilledTitle.current = true;
+    if (!fromLookup) { setAlias(c.eFaturaAlias || ''); setLookupInfo(null); }
   };
 
   const setC = (name) => (e) => setCustomer((c) => ({ ...c, [name]: e.target.value }));
@@ -414,6 +427,7 @@ function InvoiceFormView() {
       return;
     }
     if (lookupRequest.current?.taxId === taxId) return;
+    cancelLookup();
     const request = { taxId, controller: new AbortController() };
     const options = { signal: request.controller.signal };
     lookupRequest.current = request;
@@ -421,39 +435,57 @@ function InvoiceFormView() {
     try {
       const info = await api.get(`/v3/api/taxpayers/${taxId}`, options);
       if (lookupRequest.current !== request) return;
-      if (info.customer) {
-        applyCustomer(info.customer, true);
-      } else {
-        setCard((x) => ({ ...x, known: false, isEFatura: Boolean(info.isEFaturaRegistered) }));
+      let resolvedTitle = false;
+      if (!isEdit) {
+        if (info.customer) {
+          applyCustomer(info.customer, true);
+          resolvedTitle = Boolean(info.customer.title);
+        } else if (info.title) {
+          setCustomer((c) => c.taxId !== taxId ? c : ({ ...c, title: info.title }));
+          autoFilledTitle.current = true;
+          resolvedTitle = true;
+        }
       }
-      const result = { inSystem: info.inSystem, isEFatura: info.isEFaturaRegistered };
-      if (session.can('GibPortal')) {
+      if (info.source === 'Sandbox') {
+        const keepExisting = isEdit && refs.existing?.customer?.taxId === taxId
+          ? Boolean(refs.existing.customer.isEFaturaRegistered || refs.existing.documentType === 'EFatura')
+          : Boolean(info.isEFaturaRegistered);
+        setCard((x) => ({ ...x, isEFatura: keepExisting }));
+      } else {
+        setCard((x) => ({ ...x, isEFatura: Boolean(info.isEFaturaRegistered) }));
+      }
+      const aliases = info.aliases || [];
+      setAlias((previous) => aliases.length === 1 ? aliases[0] : aliases.includes(previous) ? previous : '');
+      const result = { inSystem: info.inSystem, isEFatura: info.isEFaturaRegistered, documentType: info.documentType, aliases, source: info.source, asOf: info.asOf, title: info.title };
+      if (info.documentType === 'Undetermined') result.error = 'Firmanın belge kanalını ve kayıt durumunu kontrol edin.';
+      if (!isEdit && !resolvedTitle && session.can('GibPortal')) {
         const status = await api.get('/v3/api/gib-portal/status', options).catch(() => null);
         if (lookupRequest.current !== request) return;
         if (status?.connected) {
           const r = await api.get(`/v3/api/gib-portal/recipients/${taxId}`, options).catch(() => null);
           if (lookupRequest.current !== request) return;
           if (r?.found) {
-            setCustomer((c) => ({
+            const gibTitle = r.title || [r.firstName, r.lastName].filter(Boolean).join(' ');
+            setCustomer((c) => c.taxId !== taxId ? c : ({
               ...c,
-              title: r.title || [r.firstName, r.lastName].filter(Boolean).join(' ') || c.title,
+              title: gibTitle || c.title,
               firstName: r.firstName || c.firstName,
               familyName: r.lastName || c.familyName,
               taxOffice: r.taxOffice || c.taxOffice,
             }));
+            if (gibTitle) autoFilledTitle.current = true;
             result.gib = 'found';
           } else {
             result.gib = 'notFound';
           }
         }
       }
-      setLookupInfo(result);
-      if (result.isEFatura) {
-        setCheckingTaxId(false);
-        await dialogs.show('e-Fatura seçildi', <p>Alıcı e-Fatura mükellefi olarak kayıtlı. Belge türü e-Fatura olarak seçildi.</p>);
-      }
+      setLookupInfo({ ...result });
     } catch (error) {
-      if (error.code !== 'ABORTED') throw error;
+      if (lookupRequest.current === request && error.code !== 'ABORTED') {
+        setLookupInfo({ error: error.message || 'Mükellefiyet doğrulanamadı. Tekrar sorgulayın.' });
+        setAlias('');
+      }
     } finally {
       if (lookupRequest.current === request) {
         lookupRequest.current = null;
@@ -484,13 +516,13 @@ function InvoiceFormView() {
       list.push(`Banka hesabı: ${fields.join(' | ')}`);
       if (b.accountHolder) list.push(`Hesap sahibi: ${b.accountHolder}`);
     });
-    if (dueDays) {
-      const d = new Date(`${todayIso()}T12:00:00+03:00`);
+    if (dueDays && !notes.free.split('\n').some((n) => n.startsWith('Son ödeme tarihi: '))) {
+      const d = new Date(`${doc.issueDate || todayIso()}T12:00:00+03:00`);
       d.setDate(d.getDate() + Number(dueDays));
       list.push(`Son ödeme tarihi: ${fmtDate(d.toISOString().slice(0, 10))}`);
     }
     notes.free.split('\n').map((n) => n.trim()).filter(Boolean).forEach((n) => list.push(n));
-    return list;
+    return [...new Set(list)];
   })();
 
   const submit = async () => {
@@ -499,10 +531,11 @@ function InvoiceFormView() {
     const taxIdValue = customer.taxId || ANONYMOUS_TCKN;
     const taxProblem = validateTaxId(taxIdValue);
     if (taxProblem) problems.push(taxProblem);
-    if (checkingTaxId || (customer.taxId.length === 10 && !taxProblem && !lookupInfo)) {
-      problems.push('VKN sorgusunun tamamlanmasını bekleyin. Gerekirse Sorgula düğmesini kullanın.');
+    if (!consumer && !taxProblem && (checkingTaxId || docType === 'Undetermined' || lookupInfo?.error)) {
+      problems.push('VKN veya TCKN sorgusunun tamamlanmasını bekleyin. Gerekirse Sorgula düğmesini kullanın.');
     }
-    if (!formRef.current.checkValidity()) problems.push('Zorunlu alanları doldurun.');
+    if (!consumer && lookupInfo?.aliases?.length > 1 && !alias) problems.push('e-Fatura posta kutusunu seçin.');
+    if (!formRef.current.reportValidity()) problems.push('İşaretli alanı kontrol edin.');
     if (lines.some((l) => num(l.quantity) <= 0)) problems.push('Miktar sıfırdan büyük olmalıdır.');
     if (lines.some((l) => totals.perLine[l.key].net < 0)) problems.push('İskonto satır tutarını aşamaz.');
     if (problems.length) {
@@ -516,13 +549,14 @@ function InvoiceFormView() {
     const anonymousBuyer = taxId === ANONYMOUS_TCKN;
     const body = {
       deliveryDate: doc.deliveryDate || null,
-      profile: docType === 'EFatura' ? doc.profile : 'EARSIVFATURA',
+      profile: docType === 'EFatura' ? (doc.profile === 'TICARIFATURA' ? doc.profile : 'TEMELFATURA') : 'EARSIVFATURA',
       typeCode: doc.typeCode || 'SATIS',
       currency: doc.currency,
       exchangeRate: doc.currency === 'TRY' ? null : num(doc.exchangeRate),
       customer: {
         taxId,
-        kind: taxId.length === 11 ? 'NaturalPerson' : 'LegalEntity',
+        alias: docType === 'EFatura' ? trim(alias) : null,
+        kind: taxId.length === 11 || customer.natural ? 'NaturalPerson' : 'LegalEntity',
         regime: customer.regime,
         title: customer.title.trim(),
         firstName: trim(customer.firstName),
@@ -562,8 +596,9 @@ function InvoiceFormView() {
       createCargoShipment: !isEdit && shipping.deliveryMode === 'Cargo' && Boolean(shipping.createShipment) && !shipping.cargoShipmentId,
       despatchNumber: trim(doc.despatchNumber),
       despatchRequired: doc.despatchRequired,
+      despatchDate: doc.despatchDate || null,
       saveCustomer: card.save && !anonymousBuyer,
-      customerIsEFaturaRegistered: card.save && !anonymousBuyer ? card.isEFatura : null,
+      customerIsEFaturaRegistered: !anonymousBuyer && isSandbox ? Boolean(card.isEFatura) : null,
     };
 
     if (submission.current) return;
@@ -598,7 +633,7 @@ function InvoiceFormView() {
         actions={(
           <>
             <span className={`badge align-self-center text-bg-${docType === 'EFatura' ? 'primary' : 'info'}`}>
-              <i className="bi bi-file-earmark-text me-1" aria-hidden="true" />{docType === 'EFatura' ? 'e-Fatura' : 'e-Arşiv Fatura'}
+              <i className="bi bi-file-earmark-text me-1" aria-hidden="true" />{docType === 'EFatura' ? 'e-Fatura' : docType === 'EArsiv' ? 'e-Arşiv Fatura' : 'Kayıt bekleniyor'}
             </span>
             <BusyButton className="btn btn-primary" onClick={submit}>
               <i className={`bi bi-${isEdit ? 'save' : 'plus-lg'}`} aria-hidden="true" />{isEdit ? 'Taslağı kaydet' : 'Taslak oluştur'}
@@ -626,30 +661,86 @@ function InvoiceFormView() {
                 </div>
               )}>
               <div className="row g-3">
-                <div className="col-md-5">
+                <div className="col-md-6">
                   <label className="form-label" htmlFor="taxId">VKN / TCKN</label>
-                  <TaxIdInput value={customer.taxId} autoFocus anonymous required={false} onChange={(v) => { cancelLookup(); setCustomer((c) => ({ ...c, taxId: v })); setLookupInfo(null); setCard((x) => ({ ...x, known: null, isEFatura: false })); }}
-                    onBlur={() => { if (customer.taxId.length === 10 && !validateTaxId(customer.taxId) && !lookupInfo) lookup().catch(toast.error); }}
-                    append={<BusyButton className="btn btn-outline-primary" onClick={lookup}><i className="bi bi-search me-1" />Sorgula</BusyButton>} />
+                  <TaxIdInput value={customer.taxId} autoFocus anonymous required={false} onChange={(v) => {
+                    cancelLookup();
+                    setAlias('');
+                    setCustomer((c) => ({
+                      ...c,
+                      taxId: v,
+                      natural: false,
+                      ...(autoFilledTitle.current && c.taxId !== v ? { title: '', firstName: '', familyName: '' } : {}),
+                    }));
+                    if (autoFilledTitle.current) autoFilledTitle.current = false;
+                    setLookupInfo(null);
+                  }}
+                    onBlur={() => { if (!consumer && !validateTaxId(customer.taxId) && !lookupInfo) lookup().catch(toast.error); }}
+                    append={<BusyButton className="btn btn-outline-primary text-nowrap flex-shrink-0" onClick={lookup}><i className="bi bi-search me-1" />Sorgula</BusyButton>} />
                   {lookupInfo && (
-                    <div className="form-text">
+                    <div className="form-text mt-2">
                       {lookupInfo.error ? <span className="text-danger">{lookupInfo.error}</span> : (
-                        <>
-                          {lookupInfo.inSystem ? 'Kayıtlı cari.' : 'Yeni cari.'}{' '}
-                          {lookupInfo.isEFatura ? 'e-Fatura mükellefi: belge e-Fatura olarak kesilir.' : 'Belge e-Arşiv olarak kesilir.'}
-                          {lookupInfo.gib === 'found' && ' GİB kaydı dolduruldu.'}
-                          {lookupInfo.gib === 'notFound' && ' GİB sicil/MERNİS kaydı bulunamadı.'}
-                        </>
+                        <div className="d-flex flex-column gap-1">
+                          <div>
+                            {lookupInfo.inSystem ? 'Kayıtlı cari' : 'Yeni cari'} ·{' '}
+                            <strong className={docType === 'EFatura' ? 'text-primary' : 'text-body'}>
+                              {docType === 'EFatura' ? 'e-Fatura olarak kesilir' : 'e-Arşiv olarak kesilir'}
+                            </strong>
+                          </div>
+                          <div className="d-flex flex-wrap align-items-center gap-2">
+                            {lookupInfo.source === 'GibPortalUserList' && <span className="badge text-bg-success py-1 px-2">GİB Test PK</span>}
+                            {lookupInfo.source === 'UserList' && <span className="badge text-bg-success py-1 px-2">Doğrulanmış PK</span>}
+                            {lookupInfo.source === 'Sandbox' && <span className="badge text-bg-warning py-1 px-2">Yerel Test Modu</span>}
+                            {lookupInfo.asOf && <span className="text-body-secondary text-nowrap">{fmtDate(lookupInfo.asOf)}</span>}
+                            {lookupInfo.gib === 'found' && <span className="text-success">· GİB sicil kaydı dolduruldu</span>}
+                            {lookupInfo.gib === 'notFound' && <span className="text-body-secondary">· GİB sicil kaydı yok</span>}
+                          </div>
+                        </div>
                       )}
                     </div>
                   )}
                 </div>
-                <div className="col-md-7">
+                <div className="col-md-6">
                   <label className="form-label" htmlFor="title">Unvan / ad soyad</label>
-                  <input className="form-control" id="title" required maxLength={250} value={customer.title} onChange={setC('title')} />
+                  <input className="form-control" id="title" required maxLength={250} value={customer.title} onChange={(e) => { autoFilledTitle.current = false; setC('title')(e); }} />
                   <div className="invalid-feedback">Zorunlu.</div>
                 </div>
-                {(customer.taxId.length === 11 || !customer.taxId) && (
+                {customer.taxId.length === 10 && <div className="col-12">
+                  <label><input type="checkbox" className="form-check-input me-2" checked={!!customer.natural}
+                    onChange={(e) => setCustomer((c) => ({ ...c, natural: e.target.checked }))} />VKN ile işlem yapan gerçek kişi</label>
+                </div>}
+                {isSandbox && !lookupInfo?.error && (
+                  <div className="col-12">
+                    <div className="alert alert-warning py-2 px-3 mb-0 small d-flex flex-wrap justify-content-between align-items-center gap-2">
+                      <div>
+                        <i className="bi bi-info-circle me-1" />
+                        Doğrulanmış GİB PK listesi yüklü değil (yerel/test modu). Gerçek GİB e-Fatura mükellef listesini çekmek için{' '}
+                        <Link to="/efatura-portal" className="alert-link">e-Fatura Portal’a bağlanın</Link>{' '}
+                        veya test amacıyla aşağıdaki anahtarla belge türünü belirleyin.
+                      </div>
+                      <div className="form-check form-switch mb-0">
+                        <input className="form-check-input" type="checkbox" role="switch" id="isEFaturaSandbox"
+                          checked={Boolean(card.isEFatura)}
+                          onChange={(e) => setCard((x) => ({ ...x, isEFatura: e.target.checked }))} />
+                        <label className="form-check-label fw-semibold" htmlFor="isEFaturaSandbox">
+                          Alıcı e-Fatura mükellefi (Test)
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {docType === 'EFatura' && lookupInfo?.aliases?.length > 0 && <div className="col-12">
+                  <label htmlFor="pkAlias" className="form-label">e-Fatura posta kutusu</label>
+                  <select id="pkAlias" className="form-select" required value={alias} onChange={(e) => setAlias(e.target.value)}>
+                    {lookupInfo.aliases.length > 1 && <option value="">Posta kutusu seçin</option>}
+                    {lookupInfo.aliases.map((a) => <option key={a} value={a}>{a}</option>)}
+                  </select>
+                </div>}
+                {docType === 'EFatura' && isSandbox && (!lookupInfo?.aliases || lookupInfo.aliases.length === 0) && <div className="col-12">
+                  <label htmlFor="pkAliasManual" className="form-label">e-Fatura posta kutusu (Test / opsiyonel)</label>
+                  <input id="pkAliasManual" className="form-control font-monospace" maxLength={200} placeholder="urn:mail:defaultpk@ornek.com" value={alias} onChange={(e) => setAlias(e.target.value)} />
+                </div>}
+                {(customer.taxId.length === 11 || !customer.taxId || customer.natural) && (
                   <>
                     <div className="col-md-6"><label className="form-label" htmlFor="firstName">Ad</label><input className="form-control" id="firstName" maxLength={100} value={customer.firstName} onChange={setC('firstName')} /></div>
                     <div className="col-md-6"><label className="form-label" htmlFor="familyName">Soyad</label><input className="form-control" id="familyName" maxLength={100} value={customer.familyName} onChange={setC('familyName')} /></div>
@@ -679,11 +770,6 @@ function InvoiceFormView() {
                   <div className="form-check form-switch">
                     <input className="form-check-input" type="checkbox" role="switch" id="saveCustomer" checked={card.save} onChange={(e) => setCard((x) => ({ ...x, save: e.target.checked }))} />
                     <label className="form-check-label" htmlFor="saveCustomer">Cari kartı kaydet / güncelle</label>
-                  </div>
-                  <div className="form-check form-switch">
-                    <input className="form-check-input" type="checkbox" role="switch" id="isEFatura" checked={card.isEFatura} disabled={!card.save}
-                      onChange={(e) => setCard((x) => ({ ...x, isEFatura: e.target.checked }))} />
-                    <label className="form-check-label" htmlFor="isEFatura">e-Fatura mükellefi</label>
                   </div>
                 </div>
               </div>
@@ -716,7 +802,7 @@ function InvoiceFormView() {
                       </div>
                       <div className="col-12 col-sm-6 col-lg-2">
                         <label className="form-label" htmlFor={`q-${l.key}`}>Miktar</label>
-                        <input className="form-control form-control-sm text-end" id={`q-${l.key}`} type="number" step="0.0001" min="0.0001" required value={l.quantity} onChange={(e) => setL(l.key, { quantity: e.target.value })} />
+                        <input className="form-control form-control-sm text-end" id={`q-${l.key}`} type="number" step="any" min="0.0001" required value={l.quantity} onChange={(e) => setL(l.key, { quantity: e.target.value })} />
                       </div>
                       <div className="col-12 col-sm-6 col-lg-2">
                         <label className="form-label" htmlFor={`u-${l.key}`}>Birim</label>
@@ -727,7 +813,7 @@ function InvoiceFormView() {
                       <div className="col-12 col-sm-6 col-lg-2">
                         <label className="form-label" htmlFor={`pr-${l.key}`}>Birim fiyat ({cur})</label>
                         <div className="input-group input-group-sm">
-                          <input className="form-control text-end" id={`pr-${l.key}`} type="number" step="0.01" min="0" required placeholder="0,00" value={l.unitPrice} onChange={(e) => setL(l.key, { unitPrice: e.target.value })} />
+                          <input className="form-control text-end" id={`pr-${l.key}`} type="number" step="any" min="0" required placeholder="0,00" value={l.unitPrice} onChange={(e) => setL(l.key, { unitPrice: e.target.value })} />
                           <button type="button" className={`btn ${l.vatIncluded ? 'btn-primary' : 'btn-outline-secondary'}`} title="KDV Dahil / KDV Hariç fiyat girişi"
                             onClick={() => setL(l.key, { vatIncluded: !l.vatIncluded })}>
                             {l.vatIncluded ? 'Dahil' : 'Hariç'}
@@ -869,6 +955,7 @@ function InvoiceFormView() {
               </div>
               <div className="row g-2 mb-3">
                 <div className="col-6"><label className="form-label" htmlFor="orderNumber">Sipariş no</label><input className="form-control" id="orderNumber" maxLength={50} value={doc.orderNumber} onChange={setD('orderNumber')} /></div>
+                <div className="col-6"><label className="form-label" htmlFor="despatchDate">İrsaliye tarihi</label><input className="form-control" id="despatchDate" type="date" value={doc.despatchDate || ''} onChange={setD('despatchDate')} /></div>
                 <div className="col-6"><label className="form-label" htmlFor="despatchNumber">İrsaliye no</label><input className="form-control" id="despatchNumber" maxLength={50} value={doc.despatchNumber} onChange={setD('despatchNumber')} /></div>
               </div>
               <div className="form-check">
@@ -920,7 +1007,7 @@ function InvoiceFormView() {
                     <input className="form-control font-monospace" id="inv-trk" maxLength={120} placeholder="Opsiyonel veya otomatik oluşturulur"
                       value={shipping.trackingNumber} onChange={(e) => setShipping((s) => ({ ...s, trackingNumber: e.target.value }))} />
                   </div>
-                  {!shipping.cargoShipmentId && (
+                  {!isEdit && !shipping.cargoShipmentId && (
                     <div className="form-check">
                       <input className="form-check-input" type="checkbox" id="createCargoShipment" checked={shipping.createShipment}
                         onChange={(e) => setShipping((s) => ({ ...s, createShipment: e.target.checked }))} />

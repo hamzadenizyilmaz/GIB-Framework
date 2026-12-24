@@ -122,7 +122,7 @@ final class WebhookClient
         $content = '';
         $retryAfter = 0;
         $cloudflare = false;
-        $version = defined('GIBFRAMEWORK_WOO_VERSION') ? GIBFRAMEWORK_WOO_VERSION : '2.3.3';
+        $version = defined('GIBFRAMEWORK_WOO_VERSION') ? GIBFRAMEWORK_WOO_VERSION : '3.0.0';
 
         $curl = curl_init($this->url);
         if ($curl === false) {

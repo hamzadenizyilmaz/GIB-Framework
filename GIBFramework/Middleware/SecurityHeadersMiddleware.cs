@@ -1,11 +1,13 @@
+using GIBFramework.Services.Security;
+
 namespace GIBFramework.Middleware;
 
-public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnvironment environment)
+public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnvironment environment, SecurityShieldService shield)
 {
-    private const string AppPolicy =
+    private const string AppPolicyBase =
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
         + "connect-src 'self'; frame-src 'self' about: blob:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self'; object-src 'none'; "
-        + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+        + "base-uri 'self'; form-action 'self'";
 
     private const string DocsPolicy =
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -32,14 +34,18 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnviron
 
         context.Response.OnStarting(() =>
         {
+            var blockFraming = shield.GetSettings().BlockExternalFraming;
             var headers = context.Response.Headers;
             headers.Remove("Server");
             headers.Remove("X-Powered-By");
             if (!headers.ContainsKey("Content-Security-Policy"))
-                headers.ContentSecurityPolicy = (isPreviewFrame ? PreviewFramePolicy : isDocs ? DocsPolicy : AppPolicy)
+            {
+                var appPolicy = AppPolicyBase + (blockFraming ? "; frame-ancestors 'none'" : "; frame-ancestors 'self'");
+                headers.ContentSecurityPolicy = (isPreviewFrame ? PreviewFramePolicy : isDocs ? DocsPolicy : appPolicy)
                     + (request.IsHttps ? "; upgrade-insecure-requests" : string.Empty);
+            }
             headers.XContentTypeOptions = "nosniff";
-            headers.XFrameOptions = isPreviewFrame ? "SAMEORIGIN" : "DENY";
+            headers.XFrameOptions = isPreviewFrame || !blockFraming ? "SAMEORIGIN" : "DENY";
             headers.XXSSProtection = "0";
             headers["Referrer-Policy"] = "no-referrer";
             headers["Permissions-Policy"] = PermissionsPolicy;

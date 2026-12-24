@@ -18,6 +18,7 @@ public sealed class ReadinessCheck(
     ProviderOptions providers,
     GibPortalOptions portal,
     ComplianceEngine compliance,
+    EFaturaDirectory directory,
     IClock clock,
     UblValidator ubl)
 {
@@ -67,7 +68,12 @@ public sealed class ReadinessCheck(
             return Result("Üretim portalı ve güvenilen kök sertifikaların SHA-256 özetleri yapılandırılmalıdır.");
         }
 
-        var routing = compliance.RuleSet.EffectiveOn(clock.TurkeyToday).Where(rule => rule.IsApproved)
+        if (!directory.Ready)
+        {
+            return Result("Güncel e-Fatura PK listesi doğrulanamadı.");
+        }
+
+        var routing = compliance.RuleSet.EffectiveOn(clock.TurkeyToday).Where(compliance.Reviews.IsApproved)
             .Select(rule => rule.Kind).ToHashSet(StringComparer.Ordinal);
         if (!routing.Contains("EFaturaRouting") || !routing.Contains("EArchiveRouting"))
         {

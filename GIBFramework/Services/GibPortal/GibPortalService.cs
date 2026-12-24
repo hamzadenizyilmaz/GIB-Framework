@@ -127,8 +127,8 @@ public sealed class GibPortalService(
         var userId = context.RequireUser();
         if (sessions.Get(tenantId, userId) is { } current)
         {
-            await client.LogoutAsync(current.Session.Environment, current.Token, ct);
             sessions.Remove(tenantId, userId);
+            await client.LogoutAsync(current.Session.Environment, current.Token, ct);
             await AuditAsync("GIB_PORTAL_DISCONNECTED", tenantId.ToString(), "Success", new { current.Session.Environment }, null, ct);
         }
     }
@@ -154,6 +154,7 @@ public sealed class GibPortalService(
             throw new DomainException("INVOICE_STATE", $"GİB portalında taslak için fatura onaylı (Approved) olmalıdır (mevcut: {invoice.Status}).");
         }
 
+        await invoices.EnsureCurrentRouteAsync(invoice, ct);
         var unsupported = GibPortalDraftMapper.Unsupported(invoice);
         if (unsupported.Count > 0)
         {
@@ -270,6 +271,7 @@ public sealed class GibPortalService(
 
         if (!row.IsApproved)
         {
+            await invoices.EnsureCurrentRouteAsync(invoice, ct);
             if (invoice.PortalSignatureRequested || invoice.PortalApprovalPending)
             {
                 throw new ConflictException("GIB_PORTAL_RECONCILIATION", "Önceki imzanın sonucu GİB portalında henüz doğrulanamadı.");
@@ -504,7 +506,7 @@ public sealed class GibPortalService(
 
     private static void ValidateRange(DateOnly from, DateOnly to)
     {
-        if (to < from || to.DayNumber - from.DayNumber > 31)
+        if (to < from || to.DayNumber - from.DayNumber >= 31)
         {
             throw new ValidationFailedException("GIB_PORTAL_RANGE", "Tarih aralığı en fazla 31 gün olabilir ve bitiş başlangıçtan önce olamaz.", []);
         }

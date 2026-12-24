@@ -74,11 +74,27 @@ public sealed class CatalogExtController(
     };
 
     [HttpGet("ledger")]
-    public async Task<IActionResult> ListLedger([FromQuery] Guid? customerId, [FromQuery] string? q, [FromQuery] int take = 250, CancellationToken ct = default)
+    public async Task<IActionResult> ListLedger([FromQuery] Guid? customerId, [FromQuery] string? q, [FromQuery] int take = 250, CancellationToken ct = default, [FromQuery] bool includeBalances = false)
     {
         var tenantId = context.RequireTenant();
-        var items = await QueryLedgerAsync(tenantId, customerId, q, take, ct);
-        return Ok(items);
+        var items = await QueryLedgerAsync(tenantId, customerId, q, Math.Clamp(take, 1, 2000), ct);
+        if (!includeBalances) return Ok(items);
+
+        await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
+        await using var cmd = conn.Command("""
+            SELECT Currency, COUNT_BIG(*), SUM(Debit), SUM(Credit), SUM(Debit - Credit)
+              FROM dbo.CustomerLedgerEntries WHERE TenantId = @t
+               AND (@cid IS NULL OR CustomerId = @cid)
+               AND (@q IS NULL OR CustomerTitle LIKE @q OR CustomerTaxId LIKE @q OR Description LIKE @q)
+             GROUP BY Currency ORDER BY Currency
+            """);
+        cmd.With("@t", tenantId).With("@cid", customerId).With("@q", SqlExtensions.LikePattern(q));
+        var balances = new List<object>();
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            balances.Add(new { currency = reader.GetString(0), count = reader.GetInt64(1),
+                debit = reader.GetDecimal(2), credit = reader.GetDecimal(3), net = reader.GetDecimal(4) });
+        return Ok(new { items, balances });
     }
 
     [HttpPost("ledger")]
@@ -88,6 +104,8 @@ public sealed class CatalogExtController(
         ArgumentNullException.ThrowIfNull(req);
         if (string.IsNullOrWhiteSpace(req.CustomerTitle) || string.IsNullOrWhiteSpace(req.Description))
             throw new ValidationFailedException("LEDGER_FIELDS", "Cari unvan ve açıklama zorunludur.", []);
+        if (decimal.Round(req.Debit, 2) != req.Debit || decimal.Round(req.Credit, 2) != req.Credit)
+            throw new ValidationFailedException("LEDGER_SCALE", "Tutar en fazla iki ondalık basamak içerebilir.", []);
         if (req.Debit < 0 || req.Credit < 0 || (req.Debit == 0 && req.Credit == 0))
             throw new ValidationFailedException("LEDGER_AMOUNT", "Borç veya alacak tutarı sıfırdan büyük olmalıdır.", []);
 
@@ -136,7 +154,8 @@ public sealed class CatalogExtController(
     public async Task<IActionResult> ExportLedger([FromQuery] Guid? customerId, [FromQuery] string? q, [FromQuery] string format = "xlsx", CancellationToken ct = default)
     {
         var tenantId = context.RequireTenant();
-        var items = await QueryLedgerAsync(tenantId, customerId, q, 2000, ct);
+        var items = await QueryLedgerAsync(tenantId, customerId, q, ExportService.RowLimit + 1, ct);
+        ExportService.RequireSize(items.Count);
         var headers = new[] { "Tarih", "Cari Unvan", "VKN/TCKN", "Tür", "Açıklama", "Borç", "Alacak", "Birim", "Kullanıcı" };
         var rows = items.Select(x => (IReadOnlyList<object?>)[
             x.EntryDate.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture),
@@ -241,9 +260,9 @@ public sealed class CatalogExtController(
              WHERE TenantId = @t
                AND (@cid IS NULL OR CustomerId = @cid)
                AND (@q IS NULL OR CustomerTitle LIKE @q OR CustomerTaxId LIKE @q OR Description LIKE @q)
-             ORDER BY EntryDate DESC, CreatedAt DESC
+             ORDER BY EntryDate DESC, CreatedAt DESC, Id DESC
             """);
-        cmd.With("@take", Math.Clamp(take, 1, 2000))
+        cmd.With("@take", Math.Clamp(take, 1, ExportService.RowLimit + 1))
             .With("@t", tenantId)
             .With("@cid", customerId)
             .With("@q", SqlExtensions.LikePattern(q));

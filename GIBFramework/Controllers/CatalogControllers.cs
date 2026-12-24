@@ -114,8 +114,8 @@ public sealed class CustomersController(ICustomerRepository customers, ITenantCo
 public sealed class ProductsController(IProductRepository products, ITenantContext context, IClock clock) : ControllerBase
 {
     [HttpGet]
-    public async Task<IReadOnlyList<Product>> List([FromQuery] string? q, [FromQuery] bool activeOnly = false, [FromQuery] int take = 1000, CancellationToken ct = default) =>
-        await products.SearchAsync(context.RequireTenant(), q, activeOnly, take, ct);
+    public async Task<IReadOnlyList<Product>> List([FromQuery] string? q, [FromQuery] bool activeOnly = false, [FromQuery] int take = 1000, CancellationToken ct = default, [FromQuery] int skip = 0) =>
+        await products.SearchAsync(context.RequireTenant(), q, activeOnly, take, ct, skip);
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<Product>> Get(Guid id, CancellationToken ct) =>

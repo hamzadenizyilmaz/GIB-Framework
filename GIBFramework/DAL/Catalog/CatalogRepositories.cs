@@ -20,7 +20,7 @@ public interface ICustomerRepository
 
 public interface IProductRepository
 {
-    Task<IReadOnlyList<Product>> SearchAsync(Guid tenantId, string? text, bool activeOnly, int take, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Product>> SearchAsync(Guid tenantId, string? text, bool activeOnly, int take, CancellationToken cancellationToken, int skip = 0);
 
     Task<Product?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 
@@ -143,15 +143,15 @@ public sealed class CustomerRepository(SqlConnectionFactory connections) : ICust
 
 public sealed class ProductRepository(SqlConnectionFactory connections) : IProductRepository
 {
-    public async Task<IReadOnlyList<Product>> SearchAsync(Guid tenantId, string? text, bool activeOnly, int take, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Product>> SearchAsync(Guid tenantId, string? text, bool activeOnly, int take, CancellationToken cancellationToken, int skip = 0)
     {
         await using var connection = await connections.OpenForTenantAsync(tenantId, cancellationToken);
         await using var cmd = connection.Command("""
-            SELECT TOP (@take) * FROM dbo.Products
+            SELECT * FROM dbo.Products
              WHERE TenantId = @t AND (@active = 0 OR IsActive = 1) AND (@q IS NULL OR Name LIKE @q OR Code LIKE @q)
-             ORDER BY Name
+             ORDER BY Name, Id OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY
             """);
-        cmd.With("@t", tenantId).With("@active", activeOnly).With("@q", SqlExtensions.LikePattern(text)).With("@take", Math.Clamp(take, 1, 5000));
+        cmd.With("@skip", Math.Max(0, skip)).With("@t", tenantId).With("@active", activeOnly).With("@q", SqlExtensions.LikePattern(text)).With("@take", Math.Clamp(take, 1, 5000));
         return await ReadAsync(cmd, cancellationToken);
     }
 

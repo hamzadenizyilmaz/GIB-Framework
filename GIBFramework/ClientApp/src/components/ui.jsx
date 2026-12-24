@@ -310,10 +310,10 @@ export const Spinner = ({ text = 'Yükleniyor…' }) => (
   </div>
 );
 
-export const Empty = ({ icon, children }) => (
+export const Empty = ({ icon, children, text }) => (
   <div className="text-center text-body-secondary py-5">
     <i className={`bi bi-${icon} fs-1 d-block mb-2`} />
-    {children}
+    {children ?? text}
   </div>
 );
 

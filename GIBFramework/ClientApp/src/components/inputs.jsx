@@ -9,7 +9,7 @@ export function TaxIdInput({ id = 'taxId', value, onChange, onBlur, required = t
 
   return (
     <>
-      <div className={`input-group tax-id-group ${invalid ? 'has-validation' : ''}`}>
+      <div className={`input-group flex-nowrap tax-id-group ${invalid ? 'has-validation' : ''}`}>
         <input
           id={id}
           className={`form-control font-monospace ${invalid ? 'is-invalid' : value && !error ? 'is-valid' : ''} ${className}`}
@@ -20,7 +20,7 @@ export function TaxIdInput({ id = 'taxId', value, onChange, onBlur, required = t
           required={required}
           autoFocus={autoFocus}
           value={value}
-          placeholder={anonymous ? 'Boşsa 11111111111' : '10 veya 11 hane'}
+          placeholder={anonymous ? '11111111111' : '10 veya 11 hane'}
           onChange={(e) => onChange(digitsOnly(e.target.value))}
           onPaste={(e) => {
             e.preventDefault();
@@ -29,11 +29,11 @@ export function TaxIdInput({ id = 'taxId', value, onChange, onBlur, required = t
           onBlur={() => { setTouched(true); onBlur?.(); }}
         />
         {anonymous && value !== ANONYMOUS_TCKN && (
-          <button type="button" className="btn btn-outline-secondary" title="Alıcının TCKN'si yoksa nihai tüketici numarası kullanılır" onClick={() => onChange(ANONYMOUS_TCKN)}>TCKN yok</button>
+          <button type="button" className="btn btn-outline-secondary text-nowrap flex-shrink-0" title="Alıcının TCKN'si yoksa nihai tüketici numarası kullanılır" onClick={() => onChange(ANONYMOUS_TCKN)}>TCKN yok</button>
         )}
         {append}
-        {invalid && <div className="invalid-feedback">{error}</div>}
       </div>
+      {invalid && <div className="invalid-feedback d-block">{error}</div>}
     </>
   );
 }

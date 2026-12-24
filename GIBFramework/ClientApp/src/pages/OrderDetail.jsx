@@ -172,7 +172,7 @@ function OrderDetailView() {
             <Card title="Durum Güncelleme" icon="sliders">
               <div className="mb-3">
                 <label className="form-label small">Sipariş Durumu</label>
-                <select className="form-select" value={curStatus} onChange={(e) => setStatus(e.target.value)}>
+                <select className="form-select" disabled={['Cancelled', 'Returned'].includes(order.status)} value={curStatus} onChange={(e) => setStatus(e.target.value)}>
                   {Object.entries(ORDER_STATUSES).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
                 </select>
               </div>

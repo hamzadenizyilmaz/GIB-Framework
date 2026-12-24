@@ -66,7 +66,7 @@ public static class InboundMappers
             var tax = Dec(l, "total_tax");
             var subtotal = Dec(l, "subtotal", total);
             var discount = Math.Max(0, subtotal - total);
-            lines.Add(new InboundLine(Str(l, "name") ?? "Ürün", qty, qty == 0 ? 0 : subtotal / qty, Rate(tax, total, integration), discount, null));
+            lines.Add(new InboundLine(Str(l, "name") ?? "Ürün", qty, qty == 0 ? 0 : subtotal / qty, l.TryGetProperty("total_tax", out var amount) && amount.ValueKind != JsonValueKind.Null ? Rate(tax, total, integration) : DefaultRate(integration), discount, null));
         }
 
         foreach (var s in Arr(o, "shipping_lines"))
@@ -135,7 +135,7 @@ public static class InboundMappers
         foreach (var l in Arr(o, "line_items"))
         {
             var rate = Arr(l, "tax_lines").Select(t => Dec(t, "rate")).FirstOrDefault() * 100;
-            if (rate == 0 && Bool(l, "taxable"))
+            if (!Arr(l, "tax_lines").Any(t => t.TryGetProperty("rate", out var rateValue) && rateValue.ValueKind != JsonValueKind.Null) && Bool(l, "taxable"))
             {
                 rate = DefaultRate(integration);
             }

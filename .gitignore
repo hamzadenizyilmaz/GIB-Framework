@@ -266,6 +266,8 @@ Generated_Code/
 # because we have git ;-)
 _UpgradeReport_Files/
 Backup*/
+!GIBFramework/Services/Backup/
+!GIBFramework/Services/Backup/*.cs
 UpgradeLog*.XML
 UpgradeLog*.htm
 ServiceFabricBackup/
@@ -504,5 +506,7 @@ GIBFramework/DAL/Gib/
 
 # Sunucuya özel ayarlar ve yayın çıktıları
 /publish/
+/publish-sandbox/
 /artifacts/
 /GIBFramework/App_Data/
+/GIBFramework/efatura-directory/

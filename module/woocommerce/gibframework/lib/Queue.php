@@ -461,33 +461,42 @@ final class Queue
         $existingIds = $wpdb->get_col("SELECT `order_id` FROM `{$inv}`");
         $existingMap = is_array($existingIds) ? array_flip(array_map('intval', $existingIds)) : [];
 
-        $orders = wc_get_orders([
-            'status'       => ['wc-processing', 'wc-completed'],
-            'date_created' => '>=' . $start . ' 00:00:00',
-            'limit'        => 250,
-            'orderby'      => 'ID',
-            'order'        => 'ASC',
-            'return'       => 'ids',
-        ]);
-        if (!is_array($orders) || $orders === []) {
-            return;
-        }
-        $now = time();
-        foreach ($orders as $rawId) {
-            $id = (int) $rawId;
-            if ($id <= 0 || isset($existingMap[$id])) {
-                continue;
+        $page = 1;
+        $previous = null;
+        $queued = 0;
+        do {
+            $orders = wc_get_orders([
+                'status'       => ['wc-processing', 'wc-completed'],
+                'date_created' => '>=' . $start . ' 00:00:00',
+                'limit'        => 250,
+                'page'         => $page,
+                'orderby'      => 'ID',
+                'order'        => 'ASC',
+                'return'       => 'ids',
+            ]);
+            if (!is_array($orders) || $orders === [] || $orders === $previous) {
+                return;
             }
-            $wcOrder = wc_get_order($id);
-            if (!($wcOrder instanceof \WC_Order) || !InvoicePayload::isEligible($wcOrder)) {
-                continue;
+            $now = time();
+            foreach ($orders as $rawId) {
+                $id = (int) $rawId;
+                if ($id <= 0 || isset($existingMap[$id])) {
+                    continue;
+                }
+                $wcOrder = wc_get_order($id);
+                if (!($wcOrder instanceof \WC_Order) || !InvoicePayload::isEligible($wcOrder)) {
+                    continue;
+                }
+                $wpdb->query($wpdb->prepare(
+                    "INSERT IGNORE INTO `{$inv}` (`order_id`, `next_at`) VALUES (%d, %d)",
+                    $id,
+                    $now
+                ));
+                if (++$queued >= 250) return;
             }
-            $wpdb->query($wpdb->prepare(
-                "INSERT IGNORE INTO `{$inv}` (`order_id`, `next_at`) VALUES (%d, %d)",
-                $id,
-                $now
-            ));
-        }
+            $previous = $orders;
+            ++$page;
+        } while (count($orders) === 250);
     }
 
     private static function process(array $settings): void
@@ -660,11 +669,12 @@ final class Queue
         if ($currency === 'TRY') {
             return 1.0;
         }
-        foreach (preg_split('/[\s,;]+/', trim($setting)) ?: [] as $pair) {
-            if (preg_match('/^([A-Z]{3})\s*[:=]\s*([0-9]+(?:[.,][0-9]+)?)$/i', $pair, $match)
+        $pairs = preg_replace('/\s*[:=]\s*/', '=', trim($setting));
+        foreach (preg_split('/(?:[\s;]+|,(?=[a-z]{3}=))/i', $pairs ?? '') ?: [] as $pair) {
+            if (preg_match('/^([A-Z]{3})=([0-9]+(?:[.,][0-9]+)?)$/i', $pair, $match)
                 && strtoupper($match[1]) === $currency) {
                 $rate = (float) str_replace(',', '.', $match[2]);
-                return $rate > 0 ? $rate : null;
+                return is_finite($rate) && $rate > 0 ? $rate : null;
             }
         }
         return null;

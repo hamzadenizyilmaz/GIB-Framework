@@ -29,6 +29,7 @@ public sealed partial class InvoiceService(
     IDocumentNumberAllocator numbers,
     IAuditTrail audit,
     ComplianceEngine compliance,
+    EFaturaDirectory directory,
     TaxEngine taxes,
     UblInvoiceWriter ublWriter,
     UblValidator ublValidator,
@@ -111,15 +112,7 @@ public sealed partial class InvoiceService(
             throw new ValidationFailedException("INTEGRATION_TOTAL_MISMATCH", "Kaynak toplamı ile hesaplanan fatura toplamı uyuşmuyor.",
                 [$"Kaynak: {expected:F2}, hesaplanan: {draft.Totals.PayableAmount:F2} {draft.Currency}"]);
 
-        var card = await customers.GetByTaxIdAsync(tenantId, draft.Customer.TaxId, ct);
-        if (customerCard is { Save: true } && draft.Customer.TaxId != TaxIdentifier.AnonymousConsumer)
-        {
-            card = await SaveCustomerCardAsync(tenantId, actor, draft.Customer, card, customerCard.IsEFaturaRegistered, ct);
-        }
-        draft.Customer.IsEFaturaRegistered = card is { IsActive: true, IsEFaturaRegistered: true }
-            || (customerCard?.IsEFaturaRegistered == true && draft.Customer.TaxId != TaxIdentifier.AnonymousConsumer);
-        draft.Customer.Alias ??= draft.Customer.IsEFaturaRegistered ? card?.EFaturaAlias : null;
-
+        await ResolveCustomerAsync(draft, actor, customerCard, ct);
         ApplyDecision(draft, compliance.Evaluate(draft.ToComplianceContext()));
         if (draft.DocumentType == EDocumentType.PaperInvoice)
         {
@@ -164,7 +157,8 @@ public sealed partial class InvoiceService(
         Guid id,
         Invoice changes,
         CancellationToken ct,
-        CustomerCardOptions? customerCard = null)
+        CustomerCardOptions? customerCard = null,
+        bool updateDespatch = true)
     {
         ArgumentNullException.ThrowIfNull(changes);
         var (tenantId, actor) = Who();
@@ -197,9 +191,9 @@ public sealed partial class InvoiceService(
         existing.ExchangeRate = changes.ExchangeRate;
         existing.Lines = changes.Lines;
         existing.Notes = changes.Notes;
-        existing.DespatchRequired = changes.DespatchRequired;
+        if (updateDespatch) existing.DespatchRequired = changes.DespatchRequired;
         existing.DespatchNumber = changes.DespatchNumber;
-        existing.DespatchDate = changes.DespatchDate;
+        if (updateDespatch || changes.DespatchDate.HasValue) existing.DespatchDate = changes.DespatchDate;
         existing.OrderNumber = changes.OrderNumber;
         existing.DeliveryMode = changes.DeliveryMode;
         existing.CargoCarrierCode = changes.CargoCarrierCode;
@@ -216,16 +210,7 @@ public sealed partial class InvoiceService(
             throw new ValidationFailedException("INVOICE_TAX", "Vergi hesaplaması doğrulanamadı.", [.. taxIssues.Select(i => $"{i.Code}: {i.Message}")]);
         }
 
-        var card = await customers.GetByTaxIdAsync(tenantId, existing.Customer.TaxId, ct);
-        if (customerCard is { Save: true } && existing.Customer.TaxId != TaxIdentifier.AnonymousConsumer)
-        {
-            card = await SaveCustomerCardAsync(tenantId, actor, existing.Customer, card, customerCard.IsEFaturaRegistered, ct);
-        }
-
-        existing.Customer.IsEFaturaRegistered = card is { IsActive: true, IsEFaturaRegistered: true }
-            || (customerCard?.IsEFaturaRegistered == true && existing.Customer.TaxId != TaxIdentifier.AnonymousConsumer);
-        existing.Customer.Alias ??= existing.Customer.IsEFaturaRegistered ? card?.EFaturaAlias : null;
-
+        await ResolveCustomerAsync(existing, actor, customerCard, ct);
         ApplyDecision(existing, compliance.Evaluate(existing.ToComplianceContext()));
         if (existing.DocumentType == EDocumentType.PaperInvoice)
         {
@@ -291,6 +276,7 @@ public sealed partial class InvoiceService(
 
         await TransitionAsync(scope, invoice, DocumentStatus.Validating, actor, null, ct);
         var problems = taxes.Calculate(invoice).Select(i => $"{i.Code}: {i.Message}").ToList();
+        await EnsureCurrentRouteAsync(invoice, ct);
         ApplyDecision(invoice, compliance.Evaluate(invoice.ToComplianceContext()));
         var decision = invoice.Decision!;
         problems.AddRange(decision.Findings.Where(f => f.Blocking).Select(f => $"{f.Code}: {f.Message}"));
@@ -331,6 +317,7 @@ public sealed partial class InvoiceService(
             throw new ForbiddenOperationException("MAKER_CHECKER", "Faturayı oluşturan kullanıcı aynı faturayı onaylayamaz (dört göz ilkesi).");
         }
 
+        await EnsureCurrentRouteAsync(invoice, ct);
         invoice.ApprovedBy = actor.UserId;
         invoice.ApprovedAt = clock.UtcNow;
         await TransitionAsync(scope, invoice, DocumentStatus.Approved, actor, null, ct);
@@ -372,6 +359,7 @@ public sealed partial class InvoiceService(
                 await TransitionAsync(scope, invoice, DocumentStatus.Approved, actor, "Kesilen yerel imza işlemi yeniden başlatıldı.", ct);
             }
             Require(invoice, DocumentStatus.Approved);
+            await EnsureCurrentRouteAsync(invoice, ct);
             invoice.AccessCode ??= AccessCode.New();
             if (invoice.DocumentNumber is null)
             {
@@ -491,6 +479,7 @@ public sealed partial class InvoiceService(
                 return invoice;
             }
 
+            await EnsureCurrentRouteAsync(invoice, ct);
             invoice.TransmittedAt = clock.UtcNow;
             await TransitionAsync(scope, invoice, DocumentStatus.Transmitting, actor, providers.Active.Name, ct);
             await scope.Transaction.CommitAsync(ct);
@@ -973,7 +962,7 @@ public sealed partial class InvoiceService(
             Email = party.Email,
             Phone = party.Phone,
             IsEFaturaRegistered = isEFaturaRegistered ?? existing?.IsEFaturaRegistered ?? false,
-            EFaturaAlias = party.Alias ?? existing?.EFaturaAlias,
+            EFaturaAlias = party.Alias,
             Notes = existing?.Notes,
             IsActive = true,
             CreatedBy = existing?.CreatedBy ?? actor.UserId,
@@ -986,6 +975,46 @@ public sealed partial class InvoiceService(
 
     private (Guid TenantId, Actor Actor) Who() =>
         (context.RequireTenant(), new Actor(context.RequireUser(), context.IsSystem));
+
+    private async Task ResolveCustomerAsync(Invoice invoice, Actor actor, CustomerCardOptions? options, CancellationToken ct)
+    {
+        var buyer = invoice.Customer;
+        buyer.TaxId = buyer.TaxId.Trim();
+        var card = await customers.GetByTaxIdAsync(invoice.TenantId, buyer.TaxId, ct);
+        // When a verified GİB PK list (pk.xml or live GİB portal sync) is active, it is authoritative.
+        // Only in local Sandbox mode (without a PK feed) may an explicit request flag or active customer card determine status.
+        var sandboxFlag = options?.IsEFaturaRegistered ?? (card is { IsActive: true } && card.IsEFaturaRegistered);
+        var entry = directory.Resolve(buyer.TaxId, sandboxFlag);
+
+        // Prevent silent downgrade: if caller explicitly requested e-Fatura but verified GİB PK list proves buyer is NOT registered, reject clearly.
+        if (entry.Source is not "Sandbox" && options?.IsEFaturaRegistered == true && !entry.Registered)
+        {
+            throw new ValidationFailedException(
+                "EFATURA_BUYER_NOT_REGISTERED",
+                $"Alıcı ({buyer.TaxId}) GİB e-Fatura posta kutusu listesinde kayıtlı görünmüyor; e-Fatura olarak düzenlenemez.",
+                []);
+        }
+
+        buyer.IsEFaturaRegistered = entry.Registered;
+        buyer.Alias = entry.Choose(buyer.Alias ?? (card is { IsActive: true } ? card.EFaturaAlias : null));
+        if (options is { Save: true } && buyer.TaxId != TaxIdentifier.AnonymousConsumer)
+            await SaveCustomerCardAsync(invoice.TenantId, actor, buyer, card, entry.Registered, ct);
+    }
+
+    internal async Task EnsureCurrentRouteAsync(Invoice invoice, CancellationToken ct)
+    {
+        var buyer = invoice.Customer;
+        var entry = directory.Resolve(buyer.TaxId, buyer.IsEFaturaRegistered);
+        var current = await tenants.GetAsync(invoice.TenantId, ct) ?? throw new NotFoundException("Firma bulunamadı.");
+        var expected = entry.Registered ? EDocumentType.EFatura : EDocumentType.EArsiv;
+        if (!current.IsActive || current.Profile.TaxId != invoice.Supplier.TaxId ||
+            (entry.Registered ? !current.Profile.IsEFaturaRegistered : !current.Profile.IsEArchiveRegistered) ||
+            invoice.DocumentType != expected || entry.Registered != buyer.IsEFaturaRegistered ||
+            entry.Choose(buyer.Alias) != buyer.Alias ||
+            (expected == EDocumentType.EFatura && invoice.Profile == InvoiceProfile.EARSIVFATURA) ||
+            (expected == EDocumentType.EArsiv && invoice.Profile != InvoiceProfile.EARSIVFATURA))
+            throw new ConflictException("INVOICE_ROUTE_CHANGED", "Firma, kayıt durumu, belge profili veya posta kutusu değişti. Taslağı güncelleyip tekrar onaylayın.");
+    }
 
     private void ApplyDecision(Invoice invoice, ComplianceDecision decision)
     {
