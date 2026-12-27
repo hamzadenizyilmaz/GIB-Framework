@@ -70,7 +70,7 @@ public sealed class FileSystemEvidenceVault(string rootPath, IClock clock) : IEv
                 File.SetAttributes(file, FileAttributes.ReadOnly);
             }
             cancellationToken.ThrowIfCancellationRequested();
-            Directory.Move(pending, stageDir);
+            await PublishAsync(pending, stageDir, cancellationToken);
             return manifest;
         }
         finally
@@ -91,6 +91,25 @@ public sealed class FileSystemEvidenceVault(string rootPath, IClock clock) : IEv
                 return new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
             }
             catch (IOException ex) when ((ex.HResult & 0xffff) is 11 or 32 or 33 && wait.Elapsed < TimeSpan.FromSeconds(15))
+            {
+                await Task.Delay(50, ct);
+            }
+        }
+    }
+
+    /// <summary>Virüs tarayıcı veya dizin oluşturucu yeni dosyayı kısa süre açık tutabilir; Windows bu sırada klasörü taşıtmaz.</summary>
+    private static async Task PublishAsync(string pending, string target, CancellationToken ct)
+    {
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                Directory.Move(pending, target);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && wait.Elapsed < TimeSpan.FromSeconds(10)
+                && Directory.Exists(pending) && !Directory.Exists(target))
             {
                 await Task.Delay(50, ct);
             }

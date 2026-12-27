@@ -80,7 +80,7 @@ function CompanyForm() {
       street: p.street || '', buildingNumber: p.buildingNumber || '', district: p.district || '', city: p.city || '', postalCode: p.postalCode || '',
       email: p.email || '', phone: p.phone || '', isEFaturaRegistered: !!p.isEFaturaRegistered, isEArchiveRegistered: !!p.isEArchiveRegistered,
       fax: p.fax || '', website: p.website || '', tradeRegistryNumber: p.tradeRegistryNumber || '', mersisNumber: p.mersisNumber || '',
-      eFaturaPrefix: t.eFaturaPrefix || 'EFT', eArsivPrefix: t.eArsivPrefix || 'EAR',
+      eFaturaPrefix: t.eFaturaPrefix || 'EFT', eArsivPrefix: t.eArsivPrefix || 'EAR', eArsivInternetPrefix: t.eArsivInternetPrefix || '',
       taxId: p.taxId || '', kind: p.kind || ((p.taxId || '').length === 11 ? 'NaturalPerson' : 'LegalEntity'),
       firstName: p.firstName || '', familyName: p.familyName || '', country: p.country || 'Türkiye', alias: p.alias || '',
     });
@@ -97,7 +97,7 @@ function CompanyForm() {
       return;
     }
     try {
-      await api.put('/v3/api/tenants/current', { ...form, website: form.website.trim() || null, clearWebsite: !form.website.trim(), email: form.email || null, firstName: form.kind === 'NaturalPerson' ? form.firstName : '', familyName: form.kind === 'NaturalPerson' ? form.familyName : '' });
+      await api.put('/v3/api/tenants/current', { ...form, eArsivInternetPrefix: form.eArsivInternetPrefix || null, website: form.website.trim() || null, clearWebsite: !form.website.trim(), email: form.email || null, firstName: form.kind === 'NaturalPerson' ? form.firstName : '', familyName: form.kind === 'NaturalPerson' ? form.familyName : '' });
       await session.reload();
       setError(null);
       toast('Firma profili kaydedildi.');
@@ -178,6 +178,8 @@ function CompanyForm() {
                 <input className="form-control font-monospace" id="c-alias" maxLength={200} placeholder="urn:mail:defaultgb@alanadi.com" value={form.alias} onChange={set('alias')} />
                 <div className="form-text">Entegratörünüzün verdiği gönderici posta kutusu etiketi. Boş bırakılabilir.</div></div>
               <div className="col-sm-6"><label className="form-label" htmlFor="c-pea">e-Arşiv serisi</label><input className="form-control font-monospace" id="c-pea" required pattern="[A-Z0-9]{3}" value={form.eArsivPrefix} onChange={prefix('eArsivPrefix')} /></div>
+              <div className="col-sm-6"><label className="form-label" htmlFor="c-pei">İnternet satışı serisi</label><input className="form-control font-monospace" id="c-pei" pattern="[A-Z0-9]{3}" value={form.eArsivInternetPrefix} onChange={prefix('eArsivInternetPrefix')} />
+                <div className="form-text">İnternet satışı yapıyorsanız öteki serilerden farklı olmalı; yapmıyorsanız boş bırakın.</div></div>
             </div>
           </Card>
         </fieldset>

@@ -90,10 +90,10 @@ function DocumentsHubView() {
         <>
           <Card title="Arşiv Arama" className="mb-4">
             <div className="row g-3 align-items-end">
-              <div className="col-md-5"><label className="form-label small">Belge no, ETTN, VKN veya unvan</label><input className="form-control" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ara..." /></div>
-              <div className="col-md-3"><label className="form-label small">Başlangıç</label><input className="form-control" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-              <div className="col-md-3"><label className="form-label small">Bitiş</label><input className="form-control" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
-              <div className="col-md-1"><BusyButton className="btn btn-outline-primary w-100" onClick={reload}><i className="bi bi-arrow-clockwise" /></BusyButton></div>
+              <div className="col-md-5"><label className="form-label small" htmlFor="documents-hub-1">Belge no, ETTN, VKN veya unvan</label><input id="documents-hub-1" className="form-control" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ara..." /></div>
+              <div className="col-md-3"><label className="form-label small" htmlFor="documents-hub-2">Başlangıç</label><input id="documents-hub-2" className="form-control" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+              <div className="col-md-3"><label className="form-label small" htmlFor="documents-hub-3">Bitiş</label><input id="documents-hub-3" className="form-control" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+              <div className="col-md-1"><BusyButton className="btn btn-outline-primary w-100" title="Yenile" onClick={reload}><i className="bi bi-arrow-clockwise" /></BusyButton></div>
             </div>
           </Card>
 
@@ -211,12 +211,12 @@ function XmlImportPanel() {
       footer={<BusyButton className="btn btn-primary" onClick={inspect}><i className="bi bi-check2-circle me-1" />XML Çözümle</BusyButton>}>
       <ErrorAlert error={error} />
       <div className="mb-3">
-        <label className="form-label">XML Dosyası Seçin (.xml)</label>
-        <input className="form-control" type="file" accept=".xml,text/xml,application/xml" onChange={onFile} />
+        <label className="form-label" htmlFor="documents-hub-4">XML Dosyası Seçin (.xml)</label>
+        <input id="documents-hub-4" className="form-control" type="file" accept=".xml,text/xml,application/xml" onChange={onFile} />
       </div>
       <div className="mb-3">
-        <label className="form-label">Veya UBL-TR XML İçeriğini Yapıştırın</label>
-        <textarea className="form-control font-monospace small" rows={8} value={xmlContent} onChange={(e) => setXmlContent(e.target.value)} />
+        <label className="form-label" htmlFor="documents-hub-5">Veya UBL-TR XML İçeriğini Yapıştırın</label>
+        <textarea id="documents-hub-5" className="form-control font-monospace small" rows={8} value={xmlContent} onChange={(e) => setXmlContent(e.target.value)} />
       </div>
       <div className="form-check mb-3">
         <input className="form-check-input" type="checkbox" id="saveInc" checked={saveAsIncoming} onChange={(e) => setSaveAsIncoming(e.target.checked)} />

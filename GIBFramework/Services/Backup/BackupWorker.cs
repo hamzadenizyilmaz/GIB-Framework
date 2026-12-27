@@ -20,7 +20,7 @@ public sealed class BackupWorker(
             {
                 await CheckAndRunDueBackupsAsync(stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Otomatik yedekleme kontrolü sırasında hata oluştu.");
             }

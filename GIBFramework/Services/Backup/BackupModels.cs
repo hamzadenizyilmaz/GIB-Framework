@@ -41,7 +41,8 @@ public sealed record BackupConfigSettings(
     string? SharePath,
     string? WebDavUrl,
     bool ForcePathStyle = true,
-    bool UseSsl = true);
+    bool UseSsl = true,
+    string? HostKeyFingerprint = null);
 
 public sealed record BackupConfigView(
     Guid Id,

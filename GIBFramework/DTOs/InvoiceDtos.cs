@@ -88,6 +88,31 @@ public sealed record InvoiceLineDto
     public string? WithholdingCode { get; init; }
 }
 
+public sealed record InternetSaleDto
+{
+    [StringLength(300)]
+    public string? WebAddress { get; init; }
+
+    [RegularExpression("^(KART|HAVALE|KAPIDAODEME|ODEMEARACISI|DIGER)$")]
+    public string? PaymentMethod { get; init; }
+
+    [StringLength(100)]
+    public string? PaymentDescription { get; init; }
+
+    [StringLength(200)]
+    public string? PaymentAgent { get; init; }
+
+    public DateOnly? PaymentDate { get; init; }
+
+    public DateOnly? ShipmentDate { get; init; }
+
+    [StringLength(11)]
+    public string? CarrierTaxId { get; init; }
+
+    [StringLength(250)]
+    public string? CarrierTitle { get; init; }
+}
+
 public sealed record CreateInvoiceRequest
 {
     public DateOnly? DeliveryDate { get; init; }
@@ -143,12 +168,34 @@ public sealed record CreateInvoiceRequest
     [RegularExpression("^(ELEKTRONIK|KAGIT)$")]
     public string SendingType { get; init; } = "ELEKTRONIK";
 
+    /// <summary>İnternet satışıysa doldurulur; alanlar imzadan önce tamamlanmalıdır.</summary>
+    public InternetSaleDto? InternetSale { get; init; }
+
     public bool SaveCustomer { get; init; }
 
     public bool? CustomerIsEFaturaRegistered { get; init; }
+
+    /// <summary>Taslak düzenlemede formun açıldığı sürüm. Taslak arada değiştiyse istek 409 ile reddedilir.</summary>
+    public DateTimeOffset? ExpectedUpdatedAt { get; init; }
 }
 
 public sealed record ReasonRequest([Required, StringLength(1000, MinimumLength = 3)] string Reason);
+
+/// <summary>Kayıt oluşturmadan tutar hesabı. İstemciler vergi kuralını kopyalamaz, sonucu buradan alır.</summary>
+public sealed record CalculateInvoiceRequest
+{
+    public InvoiceTypeCode TypeCode { get; init; } = InvoiceTypeCode.SATIS;
+
+    [Required, StringLength(3, MinimumLength = 3), RegularExpression("^[A-Za-z]{3}$")]
+    public string Currency { get; init; } = "TRY";
+
+    public decimal? ExchangeRate { get; init; }
+
+    [Required, MinLength(1), MaxLength(1000)]
+    public List<InvoiceLineDto> Lines { get; init; } = [];
+}
+
+public sealed record InvoiceCalculation(InvoiceTotals Totals, IReadOnlyList<InvoiceLine> Lines, IReadOnlyList<string> Issues);
 
 public sealed record ObjectionRequest(
     [Required, StringLength(50)] string Method,
@@ -238,6 +285,8 @@ public sealed record InvoiceView
     public string? DespatchNumber { get; init; }
 
     public string? OrderNumber { get; init; }
+
+    public InternetSale? InternetSale { get; init; }
 
     public Guid? OrderId { get; init; }
 

@@ -6,7 +6,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IHostEnviron
 {
     private const string AppPolicyBase =
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
-        + "connect-src 'self'; frame-src 'self' about: blob:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self'; object-src 'none'; "
+        + "connect-src 'self' http://127.0.0.1:18543 https://localhost:8543 wss://localhost:8543; frame-src 'self' about: blob:; worker-src 'self' blob:; manifest-src 'self'; media-src 'self'; object-src 'none'; "
         + "base-uri 'self'; form-action 'self'";
 
     private const string DocsPolicy =

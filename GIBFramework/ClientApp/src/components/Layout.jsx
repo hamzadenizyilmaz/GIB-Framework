@@ -12,7 +12,7 @@ import { readAppearance, resolvedTheme, saveAppearance } from '../theme.js';
 export const MENU = [
   { to: '/', icon: 'panel', label: 'Panel', end: true },
   {
-    label: 'Faturalar', icon: 'invoices', size: 'medium', prefix: ['/invoices', '/incoming'],
+    label: 'Faturalar', icon: 'invoices', size: 'medium', prefix: ['/invoices', '/incoming', '/earsiv-reports'],
     columns: [
       {
         title: 'Fatura Yönetimi', icon: 'receipt',
@@ -42,6 +42,7 @@ export const MENU = [
           { to: '/invoices?status=Cancelled', icon: 'x-square', label: 'İptal Edilenler', policy: 'InvoiceRead' },
           { to: '/invoices?status=Failed', icon: 'exclamation-circle', label: 'Hatalı Faturalar', policy: 'InvoiceRead' },
           { to: '/orders?tab=bulk-invoice', icon: 'stack', label: 'Toplu Fatura İşlemleri', policy: 'OrderRead' },
+          { to: '/earsiv-reports', icon: 'calendar2-check', label: 'e-Arşiv Raporları', policy: 'InvoiceRead' },
         ],
       },
     ],
@@ -323,16 +324,15 @@ export const MENU = [
     },
   },
   {
-    label: 'GİB', icon: 'shield', size: 'medium', prefix: ['/efatura-portal', '/gib-portal', '/tax-offices', '/settings/certificate'],
+    label: 'GİB', icon: 'shield', size: 'medium', prefix: ['/efatura-portal', '/gib-portal', '/esign', '/tax-offices', '/settings/certificate'],
     columns: [
       {
-        title: 'Portal Yönetimi', icon: 'bank',
+        title: 'Portal & Bağlantı', icon: 'bank',
         items: [
-          { to: '/gib-portal', icon: 'plug', label: 'e-Arşiv Girişi', policy: 'GibPortal' },
-          { to: '/efatura-portal', icon: 'patch-check', label: 'e-Fatura Girişi', policy: 'GibPortal' },
+          { to: '/gib-portal', icon: 'plug', label: 'E-Arşiv Portal Bağlantısı', policy: 'GibPortal' },
+          { to: '/efatura-portal', icon: 'patch-check', label: 'E-Fatura Portal Bağlantısı', policy: 'GibPortal' },
           { to: '/gib-portal/documents', icon: 'files', label: 'Portal Belgeleri', policy: 'GibPortal' },
-          { to: '/gib-portal/documents?sync=1', icon: 'arrow-repeat', label: 'Portal Senkronizasyonu', policy: 'GibPortal' },
-          { to: '/gib-portal', icon: 'activity', label: 'Bağlantı Durumu', policy: 'GibPortal' },
+          { to: '/settings/gib-connections', icon: 'diagram-3', label: 'Doğrudan GİB Bağlantıları', policy: 'IntegrationManage' },
           { to: '/settings/audit', icon: 'clock-history', label: 'Bağlantı Geçmişi', policy: 'AuditRead' },
         ],
       },
@@ -341,15 +341,15 @@ export const MENU = [
         items: [
           { to: '/gib-portal?tab=lookup', icon: 'search', label: 'Mükellef Sorgulama', policy: 'GibPortal' },
           { to: '/invoices', icon: 'file-earmark-check', label: 'Belge Durumu Sorgulama', policy: 'InvoiceRead' },
-          { to: '/documents?view=import', icon: 'file-earmark-code', label: 'Belge Doğrulama', policy: 'IncomingManage' },
-          { to: '/reports?key=inv-edoc', icon: 'send', label: 'Belge Gönderim Durumları', policy: 'ReportRead' },
+          { to: '/incoming', icon: 'inbox', label: 'Gelen Faturalar', policy: 'IncomingManage' },
+          { to: '/earsiv-reports', icon: 'calendar2-check', label: 'e-Arşiv Raporları', policy: 'InvoiceRead' },
           { to: '/invoices?status=Cancelled', icon: 'file-earmark-x', label: 'İptal ve İtiraz İşlemleri', policy: 'InvoiceRead' },
         ],
       },
       {
-        title: 'Teknik Yönetim', icon: 'patch-check',
+        title: 'E-İmza / Mali Mühür', icon: 'patch-check',
         items: [
-          { to: '/settings/certificate', icon: 'shield-lock', label: 'İmza ve Sertifika Yönetimi' },
+          { to: '/settings/certificate', icon: 'usb-symbol', label: 'E-İmza / Mali Mühür Bağlantısı' },
           { to: '/documents?view=import', icon: 'code-slash', label: 'UBL-TR Doğrulama', policy: 'IncomingManage' },
           { to: '/settings/audit', icon: 'card-checklist', label: 'İşlem Kayıtları', policy: 'AuditRead' },
           { to: '/invoices?status=Failed', icon: 'exclamation-circle', label: 'Başarısız İşlemler', policy: 'InvoiceRead' },
@@ -357,8 +357,9 @@ export const MENU = [
       },
     ],
     footer: {
-      note: 'T.C. GİB e-Arşiv ve e-Fatura Entegrasyon Merkezi',
+      note: 'T.C. GİB e-Arşiv, e-Fatura & Web E-İmza Merkezi',
       actions: [
+        { to: '/settings/certificate', icon: 'usb-symbol', label: 'E-İmza / Mali Mühür' },
         { to: '/gib-portal/documents', icon: 'files', label: 'Portal Belgeleri', policy: 'GibPortal' },
         { to: '/gib-portal?test-user=1', icon: 'person-plus', label: 'Test Kullanıcısı Al', primary: true, policy: 'GibPortal' },
       ],
@@ -613,7 +614,7 @@ export function Layout({ children }) {
             </ul>
             <div className="app-nav-tools d-flex flex-wrap align-items-center gap-2 pb-2 pb-xl-0">
               {session.can('InvoiceRead') && session.tenant && <InvoiceSearch />}
-              {session.can('GibPortal') && session.tenant && <Link className="btn btn-primary app-test-link" to="/gib-portal?test-user=1"><Icon name="test" />Test Kullanıcı Al</Link>}
+              {session.permissions?.portalEnabled && session.can('GibPortal') && session.tenant && <Link className="btn btn-primary app-test-link" to="/gib-portal?test-user=1"><Icon name="test" />Test Kullanıcı Al</Link>}
               <UserMenu />
             </div>
           </div>

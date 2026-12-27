@@ -26,7 +26,7 @@ public sealed class OperationAuditMiddleware(RequestDelegate next, AuditBackgrou
         }
         catch (Exception ex)
         {
-            outcome = ex is OperationCanceledException ? 499 : ExceptionHandlingMiddleware.Map(ex).Status;
+            outcome = ex is OperationCanceledException && http.RequestAborted.IsCancellationRequested ? 499 : ExceptionHandlingMiddleware.Map(ex).Status;
             throw;
         }
         finally

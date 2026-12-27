@@ -153,18 +153,18 @@ function SetupCard({ id, info }) {
   return (
     <Card title="Kurulum" icon="tools" className="mb-4">
       {info.inbound && <>
-        <label className="form-label small text-body-secondary mb-1">Gelen adres (webhook URL)</label>
+        <label className="form-label small text-body-secondary mb-1" htmlFor="integration-settings-1">Gelen adres (webhook URL)</label>
         <div className="input-group mb-3">
-          <input className="form-control font-monospace small" readOnly value={data.inboundUrl} onFocus={(e) => e.target.select()} aria-label="Gelen adres" />
+          <input id="integration-settings-1" className="form-control font-monospace small" readOnly value={data.inboundUrl} onFocus={(e) => e.target.select()} aria-label="Gelen adres" />
           <button className="btn btn-outline-secondary" type="button" aria-label="Kopyala" onClick={() => copy(data.inboundUrl, toast)}><i className="bi bi-clipboard" /></button>
         </div>
       </>}
       {!info.inbound && !data.signingSecret && <p className="small text-body-secondary mb-0">Bildirim imza anahtarını oluşturmak için entegrasyonu yeniden kaydedin.</p>}
       {data.signingSecret && (
         <>
-          <label className="form-label small text-body-secondary mb-1">İmza anahtarı · {data.signatureHeader}</label>
+          <label className="form-label small text-body-secondary mb-1" htmlFor="integration-settings-2">İmza anahtarı · {data.signatureHeader}</label>
           <div className="input-group mb-3">
-            <input className="form-control font-monospace small" readOnly type={show ? 'text' : 'password'} value={data.signingSecret} aria-label="İmza anahtarı" />
+            <input id="integration-settings-2" className="form-control font-monospace small" readOnly type={show ? 'text' : 'password'} value={data.signingSecret} aria-label="İmza anahtarı" />
             <button className="btn btn-outline-secondary" type="button" aria-label="Göster" onClick={() => setShow(!show)}><i className={`bi bi-${show ? 'eye-slash' : 'eye'}`} /></button>
             <button className="btn btn-outline-secondary" type="button" aria-label="Kopyala" onClick={() => copy(data.signingSecret, toast)}><i className="bi bi-clipboard" /></button>
             {(!info.inbound || info.fields.some((f) => f.key === 'signingSecret' && f.type === 'generated')) && (
@@ -231,7 +231,7 @@ function Deliveries({ id, refreshKey }) {
   const [open, setOpen] = useState(null);
   const { data, loading, error, reload } = useLoad(() => api.get(`/v3/api/integrations/${id}/deliveries`), [id, refreshKey]);
   return (
-    <Card title="Kayıtlar" icon="arrow-left-right" bodyClass="" actions={<BusyButton className="btn btn-sm btn-outline-secondary" onClick={reload}><i className="bi bi-arrow-clockwise" /></BusyButton>}>
+    <Card title="Kayıtlar" icon="arrow-left-right" bodyClass="" actions={<BusyButton title="Yenile" className="btn btn-sm btn-outline-secondary" onClick={reload}><i className="bi bi-arrow-clockwise" /></BusyButton>}>
       {error ? <div className="p-3"><ErrorAlert error={error} /></div> : loading ? <div className="px-3"><Spinner /></div> : data?.length ? (
         <div className="table-responsive">
           <table className="table table-hover align-middle mb-0 table-click">

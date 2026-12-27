@@ -99,7 +99,7 @@ public sealed class PasswordResetRequestService(
                     new AuditEntry("PASSWORD_RESET_REQUESTED", "User", user.UserCode, "Success", new { ip = request.Ip }), null, ct);
                 await notifier.ResetRequestedAsync(user, request.Ip, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Parola sıfırlama isteğinin bildirimi veya denetim kaydı tamamlanamadı.");
             }

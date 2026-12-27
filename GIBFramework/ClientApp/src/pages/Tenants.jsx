@@ -28,6 +28,7 @@ export function Tenants() {
         { name: 'registrations', label: 'e-Belge kayıtları', type: 'checkboxes', value: ['efatura', 'earsiv'], options: [{ value: 'efatura', label: 'e-Fatura' }, { value: 'earsiv', label: 'e-Arşiv' }] },
         { name: 'eFaturaPrefix', label: 'e-Fatura seri (3 karakter)', required: true, value: 'EFT', pattern: '[A-Z0-9]{3}' },
         { name: 'eArsivPrefix', label: 'e-Arşiv seri (3 karakter)', required: true, value: 'EAR', pattern: '[A-Z0-9]{3}' },
+        { name: 'eArsivInternetPrefix', label: 'İnternet satışı serisi (varsa)', pattern: '[A-Z0-9]{3}' },
       ],
     });
     if (!f) return;
@@ -41,6 +42,7 @@ export function Tenants() {
       isEArchiveRegistered: f.registrations.includes('earsiv'),
       eFaturaPrefix: f.eFaturaPrefix,
       eArsivPrefix: f.eArsivPrefix,
+      eArsivInternetPrefix: f.eArsivInternetPrefix || null,
     });
     toast('Firma oluşturuldu.');
     await reload();

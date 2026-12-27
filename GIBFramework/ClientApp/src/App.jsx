@@ -11,6 +11,7 @@ import { Dashboard } from './pages/Dashboard.jsx';
 import { InvoiceList } from './pages/InvoiceList.jsx';
 import { InvoiceDetail } from './pages/InvoiceDetail.jsx';
 import { InvoiceForm } from './pages/InvoiceForm.jsx';
+import { EArchiveReports } from './pages/EArchiveReports.jsx';
 import { Incoming } from './pages/Incoming.jsx';
 import { GibPortal, EFaturaPortal } from './pages/GibPortal.jsx';
 import { Compliance } from './pages/Compliance.jsx';
@@ -24,6 +25,7 @@ import { SettingsHub, SettingsShell } from './pages/settings/SettingsLayout.jsx'
 import { IpAccessSettings, OutboundNetworkSettings, SecuritySettings } from './pages/settings/SecuritySettings.jsx';
 import { AppearanceSettings } from './pages/settings/AppearanceSettings.jsx';
 import { CertificateSettings, SystemSettings } from './pages/settings/SystemSettings.jsx';
+import { ESignPage } from './pages/settings/ESignPage.jsx';
 import { PlatformSystemSettings } from './pages/settings/PlatformSystemSettings.jsx';
 import { CompanySettings } from './pages/settings/CompanySettings.jsx';
 import { BankAccountSettings, InvoiceDefaultsSettings, NoteTemplateSettings, NumberingSettings } from './pages/settings/InvoiceSettings.jsx';
@@ -31,6 +33,7 @@ import { RolesSettings, UsersSettings } from './pages/settings/TeamSettings.jsx'
 import { ApiKeySettings } from './pages/settings/ApiKeySettings.jsx';
 import { LocationSettings } from './pages/settings/LocationSettings.jsx';
 import { GibDocuments } from './pages/GibDocuments.jsx';
+import { OfficialPortals } from './pages/OfficialPortals.jsx';
 
 const MFA_PAGE = '/settings/account';
 const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'touchstart', 'wheel'];
@@ -52,6 +55,7 @@ const Reports = lazy(() => import('./pages/Reports.jsx').then((module) => ({ def
 const DocumentsHub = lazy(() => import('./pages/DocumentsHub.jsx').then((module) => ({ default: module.DocumentsHub })));
 const BackupSettings = lazy(() => import('./pages/settings/BackupSettings.jsx').then((module) => ({ default: module.BackupSettings })));
 const SecurityShieldSettings = lazy(() => import('./pages/settings/SecurityShieldSettings.jsx').then((module) => ({ default: module.SecurityShieldSettings })));
+const ProviderProfilesSettings = lazy(() => import('./pages/settings/ProviderProfilesSettings.jsx').then((module) => ({ default: module.ProviderProfilesSettings })));
 
 function useIdleLogout() {
   const session = useSession();
@@ -104,6 +108,11 @@ function Guard({ policy, children }) {
   return <Layout><Suspense fallback={<Spinner />}>{children}</Suspense></Layout>;
 }
 
+// Portal otomasyonu yalnız geliştirme laboratuvarında açılabilir; diğer bütün ortamlarda resmî portal yönlendirmesi gösterilir.
+function PortalLab({ children }) {
+  return useSession().permissions.portalEnabled ? children : <OfficialPortals />;
+}
+
 export default function App() {
   const toast = useToast();
   const session = useSession();
@@ -152,10 +161,12 @@ export default function App() {
         <Route path="/invoices/new" element={<Guard policy="InvoiceCreate"><InvoiceForm /></Guard>} />
         <Route path="/invoices/:id/edit" element={<Guard policy="InvoiceCreate"><InvoiceForm /></Guard>} />
         <Route path="/invoices/:id" element={<Guard policy="InvoiceRead"><InvoiceDetail /></Guard>} />
+        <Route path="/earsiv-reports" element={<Guard policy="InvoiceRead"><EArchiveReports /></Guard>} />
         <Route path="/incoming" element={<Guard policy="IncomingManage"><Incoming /></Guard>} />
-        <Route path="/efatura-portal" element={<Guard policy="GibPortal"><EFaturaPortal /></Guard>} />
-        <Route path="/gib-portal" element={<Guard policy="GibPortal"><GibPortal /></Guard>} />
-        <Route path="/gib-portal/documents" element={<Guard policy="GibPortal"><GibDocuments /></Guard>} />
+        <Route path="/efatura-portal" element={<Guard policy="GibPortal"><PortalLab><EFaturaPortal /></PortalLab></Guard>} />
+        <Route path="/gib-portal" element={<Guard policy="GibPortal"><PortalLab><GibPortal /></PortalLab></Guard>} />
+        <Route path="/gib-portal/documents" element={<Guard policy="GibPortal"><PortalLab><GibDocuments /></PortalLab></Guard>} />
+        <Route path="/esign" element={<Guard><ESignPage /></Guard>} />
         <Route path="/customers" element={<Guard policy="InvoiceRead"><Customers /></Guard>} />
         <Route path="/customers/:id" element={<Guard policy="InvoiceRead"><CustomerDetail /></Guard>} />
         <Route path="/products" element={<Guard policy="InvoiceRead"><Products /></Guard>} />
@@ -180,11 +191,12 @@ export default function App() {
         <Route path="/settings/locations" element={<Guard><LocationSettings /></Guard>} />
         <Route path="/settings/account" element={<Guard><InSettings><Account /></InSettings></Guard>} />
         <Route path="/settings/security" element={<Guard policy="SecurityManage"><SecuritySettings /></Guard>} />
-        <Route path="/settings/security/shield" element={<Guard policy="SecurityManage"><SecurityShieldSettings /></Guard>} />
+        <Route path="/settings/security/shield" element={<Guard policy="PlatformAdmin"><SecurityShieldSettings /></Guard>} />
         <Route path="/settings/security/ip-access" element={<Guard policy="IpAccessManage"><IpAccessSettings /></Guard>} />
         <Route path="/settings/security/outbound-network" element={<Guard policy="PlatformAdmin"><OutboundNetworkSettings /></Guard>} />
         <Route path="/settings/backup" element={<Guard policy="BackupManage"><BackupSettings /></Guard>} />
-        <Route path="/settings/certificate" element={<Guard><CertificateSettings /></Guard>} />
+        <Route path="/settings/certificate" element={<Guard><ESignPage /></Guard>} />
+        <Route path="/settings/certificate/summary" element={<Guard><CertificateSettings /></Guard>} />
         <Route path="/settings/appearance" element={<Guard><AppearanceSettings /></Guard>} />
         <Route path="/settings/system" element={<Guard policy="SystemRead"><SystemSettings /></Guard>} />
         <Route path="/settings/system-settings" element={<Guard policy="PlatformAdmin"><PlatformSystemSettings /></Guard>} />
@@ -194,9 +206,11 @@ export default function App() {
         <Route path="/settings/messages" element={<Guard policy="MessagingManage"><MessageLogSettings /></Guard>} />
         <Route path="/settings/integrations" element={<Guard policy="IntegrationManage"><IntegrationSettings /></Guard>} />
         <Route path="/settings/integrations/:id" element={<Guard policy="IntegrationManage"><IntegrationDetailSettings /></Guard>} />
+        <Route path="/settings/gib-connections" element={<Guard policy="IntegrationManage"><ProviderProfilesSettings /></Guard>} />
+        <Route path="/settings/provider-profiles" element={<Guard policy="IntegrationManage"><ProviderProfilesSettings /></Guard>} />
         <Route path="/settings/audit" element={<Guard policy="AuditRead"><InSettings><Audit /></InSettings></Guard>} />
         <Route path="/settings/tax-offices" element={<Guard><InSettings><TaxOffices /></InSettings></Guard>} />
-        <Route path="/settings/gib-portal" element={<Guard policy="GibPortal"><InSettings><GibPortal /></InSettings></Guard>} />
+        <Route path="/settings/gib-portal" element={<Guard policy="GibPortal"><InSettings><PortalLab><GibPortal /></PortalLab></InSettings></Guard>} />
         <Route path="/settings/developers" element={<Guard><InSettings><Developers /></InSettings></Guard>} />
         <Route path="/settings/tenants" element={<Guard policy="PlatformAdmin"><InSettings><Tenants /></InSettings></Guard>} />
         <Route path="/settings/announcements" element={<Guard policy="PlatformAdmin"><InSettings><Announcements /></InSettings></Guard>} />

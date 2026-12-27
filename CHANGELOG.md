@@ -3,9 +3,55 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimini ve [Anlamsal Sürümleme](https://semver.org/lang/tr/)
 kurallarını izler.
 
+## **[7.5.1] - 2026-12-27**
+
+Bu sürüm; GİB e-Arşiv ve e-Fatura bağlantılarının tamamen sistem içine alınmasını, GİB onayı olmadan ETTN üretimini engelleyen sıkı kuralları, web üzerinden E-İmza / Mali Mühür bağlantısını ve Windows Masaüstü uygulamasının (`GIBFrameworkDeskop`) web Ivory tasarım sistemiyle 1-1 yenilenmesini içerir.
+
+### Eklenenler
+
+- **Tamamen sistem içi GİB e-Arşiv ve e-Fatura akışı:** e-Arşiv iki adımlı taslak gönderimi + GİB SMS/HSM imzalama ve e-Fatura sistem içi imzalama + zarf gönderimi (`GET /v3/api/efatura-portal/invoices/{id}/sign-params`, `POST /v3/api/efatura-portal/invoices/{id}/send`, alıcı PK çözümleme) eklendi; tüm harici portal yönlendirmeleri kaldırıldı.
+- **Kalıcı şifreli GİB Portal oturum saklama:** Firma başına en fazla 1 e-Arşiv ve 1 e-Fatura hesabı veritabanında şifreli olarak (bağlayan kullanıcı ve bağlantı zamanı ile birlikte) saklanır; yeni giriş yapıldığında eski kayıt otomatik değiştirilir ve oturum düştüğünde otomatik yeniden bağlanır (`WithSessionAsync`).
+- **Web E-İmza / Mali Mühür bağlantısı:** Tarayıcı üzerinden yerel USB akıllı kart köprüsü (`127.0.0.1:18543`), Windows sertifika deposu ve bellek içi PFX/P12 ile doğrudan XAdES-BES imzalama ve PIN doğrulama eklendi.
+- **Masaüstü (`GIBFrameworkDeskop`) tam Ivory yenilemesi ve Web 1-1 eşitlemesi:**
+  - Web panelindeki Ivory tasarım sistemi (`#FAF7F1` sıcak zemin, `#FFFDFA` yuvarlatılmış kartlar, `#1C3934` orman yeşili, `#F9EDF0` / `#A0182C` gül aktif göstergeleri, yuvarlatılmış renkli tablo rozetleri) tüm masaüstü ekranlarına taşındı.
+  - Yeni **GİB Portal** modülü (Portal Belgeleri, e-Arşiv Girişi, e-Fatura Girişi, Test Kullanıcısı Al / Al ve Bağlan, Mükellef Sorgulama) ve **E-İmza / Mali Mühür Merkezi** eklendi.
+  - **Genel Bakış** ekranına etkileşimli 6 aylık fatura hacmi grafiği (`IvoryMonthlyChart`), taşmasız 4 sütunlu KPI ızgarası ve kaydırma çubuksuz Aksiyon Merkezi eklendi.
+  - **Fatura Detayı** (`InvoiceDetailDialog`) Satıcı | Alıcı | Bilgiler üçlü kart düzeni, tek tık PDF önizleme ve doğrudan detaydan çalışan GİB iş akışı düğmeleriyle baştan yazıldı.
+  - Tüm form/ayar ekranları tam sayfa, 2 sütunlu ve gereksiz kaydırmasız düzene geçirildi; üst çubuğa hızlı fatura arama ve `Test Kullanıcı Al` kısayolu eklendi.
+
+### Düzeltilenler
+
+- **Sıkı GİB ETTN kuralı:** Yerel/Sandbox imzalama ve taslak aşamasında GİB onayı olmadan ETTN gösterimi ve atanması kapatıldı; fatura GİB'e kabul edilmeden ETTN alınamaz.
+- **GİB Portal HTML / PDF önizleme:** `Signing` durumundaki imzasız e-Arşiv taslaklarında `approved=false` bayrağı düzeltilerek doğrudan GİB resmî PDF/HTML önizlemesi sağlandı.
+- **Web belge listesi ve detay araç çubuğu:** `gib-portal/documents` e-Fatura sekmesindeki yatay kaydırma kaldırıldı; aksiyon düğmeleri tek satırda (`Görüntüle | PDF | ⬇ ▾`) birleştirildi.
+- **Masaüstü görsel ve tablo hataları:** GDI+ ortak `Graphics` üzerindeki `SmoothingMode.AntiAlias` sızıntısından kaynaklanan hayalet koyu dikey tablo çizgileri, kırpılan KPI kartları, gizlenen 2. satır filtreler, Türkçe `İ` harfi nedeniyle griye düşen rozetler ve üst bar `2px` çizgi hizalama farkı tamamen giderildi.
+
+---
+
 ## **[7.5.0] - 2026-12-24**
 
 Bu sürüm; e-Fatura ve e-Arşiv portal oturumlarının tamamen ayrıştırılmasını, canlı GİB posta kutusu (PK) dizini doğrulamasıyla başarısızlıkta kapalı (fail-closed) belge türü yönlendirmesini, tüm kargo taşıyıcı tanımlarının kaynak kodundan çıkarılarak SQL Server veritabanına taşınmasını, Güvenlik Kalkanı (`SecurityShield`) ile IP Erişim (`IpAccess`) politikalarının ve salt yerel modda (`/f/...`) müşteri fatura bağlantısı istisnasının düzeltilmesini ve finans, raporlama, dışa aktarım, entegrasyon, yedekleme ve arayüz katmanlarında tespit edilen tüm denetim bulgularının giderilmesini içerir.
+
+### 25 Aralık 2026 düzeltme derlemesi
+
+Aşağıdaki maddeler bu sürümün aynı başlık altındaki eski anlatımlarını geçersiz kılar.
+
+- **Yalnız resmî GİB:** Portal ekranlarının otomasyonu üretimde kapatıldı. Bağlantı türleri: `GibDirectEFatura`, `GibDirectEArsiv` ve yerel test için `Sandbox`. Eski kayıtlar ve belgeler korunur.
+- **Doğrulama:** Schematron dönüştürücüsü yeniden yazıldı ve bağımsız bir motorla karşılaştırıldı. İmza sertifikasının VKN/TCKN'si firmayla eşleşmiyorsa belge reddedilir.
+- **Masaüstü:** Ekranlar web paneliyle aynı sunucu işlemlerini kullanır. Türkçe kurulum sihirbazı (Setup.exe) eklendi; `Install-Desktop.ps1` ve `Uninstall-Desktop.ps1` kaldırıldı.
+- **Hatalar:** Bütün API hataları aynı biçimde döner. Tek katalog `Erorr_Code.md` dosyasıdır; `error_code.md` kaldırıldı.
+- **Web paneli:** Oturum sona erdiğinde yanıtı okunmayan istekler açık kalıyordu; düzeltildi.
+- **Firma ayrımı:** Bir firmanın SMTP/SMS hesabı artık sunucunun ortak ayar dosyasına yazılmaz. Yükseltmeden sonra `appsettings.json` denetlenmelidir (docs/DEPLOYMENT_RUNBOOK.md).
+- **Dış bağlantılar:** Taşıyıcı adresleri HTTPS ve genel ağ ile sınırlandı. SFTP yedekleme sunucu anahtarı parmak izi ister.
+- **Zaman aşımı:** Dış servis zaman aşımı kullanıcı iptalinden ayrıldı; arka plan işleri bu yüzden durmaz.
+- **Veritabanı (şema 11):** Yükseltme betiği zorunludur; uygulama eski şemada açılmaz. Fatura listesi için sütun ve dizin eklenir, satır sürümlü okuma açılır. Betik çalışırken uygulama kapalı olmalıdır.
+- **Hız:** 20.000 faturalı firmada liste ve taslak kaydı hızlandı; yoğunlukta kilitlenme giderildi.
+- **İptal ve itiraz:** 8 günlük iptal süresi teslimden sayılır. İtirazda yöntem, belge numarası ve tarih denetlenir.
+- **Eşzamanlı ilk kullanım:** Kargo ve il/ilçe ekranlarını ilk kez aynı anda açan kullanıcılar hata almaz.
+- **e-Arşiv raporu:** Fatura, iptal ve itirazlar günlük raporla bildirilir. Uygulama raporu GİB şemasına göre üretir, zaman damgalı XAdES-A ile imzalar, gönderir ve sonucunu izler. İnternet satışı bilgileri ve ayrı seri eklendi. Gerçek GİB ve gerçek mali mühürle denenmedi; kurulum koşulları install.md içindedir.
+- **GİB bağlantısı:** Gönderilen faturanın hangi bağlantıyla gönderildiği artık saklanır; açık işi olan bağlantı silinemez. e-Fatura ve e-Arşiv için ayrı varsayılan bağlantı seçilir.
+- **Sipariş tarihi:** Faturadaki sipariş tarihi artık kaydediliyor.
+- **Paketleme:** Sunucu, masaüstü, kurulum ve kaynak paketleri tek BuildId ile üretilir.
 
 ### Eklenenler
 
@@ -253,7 +299,7 @@ Bu ana sürüm, `6.0.0` ile `6.9.0` arasında geliştirilen fatura, **Kargonomi*
 
 ### Kurulum ve doğrulama
 
-- SQL şema 7 parola sıfırlama talep kuyruğunu ekler. Şema 6 kurulumları, uygulama dosyaları güncellenmeden önce [08-Upgrade-Schema.sql](database/08-Upgrade-Schema.sql) betiğini çalıştırmalıdır.
+- SQL şema 7 parola sıfırlama talep kuyruğunu ekler. Şema 6 kurulumları, uygulama dosyaları güncellenmeden önce `08-Upgrade-Schema.sql` betiğini çalıştırmalıdır.
 - IIS/Plesk paketi bağımsız Windows x64 Release yayını, SQL kurulum betikleri ve WHMCS 2.3.1 eklentisini içerir. Kurulum adımları [install.md](install.md) dosyasındadır.
 - Release yayını geçici SQL Server veritabanıyla çalıştırıldı. Sağlık ve hazırlık denetimleri, panel, yalıtılmış önizleme ve 320, 375, 768, 1280 px ekran genişlikleri doğrulandı.
 - Entegrasyon aktarımı, fatura tutarı, yinelenen istekler ve bildirimler yerel testlerle doğrulandı. Pazaryeri uç noktaları örnek sağlayıcı yanıtlarıyla sınandı.

@@ -60,6 +60,7 @@ function ProductsView() {
       vatExemptionCode: f.vatExemptionCode || null,
       withholdingCode: f.withholdingCode || null,
       isActive: f.isActive === 'true',
+      expectedUpdatedAt: p?.updatedAt || null,
     };
     if (p) await api.put(`/v3/api/products/${p.id}`, body);
     else await api.post('/v3/api/products', body);

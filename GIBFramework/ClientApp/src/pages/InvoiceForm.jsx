@@ -13,16 +13,20 @@ const EMPTY_CUSTOMER = {
   district: '', city: '', postalCode: '', email: '', phone: '',
 };
 
+const SALE_NOTES = [['referenceNumber', 'Fatura referans numarası'], ['storeName', 'Mağaza adı']];
+export const PAYMENT_METHODS = [
+  ['KART', 'Kredi kartı / banka kartı'], ['HAVALE', 'EFT / havale'], ['KAPIDAODEME', 'Kapıda ödeme'], ['ODEMEARACISI', 'Ödeme aracısı'], ['DIGER', 'Diğer'],
+];
+// GİB raporundaki internet satışı alanları; faturanın üzerindeki satırları sunucu bu bilgilerden yazar.
 const SALE_FIELDS = [
-  ['referenceNumber', 'Fatura referans numarası', 'text'],
-  ['storeName', 'Mağaza adı', 'text'],
-  ['website', 'Satış yapılan web adresi', 'url'],
-  ['paymentMethod', 'Ödeme şekli', 'text'],
-  ['paymentIntermediary', 'Ödeme aracısı', 'text'],
+  ['webAddress', 'Satış yapılan web adresi', 'text', 300],
+  ['paymentMethod', 'Ödeme şekli', 'select'],
+  ['paymentDescription', 'Ödeme açıklaması', 'text', 100, (s) => s.paymentMethod === 'DIGER'],
+  ['paymentAgent', 'Ödeme aracısı', 'text', 200],
   ['paymentDate', 'Ödeme tarihi', 'date'],
-  ['carrierName', 'Taşıyıcı unvanı', 'text'],
-  ['carrierTaxId', 'Taşıyıcı VKN/TCKN', 'text'],
-  ['shippingDate', 'Gönderim tarihi', 'date'],
+  ['shipmentDate', 'Gönderim tarihi', 'date'],
+  ['carrierTitle', 'Taşıyıcı unvanı', 'text', 200],
+  ['carrierTaxId', 'Taşıyıcı VKN/TCKN', 'text', 11],
 ];
 
 const REGIMES = [
@@ -200,6 +204,7 @@ function InvoiceFormView() {
         withholdingCode: l.withholdingCode || '',
         advanced: Boolean(l.vatExemptionCode || l.withholdingCode || l.description),
       })));
+      setSale(ex.internetSale ? { ...ex.internetSale, internet: true } : {});
       const automatic = new Set(['Teslimat şekli: Fiziksel / Elden teslimat']);
       if (ex.cargoTrackingNumber) automatic.add('Kargo takip no: ' + ex.cargoTrackingNumber.trim());
       if (ex.cargoCarrierName) automatic.add('Kargo firması: ' + ex.cargoCarrierName + (ex.cargoCarrierTaxId ? ' (VKN: ' + ex.cargoCarrierTaxId + ')' : ''));
@@ -283,9 +288,9 @@ function InvoiceFormView() {
     }));
     setSale((prev) => ({
       ...prev,
-      carrierName: found.legalTitle || found.brandName,
+      carrierTitle: found.legalTitle || found.brandName,
       carrierTaxId: found.taxId || prev.carrierTaxId || '',
-      shippingDate: prev.shippingDate || todayIso(),
+      shipmentDate: prev.shipmentDate || todayIso(),
     }));
   };
 
@@ -364,8 +369,8 @@ function InvoiceFormView() {
       ...prev,
       referenceNumber: o.orderNumber || prev.referenceNumber || '',
       storeName: o.storeName || prev.storeName || '',
-      paymentMethod: o.paymentMethod || prev.paymentMethod || '',
-      carrierName: ship?.carrierName || seedCarrier?.legalTitle || prev.carrierName || '',
+      internet: prev.internet || Boolean(o.storeName),
+      carrierTitle: ship?.carrierName || seedCarrier?.legalTitle || prev.carrierTitle || '',
       carrierTaxId: seedCarrier?.taxId || prev.carrierTaxId || '',
     }));
   }
@@ -458,7 +463,7 @@ function InvoiceFormView() {
       setAlias((previous) => aliases.length === 1 ? aliases[0] : aliases.includes(previous) ? previous : '');
       const result = { inSystem: info.inSystem, isEFatura: info.isEFaturaRegistered, documentType: info.documentType, aliases, source: info.source, asOf: info.asOf, title: info.title };
       if (info.documentType === 'Undetermined') result.error = 'Firmanın belge kanalını ve kayıt durumunu kontrol edin.';
-      if (!isEdit && !resolvedTitle && session.can('GibPortal')) {
+      if (!isEdit && !resolvedTitle && session.permissions.portalEnabled && session.can('GibPortal')) {
         const status = await api.get('/v3/api/gib-portal/status', options).catch(() => null);
         if (lookupRequest.current !== request) return;
         if (status?.connected) {
@@ -497,13 +502,12 @@ function InvoiceFormView() {
   const notesList = (() => {
     const list = [];
     if (docType === 'EArsiv') {
-      SALE_FIELDS.forEach(([key, label]) => {
+      SALE_NOTES.forEach(([key, label]) => {
         if (sale[key]?.trim()) list.push(`${label}: ${sale[key].trim()}`);
       });
-      if (sale.website?.trim()) list.push('Bu satış internet üzerinden yapılmıştır.');
     }
     if (shipping.deliveryMode === 'Cargo') {
-      if (shipping.carrierName && !(docType === 'EArsiv' && sale.carrierName?.trim())) {
+      if (shipping.carrierName && !(docType === 'EArsiv' && sale.internet && sale.carrierTitle?.trim())) {
         list.push(`Kargo firması: ${shipping.carrierName}${shipping.carrierTaxId ? ` (VKN: ${shipping.carrierTaxId})` : ''}`);
       }
       if (shipping.trackingNumber?.trim()) list.push(`Kargo takip no: ${shipping.trackingNumber.trim()}`);
@@ -585,6 +589,9 @@ function InvoiceFormView() {
         withholdingCode: l.withholdingCode || null,
       })),
       notes: notesList,
+      internetSale: docType === 'EArsiv' && sale.internet
+        ? Object.fromEntries(SALE_FIELDS.map(([key, , , , when]) => [key, (!when || when(sale)) ? trim(sale[key]) : null]))
+        : null,
       orderNumber: trim(doc.orderNumber),
       orderId: shipping.orderId || null,
       cargoShipmentId: shipping.cargoShipmentId || null,
@@ -599,6 +606,7 @@ function InvoiceFormView() {
       despatchDate: doc.despatchDate || null,
       saveCustomer: card.save && !anonymousBuyer,
       customerIsEFaturaRegistered: !anonymousBuyer && isSandbox ? Boolean(card.isEFatura) : null,
+      expectedUpdatedAt: isEdit ? refs.existing?.updatedAt : null,
     };
 
     if (submission.current) return;
@@ -714,9 +722,8 @@ function InvoiceFormView() {
                     <div className="alert alert-warning py-2 px-3 mb-0 small d-flex flex-wrap justify-content-between align-items-center gap-2">
                       <div>
                         <i className="bi bi-info-circle me-1" />
-                        Doğrulanmış GİB PK listesi yüklü değil (yerel/test modu). Gerçek GİB e-Fatura mükellef listesini çekmek için{' '}
-                        <Link to="/efatura-portal" className="alert-link">e-Fatura Portal’a bağlanın</Link>{' '}
-                        veya test amacıyla aşağıdaki anahtarla belge türünü belirleyin.
+                        Doğrulanmış GİB PK listesi yüklü değil (yerel/test modu). Gerçek belge için sistem yöneticisi GİB PK listesini
+                        sunucuya yüklemelidir. Test amacıyla belge türünü yandaki anahtarla belirleyebilirsiniz.
                       </div>
                       <div className="form-check form-switch mb-0">
                         <input className="form-check-input" type="checkbox" role="switch" id="isEFaturaSandbox"
@@ -903,13 +910,24 @@ function InvoiceFormView() {
                 </div>
               )}
               {docType === 'EArsiv' && <fieldset className="row g-3 mb-3">
-                <legend className="h6">İnternet satışı ve gönderim notları</legend>
-                <p className="form-text mb-0">Bu alanlar belge notuna eklenir.</p>
-                {SALE_FIELDS.map(([key, label, type]) => <div key={key} className="col-sm-6">
+                <legend className="h6">e-Arşiv satış bilgileri</legend>
+                {SALE_NOTES.map(([key, label]) => <div key={key} className="col-sm-6">
                   <label className="form-label" htmlFor={`sale-${key}`}>{label}</label>
-                  <input className="form-control" id={`sale-${key}`} type={type} maxLength={key === 'carrierTaxId' ? 11 : 180}
+                  <input className="form-control" id={`sale-${key}`} maxLength={180} value={sale[key] || ''} onChange={(e) => setSale((current) => ({ ...current, [key]: e.target.value }))} />
+                </div>)}
+                <div className="col-12"><div className="form-check form-switch">
+                  <input className="form-check-input" type="checkbox" role="switch" id="sale-internet" checked={Boolean(sale.internet)} onChange={(e) => setSale((current) => ({ ...current, internet: e.target.checked }))} />
+                  <label className="form-check-label" htmlFor="sale-internet">İnternet üzerinden satış</label>
+                  <div className="form-text">Ödeme ve gönderim bilgileri faturaya ve GİB’e gönderilen günlük rapora yazılır.</div>
+                </div></div>
+                {sale.internet && SALE_FIELDS.filter(([, , , , when]) => !when || when(sale)).map(([key, label, type, max]) => <div key={key} className="col-sm-6">
+                  <label className="form-label" htmlFor={`sale-${key}`}>{label}</label>
+                  {type === 'select' ? <select className="form-select" id={`sale-${key}`} value={sale[key] || ''} onChange={(e) => setSale((current) => ({ ...current, [key]: e.target.value }))}>
+                    <option value="">Seçin</option>
+                    {PAYMENT_METHODS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+                  </select> : <input className="form-control" id={`sale-${key}`} type={type} maxLength={max}
                     inputMode={key === 'carrierTaxId' ? 'numeric' : undefined} value={sale[key] || ''}
-                    onChange={(e) => setSale((current) => ({ ...current, [key]: key === 'carrierTaxId' ? e.target.value.replace(/\D/g, '') : e.target.value }))} />
+                    onChange={(e) => setSale((current) => ({ ...current, [key]: key === 'carrierTaxId' ? e.target.value.replace(/\D/g, '') : e.target.value }))} />}
                 </div>)}
               </fieldset>}
               <textarea className="form-control" rows={3} maxLength={1000} placeholder="Ek not (her satır ayrı not)" aria-label="Ek not" value={notes.free} onChange={(e) => setNotes((x) => ({ ...x, free: e.target.value }))} />

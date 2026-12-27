@@ -35,7 +35,7 @@ public sealed record EFaturaSectionView(
     string? ProductionLoginUrl = null,
     string? TestLoginUrl = null);
 
-public sealed record ProvidersSectionView(string Active, bool PortalOnly, bool GibDirectEnabled, bool SpecialIntegratorMode, int RequestTimeoutSeconds, bool UblRequireSchemaValidation);
+public sealed record ProvidersSectionView(string Active, bool PortalOnly, bool GibDirectEnabled, int RequestTimeoutSeconds, bool UblRequireSchemaValidation, string? GibDirectEnvironment = null);
 
 public sealed record SigningSectionView(string Mode, string Thumbprint, string StoreLocation, bool RequireMakerChecker);
 
@@ -97,7 +97,6 @@ public sealed class AppSettingsSync : IDisposable
 
     private string lastSmtpSnapshot;
     private string lastSmsSnapshot;
-    private DateTimeOffset? messagingExternalUpdatedAt;
 
     public AppSettingsSync(
         IHostEnvironment environment,
@@ -154,24 +153,6 @@ public sealed class AppSettingsSync : IDisposable
         reloadRegistration = ChangeToken.OnChange(configuration.GetReloadToken, OnConfigurationReloaded);
     }
 
-    public DateTimeOffset? MessagingFileLastWriteUtc =>
-        File.Exists(path) ? new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero) : null;
-
-    public bool IsMessagingFileNewerThan(DateTimeOffset? dbUpdatedAt)
-    {
-        if (dbUpdatedAt is null)
-        {
-            return true;
-        }
-
-        if (messagingExternalUpdatedAt is { } ext && ext > dbUpdatedAt.Value)
-        {
-            return true;
-        }
-
-        return MessagingFileLastWriteUtc is { } fileUtc && fileUtc > dbUpdatedAt.Value.AddSeconds(2);
-    }
-
     public SystemAppSettingsDto GetSystemSettings()
     {
         lock (gate)
@@ -182,7 +163,7 @@ public sealed class AppSettingsSync : IDisposable
             return new SystemAppSettingsDto(
                 new AppSectionView(app.ProductName, app.PublicUrl, app.InvoiceViewUrl, app.IsolateInvoiceDomain, app.ExemptPublicInvoiceFromIpList, allowedHosts, swaggerEnabled),
                 new GibPortalSectionView(portal.Enabled, portal.AllowProduction, portal.RequestTimeoutSeconds, portal.SessionIdleMinutes, portal.ProductionBaseUrl, portal.TestBaseUrl),
-                new ProvidersSectionView(providers.Active, providers.PortalOnly, providers.GibDirectEnabled, providers.SpecialIntegratorMode, providers.RequestTimeoutSeconds, ubl.RequireSchemaValidation),
+                new ProvidersSectionView(providers.Active, providers.PortalOnly, providers.GibDirectEnabled, providers.RequestTimeoutSeconds, ubl.RequireSchemaValidation, providers.GibDirectEnvironment.ToString()),
                 new SigningSectionView(signing.Mode.ToString(), signing.Thumbprint, signing.StoreLocation, workflow.RequireMakerChecker),
                 new WorkersSectionView(
                     workers.DispatcherEnabled,
@@ -233,6 +214,16 @@ public sealed class AppSettingsSync : IDisposable
         if (activeProvider is not ("Sandbox" or "GibDirect"))
         {
             errors.Add("Etkin sağlayıcı Sandbox veya GibDirect olmalıdır.");
+        }
+        var directEnvironment = providers.GibDirectEnvironment;
+        if (!string.IsNullOrWhiteSpace(input.Providers.GibDirectEnvironment)
+            && !(Enum.TryParse(input.Providers.GibDirectEnvironment.Trim(), true, out directEnvironment) && Enum.IsDefined(directEnvironment)))
+        {
+            errors.Add("GİB doğrudan entegrasyon ortamı Test veya Production olmalıdır.");
+        }
+        if (string.Equals(activeProvider, "GibDirect", StringComparison.OrdinalIgnoreCase) && !input.Providers.GibDirectEnabled)
+        {
+            errors.Add("GibDirect sağlayıcısı seçiliyse GibDirectEnabled etkin olmalıdır.");
         }
 
         if (!Enum.TryParse<SigningMode>(input.Signing.Mode?.Trim(), true, out var signingMode)
@@ -398,10 +389,10 @@ public sealed class AppSettingsSync : IDisposable
                     obj["Active"] = activeProvider;
                     obj["PortalOnly"] = input.Providers.PortalOnly;
                     obj["GibDirectEnabled"] = input.Providers.GibDirectEnabled;
-                    obj["SpecialIntegratorMode"] = input.Providers.SpecialIntegratorMode;
+                    obj.Remove("SpecialIntegratorMode");
+                    obj["GibDirectEnvironment"] = directEnvironment.ToString();
                     obj["RequestTimeoutSeconds"] = input.Providers.RequestTimeoutSeconds;
                 });
-                SetSection(root, ["Ubl"], obj => obj["RequireSchemaValidation"] = input.Providers.UblRequireSchemaValidation);
                 SetSection(root, ["Signing"], obj =>
                 {
                     obj["Mode"] = signingMode.ToString();
@@ -457,9 +448,8 @@ public sealed class AppSettingsSync : IDisposable
             providers.Active = activeProvider;
             providers.PortalOnly = input.Providers.PortalOnly;
             providers.GibDirectEnabled = input.Providers.GibDirectEnabled;
-            providers.SpecialIntegratorMode = input.Providers.SpecialIntegratorMode;
+            providers.GibDirectEnvironment = directEnvironment;
             providers.RequestTimeoutSeconds = input.Providers.RequestTimeoutSeconds;
-            ubl.RequireSchemaValidation = input.Providers.UblRequireSchemaValidation;
             signing.Mode = signingMode;
             signing.Thumbprint = thumbprint;
             signing.StoreLocation = storeLocation;
@@ -486,50 +476,6 @@ public sealed class AppSettingsSync : IDisposable
         }
 
         return GetSystemSettings();
-    }
-
-    public void SaveSmtp(PlatformSmtpOptions smtp)
-    {
-        ArgumentNullException.ThrowIfNull(smtp);
-        lock (gate)
-        {
-            messaging.Smtp = smtp;
-            lastSmtpSnapshot = Snapshot(smtp);
-            messagingExternalUpdatedAt = null;
-            UpdateRoot(root => SetSection(root, ["Messaging", "Smtp"], obj =>
-            {
-                if (smtp.Enabled is { } enabled) obj["Enabled"] = enabled;
-                else obj.Remove("Enabled");
-                obj["Host"] = smtp.Host;
-                obj["Port"] = smtp.Port;
-                obj["Security"] = smtp.Security;
-                obj["UserName"] = smtp.UserName;
-                obj["Password"] = smtp.Password;
-                obj["FromAddress"] = smtp.FromAddress;
-                obj["FromName"] = smtp.FromName;
-                obj["ReplyTo"] = smtp.ReplyTo;
-            }));
-        }
-    }
-
-    public void SaveSms(PlatformSmsOptions sms)
-    {
-        ArgumentNullException.ThrowIfNull(sms);
-        lock (gate)
-        {
-            messaging.Sms = sms;
-            lastSmsSnapshot = Snapshot(sms);
-            messagingExternalUpdatedAt = null;
-            UpdateRoot(root => SetSection(root, ["Messaging", "Sms"], obj =>
-            {
-                if (sms.Enabled is { } enabled) obj["Enabled"] = enabled;
-                else obj.Remove("Enabled");
-                obj["UserCode"] = sms.UserCode;
-                obj["Password"] = sms.Password;
-                obj["Header"] = sms.Header;
-                obj["Encoding"] = sms.Encoding;
-            }));
-        }
     }
 
     public void SaveOutboundNetwork(OutboundNetworkSettings settings)
@@ -582,20 +528,17 @@ public sealed class AppSettingsSync : IDisposable
             var fresh = configuration.GetSection(MessagingOptions.Section).Get<MessagingOptions>() ?? new MessagingOptions();
             var smtpSnap = Snapshot(fresh.Smtp);
             var smsSnap = Snapshot(fresh.Sms);
-            var changed = false;
 
             if (!string.Equals(smtpSnap, lastSmtpSnapshot, StringComparison.Ordinal))
             {
                 messaging.Smtp = fresh.Smtp;
                 lastSmtpSnapshot = smtpSnap;
-                changed = true;
             }
 
             if (!string.Equals(smsSnap, lastSmsSnapshot, StringComparison.Ordinal))
             {
                 messaging.Sms = fresh.Sms;
                 lastSmsSnapshot = smsSnap;
-                changed = true;
             }
 
             messaging.WorkerEnabled = fresh.WorkerEnabled;
@@ -604,11 +547,6 @@ public sealed class AppSettingsSync : IDisposable
             messaging.MaxAttempts = fresh.MaxAttempts;
             messaging.SmtpTimeoutSeconds = fresh.SmtpTimeoutSeconds;
             messaging.NetgsmBaseUrl = fresh.NetgsmBaseUrl;
-
-            if (changed)
-            {
-                messagingExternalUpdatedAt = DateTimeOffset.UtcNow;
-            }
         }
     }
 

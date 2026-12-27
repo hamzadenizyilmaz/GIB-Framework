@@ -50,7 +50,7 @@ public sealed class CustomersController(ICustomerRepository customers, ITenantCo
         }
 
         var customer = await Build(request, existing, ct);
-        await customers.UpsertAsync(customer, ct);
+        await customers.UpsertAsync(customer, ct, request.ExpectedUpdatedAt);
         return Ok(customer);
     }
 
@@ -142,7 +142,7 @@ public sealed class ProductsController(IProductRepository products, ITenantConte
         }
 
         var product = Build(request, id, existing.CreatedAt, clock.UtcNow);
-        await products.SaveAsync(product, isNew: false, ct);
+        await products.SaveAsync(product, isNew: false, ct, request.ExpectedUpdatedAt);
         return Ok(product);
     }
 

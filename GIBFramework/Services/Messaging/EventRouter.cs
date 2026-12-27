@@ -32,7 +32,7 @@ public sealed partial class EventRouter(
             {
                 await HandleAsync(evt, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 Log.EventFailed(logger, evt.Id, evt.EventType, ex);
                 error = ex.Message;
@@ -141,7 +141,7 @@ public sealed partial class EventRouter(
                         break;
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 Log.CustomTemplateFailed(logger, template.Id, evt.EventType, ex);
             }

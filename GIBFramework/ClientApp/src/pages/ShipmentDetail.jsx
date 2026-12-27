@@ -465,19 +465,19 @@ function ShipmentDetailView() {
           )}>
           <div className="modal-body">
             <div className="mb-3">
-              <label className="form-label">Durum</label>
-              <select className="form-select" value={moveStatus} onChange={(e) => setMoveStatus(e.target.value)}>
+              <label className="form-label" htmlFor="shipment-detail-1">Durum</label>
+              <select id="shipment-detail-1" className="form-select" value={moveStatus} onChange={(e) => setMoveStatus(e.target.value)}>
                 {STATUS_STEPS.map((st) => <option key={st} value={st}>{st}</option>)}
                 <option value="İade Sürecinde">İade Sürecinde</option>
               </select>
             </div>
             <div className="mb-3">
-              <label className="form-label">Konum / Şube</label>
-              <input className="form-control" value={moveLoc} onChange={(e) => setMoveLoc(e.target.value)} placeholder={shipment.receiverCity} />
+              <label className="form-label" htmlFor="shipment-detail-2">Konum / Şube</label>
+              <input id="shipment-detail-2" className="form-control" value={moveLoc} onChange={(e) => setMoveLoc(e.target.value)} placeholder={shipment.receiverCity} />
             </div>
             <div className="mb-0">
-              <label className="form-label">Açıklama</label>
-              <input className="form-control" value={moveDesc} onChange={(e) => setMoveDesc(e.target.value)} placeholder="Transfer merkezine ulaştı..." />
+              <label className="form-label" htmlFor="shipment-detail-3">Açıklama</label>
+              <input id="shipment-detail-3" className="form-control" value={moveDesc} onChange={(e) => setMoveDesc(e.target.value)} placeholder="Transfer merkezine ulaştı..." />
             </div>
           </div>
         </Modal>
@@ -493,8 +493,8 @@ function ShipmentDetailView() {
           )}>
           <div className="modal-body">
             <p className="small text-body-secondary">Onaylanmış gönderiler ilgili taşıyıcı API üzerinden iptal edilir ve ilişkili gider kaydı ters kayıtla kapatılır.</p>
-            <label className="form-label">İptal Nedeni</label>
-            <input className="form-control" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+            <label className="form-label" htmlFor="shipment-detail-4">İptal Nedeni</label>
+            <input id="shipment-detail-4" className="form-control" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
           </div>
         </Modal>
       )}

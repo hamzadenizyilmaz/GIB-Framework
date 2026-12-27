@@ -61,12 +61,13 @@ public interface IInvoiceRepository
     Task AddHistoryAsync(DbScope scope, Invoice invoice, DocumentStatus? from, string actor, string? note, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<InvoiceHistoryEntry>> GetHistoryAsync(SqlConnection connection, Guid tenantId, Guid id, CancellationToken cancellationToken);
+    Task<DateTimeOffset?> GetDeliveredAtAsync(SqlConnection connection, Guid tenantId, Guid id, CancellationToken cancellationToken, SqlTransaction? transaction = null);
 
-    Task<IReadOnlyList<(Guid TenantId, Guid Id)>> FindByStatusAsync(SqlConnection systemConnection, IReadOnlyList<DocumentStatus> statuses, DateTimeOffset updatedBefore, int take, CancellationToken cancellationToken);
+    Task<IReadOnlyList<(Guid TenantId, Guid Id, DateTimeOffset UpdatedAt)>> FindByStatusAsync(SqlConnection systemConnection, IReadOnlyList<DocumentStatus> statuses, DateTimeOffset updatedBefore, int take, CancellationToken cancellationToken, (DateTimeOffset UpdatedAt, Guid Id)? after = null);
 
     Task InsertActionAsync(InvoiceAction action, DbScope scope, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<InvoiceAction>> GetActionsAsync(SqlConnection connection, Guid tenantId, Guid invoiceId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<InvoiceAction>> GetActionsAsync(SqlConnection connection, Guid tenantId, Guid invoiceId, CancellationToken cancellationToken, SqlTransaction? transaction = null);
 }
 
 public sealed class InvoiceRepository : IInvoiceRepository
@@ -80,9 +81,9 @@ public sealed class InvoiceRepository : IInvoiceRepository
         ArgumentNullException.ThrowIfNull(scope);
         await using var cmd = scope.Connection.Command("""
             INSERT dbo.Invoices (Id, TenantId, Ettn, DocumentNumber, DraftNumber, DocumentType, Profile, TypeCode, Status, IssueDate, CustomerTaxId, Currency,
-                                 PayableAmount, IdempotencyKey, ContentJson, DecisionJson, SignedXmlSha256, ProviderReference, LastError,
+                                 PayableAmount, IdempotencyKey, ContentJson, DecisionJson, SignedXmlSha256, ProviderReference, LastError, GibConnectionJson,
                                  CreatedBy, CreatedAt, ApprovedBy, ApprovedAt, SignedBy, SignedAt, TransmittedAt, UpdatedAt)
-            VALUES (@id, @t, @ettn, @num, @draft, @dt, @p, @tc, @s, @d, @c, @cur, @pay, @idem, @content, @decision, @sha, @pr, @err,
+            VALUES (@id, @t, @ettn, @num, @draft, @dt, @p, @tc, @s, @d, @c, @cur, @pay, @idem, @content, @decision, @sha, @pr, @err, @gib,
                     @cb, @ca, @ab, @aa, @sb, @sa, @ta, @u);
             SELECT RowVersion FROM dbo.Invoices WHERE Id = @id;
             """, scope.Transaction);
@@ -107,7 +108,7 @@ public sealed class InvoiceRepository : IInvoiceRepository
             UPDATE dbo.Invoices
                SET Ettn = @ettn, DocumentNumber = @num, DocumentType = @dt, Profile = @p, TypeCode = @tc, Status = @s, IssueDate = @d,
                    CustomerTaxId = @c, Currency = @cur, PayableAmount = @pay, ContentJson = @content, DecisionJson = @decision,
-                   SignedXmlSha256 = @sha, ProviderReference = @pr, LastError = @err, ApprovedBy = @ab, ApprovedAt = @aa,
+                   SignedXmlSha256 = @sha, ProviderReference = @pr, LastError = @err, GibConnectionJson = @gib, ApprovedBy = @ab, ApprovedAt = @aa,
                    SignedBy = @sb, SignedAt = @sa, TransmittedAt = @ta, UpdatedAt = @u
             OUTPUT inserted.RowVersion INTO @rv
              WHERE Id = @id AND TenantId = @t AND RowVersion = @rowversion;
@@ -165,32 +166,39 @@ public sealed class InvoiceRepository : IInvoiceRepository
                     OR (@task = 'sign' AND Status IN ('Approved', 'Signing'))
                     OR (@task = 'send' AND Status IN ('Queued', 'Failed', 'InDoubt'))
                     OR (@task = 'draft' AND Status = 'Draft' AND CreatedBy = @actor))
-               AND (@q IS NULL OR DocumentNumber LIKE @q OR DraftNumber LIKE @q OR CustomerTaxId LIKE @q
-                    OR JSON_VALUE(ContentJson, '$.customer.title') LIKE @q)
+               AND (@q IS NULL OR CustomerTitle LIKE @q
+                    OR (@code IS NOT NULL AND (DocumentNumber LIKE @code OR DraftNumber LIKE @code OR CustomerTaxId LIKE @code)))
             """;
 
     public async Task<InvoicePage> ListAsync(SqlConnection connection, Guid tenantId, InvoiceQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await using var cmd = connection.Command($$"""
-            SELECT Id, Ettn, DocumentNumber, DraftNumber, DocumentType, Profile, TypeCode, Status, IssueDate, CustomerTaxId, PayableAmount, Currency,
-                   CreatedBy, UpdatedAt, JSON_VALUE(ContentJson, '$.customer.title') AS CustomerTitle,
-                   JSON_VALUE(ContentJson, '$.issuanceChannel') AS Channel, COUNT(*) OVER () AS TotalCount
-              FROM dbo.Invoices
-             {{InvoiceFilterSql}}
-             ORDER BY IssueDate DESC, ClusterKey DESC
-            OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY
-            """);
+        // Sayfa önce dar dizinden seçilir; belge içeriği yalnız gösterilecek satırlar için okunur.
+        // Aramada satır karşılaştırması pahalıdır: eşleşenler bir kez bulunur, sayım ve sayfa onlardan çıkar.
         var search = SqlExtensions.LikePattern(query.Search);
+        var source = search is null ? "dbo.Invoices " + InvoiceFilterSql : "#hits";
+        var find = search is null ? "" : $"SELECT IssueDate, ClusterKey INTO #hits FROM dbo.Invoices {InvoiceFilterSql};";
+        await using var cmd = connection.Command($$"""
+            {{find}}
+            SELECT COUNT(*) FROM {{source}};
+            WITH page AS (
+                SELECT IssueDate, ClusterKey FROM {{source}}
+                 ORDER BY IssueDate DESC, ClusterKey DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY)
+            SELECT i.Id, i.Ettn, i.DocumentNumber, i.DraftNumber, i.DocumentType, i.Profile, i.TypeCode, i.Status, i.IssueDate, i.CustomerTaxId,
+                   i.PayableAmount, i.Currency, i.CreatedBy, i.UpdatedAt, i.CustomerTitle, JSON_VALUE(i.ContentJson, '$.issuanceChannel') AS Channel
+              FROM page p INNER LOOP JOIN dbo.Invoices i ON i.ClusterKey = p.ClusterKey
+             ORDER BY p.IssueDate DESC, p.ClusterKey DESC;
+            """);
         AddFilters(cmd, tenantId, query, search);
         cmd.With("@skip", Math.Max(query.Skip, 0)).With("@take", Math.Clamp(query.Take, 1, InvoiceQuery.MaxTake));
 
         var list = new List<InvoiceSummary>();
-        var total = 0;
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
+        await r.ReadAsync(cancellationToken);
+        var total = r.GetInt32(0);
+        await r.NextResultAsync(cancellationToken);
         while (await r.ReadAsync(cancellationToken))
         {
-            total = r.Get<int>("TotalCount");
             list.Add(new InvoiceSummary(
                 r.Get<Guid>("Id"),
                 r.Get<Guid>("Ettn"),
@@ -210,14 +218,6 @@ public sealed class InvoiceRepository : IInvoiceRepository
                 Enum.TryParse<InvoiceTypeCode>(r.Get<string>("TypeCode"), out var tc) ? tc : InvoiceTypeCode.SATIS));
         }
 
-        if (list.Count == 0 && query.Skip > 0)
-        {
-            await r.CloseAsync();
-            await using var count = connection.Command("SELECT COUNT(*) FROM dbo.Invoices " + InvoiceFilterSql);
-            AddFilters(count, tenantId, query, search);
-            total = (int)(await count.ExecuteScalarAsync(cancellationToken) ?? 0);
-        }
-
         return new InvoicePage(list, total);
     }
 
@@ -226,7 +226,9 @@ public sealed class InvoiceRepository : IInvoiceRepository
             .With("@dt", query.DocumentType?.ToString())
             .With("@tc", query.TypeCode?.ToString())
             .With("@from", query.From?.ToDateTime(TimeOnly.MinValue)).With("@to", query.To?.ToDateTime(TimeOnly.MinValue))
-            .With("@c", query.CustomerTaxId).With("@q", search).With("@task", query.Task).With("@actor", query.Actor);
+            .With("@c", query.CustomerTaxId).With("@q", search)
+            // Belge ve vergi numaraları yalnız harf ve rakamdır; başka karakter içeren aramada bu alanlara bakılmaz.
+            .With("@code", query.Search?.Trim() is { Length: > 0 } text && text.All(char.IsAsciiLetterOrDigit) ? search : null).With("@task", query.Task).With("@actor", query.Actor);
 
     public async Task<IReadOnlyList<InvoiceOverviewRow>> OverviewAsync(SqlConnection connection, Guid tenantId, DateOnly from, DateOnly through, CancellationToken ct)
     {
@@ -265,6 +267,13 @@ public sealed class InvoiceRepository : IInvoiceRepository
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    public async Task<DateTimeOffset?> GetDeliveredAtAsync(SqlConnection connection, Guid tenantId, Guid id, CancellationToken cancellationToken, SqlTransaction? transaction = null)
+    {
+        await using var cmd = connection.Command("SELECT MIN(At) FROM dbo.InvoiceStatusHistory WHERE TenantId = @t AND InvoiceId = @i AND ToStatus = 'Delivered'", transaction);
+        cmd.With("@t", tenantId).With("@i", id);
+        return await cmd.ExecuteScalarAsync(cancellationToken) as DateTimeOffset?;
+    }
+
     public async Task<IReadOnlyList<InvoiceHistoryEntry>> GetHistoryAsync(SqlConnection connection, Guid tenantId, Guid id, CancellationToken cancellationToken)
     {
         await using var cmd = connection.Command("SELECT * FROM dbo.InvoiceStatusHistory WHERE TenantId = @t AND InvoiceId = @i ORDER BY Id");
@@ -285,28 +294,31 @@ public sealed class InvoiceRepository : IInvoiceRepository
         return list;
     }
 
-    public async Task<IReadOnlyList<(Guid TenantId, Guid Id)>> FindByStatusAsync(
+    public async Task<IReadOnlyList<(Guid TenantId, Guid Id, DateTimeOffset UpdatedAt)>> FindByStatusAsync(
         SqlConnection systemConnection,
         IReadOnlyList<DocumentStatus> statuses,
         DateTimeOffset updatedBefore,
         int take,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        (DateTimeOffset UpdatedAt, Guid Id)? after = null)
     {
         ArgumentNullException.ThrowIfNull(statuses);
         var statusParameters = statuses.Select((_, index) => $"@status{index}").ToArray();
         await using var cmd = systemConnection.Command($"""
-            SELECT TOP (@take) TenantId, Id FROM dbo.Invoices
+            SELECT TOP (@take) TenantId, Id, UpdatedAt FROM dbo.Invoices
              WHERE Status IN ({string.Join(", ", statusParameters)}) AND UpdatedAt <= @before
+               {(after is null ? string.Empty : "AND (UpdatedAt > @afterAt OR (UpdatedAt = @afterAt AND Id > @afterId))")}
              ORDER BY UpdatedAt, Id
             """);
         cmd.With("@take", take).With("@before", updatedBefore);
+        if (after is { } last) cmd.With("@afterAt", last.UpdatedAt).With("@afterId", last.Id);
         for (var i = 0; i < statuses.Count; i++)
             cmd.With(statusParameters[i], statuses[i].ToString());
-        var list = new List<(Guid, Guid)>();
+        var list = new List<(Guid, Guid, DateTimeOffset)>();
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
         while (await r.ReadAsync(cancellationToken))
         {
-            list.Add((r.GetGuid(0), r.GetGuid(1)));
+            list.Add((r.GetGuid(0), r.GetGuid(1), r.GetFieldValue<DateTimeOffset>(2)));
         }
 
         return list;
@@ -326,9 +338,9 @@ public sealed class InvoiceRepository : IInvoiceRepository
         await cmd.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<InvoiceAction>> GetActionsAsync(SqlConnection connection, Guid tenantId, Guid invoiceId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<InvoiceAction>> GetActionsAsync(SqlConnection connection, Guid tenantId, Guid invoiceId, CancellationToken cancellationToken, SqlTransaction? transaction = null)
     {
-        await using var cmd = connection.Command("SELECT * FROM dbo.InvoiceActions WHERE TenantId = @t AND InvoiceId = @i ORDER BY CreatedAt");
+        await using var cmd = connection.Command("SELECT * FROM dbo.InvoiceActions WHERE TenantId = @t AND InvoiceId = @i ORDER BY CreatedAt", transaction);
         cmd.With("@t", tenantId).With("@i", invoiceId);
         var list = new List<InvoiceAction>();
         await using var r = await cmd.ExecuteReaderAsync(cancellationToken);
@@ -363,6 +375,7 @@ public sealed class InvoiceRepository : IInvoiceRepository
             .WithMax("@content", JsonDefaults.Serialize(InvoiceContent.From(invoice)))
             .WithMax("@decision", invoice.Decision is null ? null : JsonDefaults.Serialize(invoice.Decision))
             .With("@sha", invoice.SignedXmlSha256).With("@pr", invoice.ProviderReference).With("@err", invoice.LastError)
+            .With("@gib", invoice.GibConnection is null ? null : JsonDefaults.Serialize(invoice.GibConnection))
             .With("@ab", invoice.ApprovedBy).With("@aa", invoice.ApprovedAt).With("@sb", invoice.SignedBy).With("@sa", invoice.SignedAt)
             .With("@ta", invoice.TransmittedAt).With("@u", invoice.UpdatedAt);
     }
@@ -387,6 +400,7 @@ public sealed class InvoiceRepository : IInvoiceRepository
             SignedXmlSha256 = r.GetNullableString("SignedXmlSha256"),
             ProviderReference = r.GetNullableString("ProviderReference"),
             LastError = r.GetNullableString("LastError"),
+            GibConnection = r.GetNullableString("GibConnectionJson") is { } gib ? JsonDefaults.Deserialize<GibConnection>(gib) : null,
             CreatedBy = r.Get<string>("CreatedBy"),
             CreatedAt = r.Get<DateTimeOffset>("CreatedAt"),
             ApprovedBy = r.GetNullableString("ApprovedBy"),
@@ -436,13 +450,16 @@ internal sealed record InvoiceContent(
     string? CargoCarrierCode = null,
     string? CargoCarrierName = null,
     string? CargoCarrierTaxId = null,
-    string? CargoTrackingNumber = null)
+    string? CargoTrackingNumber = null,
+    DateOnly? OrderDate = null,
+    InternetSale? InternetSale = null)
 {
     public static InvoiceContent From(Invoice i) => new(
         i.DocumentType, i.Profile, i.TypeCode, i.IssueDate, i.IssueTime, i.DeliveryDate, i.Currency, i.ExchangeRate, i.Supplier, i.Customer,
         i.Lines, i.Notes, i.DespatchRequired, i.DespatchNumber, i.DespatchDate, i.OrderNumber, i.SendingType, i.Totals,
         i.IssuanceChannel, i.PortalEnvironment, i.PortalEvidenceVerified, i.PortalSignatureRequested, i.PortalApprovalPending, i.AccessCode, i.Tags,
-        i.OrderId, i.CargoShipmentId, i.DeliveryMode, i.CargoCarrierCode, i.CargoCarrierName, i.CargoCarrierTaxId, i.CargoTrackingNumber);
+        i.OrderId, i.CargoShipmentId, i.DeliveryMode, i.CargoCarrierCode, i.CargoCarrierName, i.CargoCarrierTaxId, i.CargoTrackingNumber,
+        i.OrderDate, i.InternetSale);
 
     public void ApplyTo(Invoice i)
     {
@@ -478,5 +495,7 @@ internal sealed record InvoiceContent(
         i.CargoCarrierName = CargoCarrierName;
         i.CargoCarrierTaxId = CargoCarrierTaxId;
         i.CargoTrackingNumber = CargoTrackingNumber;
+        i.OrderDate = OrderDate;
+        i.InternetSale = InternetSale;
     }
 }

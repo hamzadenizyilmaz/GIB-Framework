@@ -209,6 +209,8 @@ public sealed class Invoice
 
     public string? OrderNumber { get; set; }
 
+    public DateOnly? OrderDate { get; set; }
+
     public Guid? OrderId { get; set; }
 
     public Guid? CargoShipmentId { get; set; }
@@ -225,9 +227,19 @@ public sealed class Invoice
 
     public string SendingType { get; set; } = "ELEKTRONIK";
 
+    /// <summary>İnternet satışıysa zorunlu satış, ödeme ve taşıyıcı bilgileri; değilse null.</summary>
+    public InternetSale? InternetSale { get; set; }
+
+    /// <summary>Belgenin üzerinde yer alan notlar; internet satış bilgileri kullanıcının notlarına eklenir.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> DocumentNotes => InternetSale is null ? Notes : [.. Notes, .. InternetSale.Notes()];
+
     public IssuanceChannel IssuanceChannel { get; set; } = IssuanceChannel.Integrator;
 
     public GibPortalEnvironment? PortalEnvironment { get; set; }
+
+    /// <summary>Belgenin GİB'e gönderildiği doğrudan entegrasyon bağlantısı; profil sonradan değişse de durum buradan izlenir.</summary>
+    public GibConnection? GibConnection { get; set; }
     public bool PortalEvidenceVerified { get; set; }
     public bool PortalSignatureRequested { get; set; }
     public bool PortalApprovalPending { get; set; }

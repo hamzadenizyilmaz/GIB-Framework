@@ -63,7 +63,7 @@ public abstract partial class PeriodicWorker(IServiceScopeFactory scopes, ILogge
                 scope.ServiceProvider.GetRequiredService<RequestTenantContext>().UseSystem();
                 await RunOnceAsync(scope.ServiceProvider, stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 Log.Failed(logger, GetType().Name, ex);
             }
@@ -97,23 +97,32 @@ public sealed partial class DispatcherWorker(IServiceScopeFactory scopes, Worker
     {
         var connections = services.GetRequiredService<SqlConnectionFactory>();
         var invoices = services.GetRequiredService<IInvoiceRepository>();
-        IReadOnlyList<(Guid TenantId, Guid Id)> batch;
-        await using (var conn = await connections.OpenSystemAsync(ct))
-        {
-            batch = await invoices.FindByStatusAsync(conn, [DocumentStatus.Queued], clock.UtcNow, 20, ct);
-        }
-
         var service = services.GetRequiredService<InvoiceService>();
-        foreach (var (tenantId, id) in batch)
+        var before = clock.UtcNow;
+        (DateTimeOffset UpdatedAt, Guid Id)? after = null;
+        while (true)
         {
-            try
+            // Kuyrukta kalan kayıtlar (ör. bağlantısı eksik firma) sonraki sayfaların ve diğer firmaların gönderimini engellemez.
+            IReadOnlyList<(Guid TenantId, Guid Id, DateTimeOffset UpdatedAt)> batch;
+            await using (var conn = await connections.OpenSystemAsync(ct))
             {
-                await service.TransmitAsync(tenantId, id, Actor.System, ct);
+                batch = await invoices.FindByStatusAsync(conn, [DocumentStatus.Queued], before, 20, ct, after);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+
+            foreach (var (tenantId, id, _) in batch)
             {
-                Log.ItemFailed(logger, id, ex);
+                try
+                {
+                    await service.TransmitAsync(tenantId, id, Actor.System, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    Log.ItemFailed(logger, id, ex);
+                }
             }
+
+            if (batch.Count < 20) return;
+            after = (batch[^1].UpdatedAt, batch[^1].Id);
         }
     }
 
@@ -127,31 +136,39 @@ public sealed partial class DispatcherWorker(IServiceScopeFactory scopes, Worker
 public sealed partial class ReconciliationWorker(IServiceScopeFactory scopes, WorkerOptions options, IClock clock, ILogger<ReconciliationWorker> logger)
     : PeriodicWorker(scopes, logger)
 {
+    private const int BatchSize = 50;
+
+    // Turlar kaldığı yerden sürer: uzun süre sonuçlanmayan en eski kayıtlar yenilerin sorgulanmasını engellemez.
+    private (DateTimeOffset UpdatedAt, Guid Id)? _after;
+
     protected override TimeSpan Interval => TimeSpan.FromMinutes(Math.Max(1, options.ReconciliationIntervalMinutes));
 
     protected override async Task RunOnceAsync(IServiceProvider services, CancellationToken ct)
     {
         var connections = services.GetRequiredService<SqlConnectionFactory>();
         var invoices = services.GetRequiredService<IInvoiceRepository>();
-        IReadOnlyList<(Guid TenantId, Guid Id)> batch;
+        IReadOnlyList<(Guid TenantId, Guid Id, DateTimeOffset UpdatedAt)> batch;
         await using (var conn = await connections.OpenSystemAsync(ct))
         {
             batch = await invoices.FindByStatusAsync(
                 conn,
                 [DocumentStatus.Transmitting, DocumentStatus.InDoubt, DocumentStatus.Sent, DocumentStatus.Acknowledged],
                 clock.UtcNow.AddMinutes(-1),
-                50,
-                ct);
+                BatchSize,
+                ct,
+                _after);
         }
 
+        _after = batch.Count < BatchSize ? null : (batch[^1].UpdatedAt, batch[^1].Id);
+
         var service = services.GetRequiredService<InvoiceService>();
-        foreach (var (tenantId, id) in batch)
+        foreach (var (tenantId, id, _) in batch)
         {
             try
             {
                 await service.RefreshStatusAsync(tenantId, id, Actor.System, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 Log.ItemFailed(logger, id, ex);
             }

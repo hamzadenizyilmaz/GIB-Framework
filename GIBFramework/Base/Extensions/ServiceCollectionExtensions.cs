@@ -72,7 +72,7 @@ public static class ServiceCollectionExtensions
         var signing = services.AddOptionsInstance<SigningOptions>(configuration, SigningOptions.Section);
         var vault = services.AddOptionsInstance<EvidenceVaultOptions>(configuration, EvidenceVaultOptions.Section);
         var providers = services.AddOptionsInstance<ProviderOptions>(configuration, ProviderOptions.Section);
-        services.AddOptionsInstance<UblOptions>(configuration, UblOptions.Section);
+        services.AddOptionsInstance<UblOptions>(configuration, UblOptions.Section).UseInstalledPackage(environment.ContentRootPath);
         var workers = services.AddOptionsInstance<WorkerOptions>(configuration, WorkerOptions.Section);
         services.AddOptionsInstance<BootstrapOptions>(configuration, BootstrapOptions.Section);
         services.AddOptionsInstance<InstallOptions>(configuration, InstallOptions.Section);
@@ -183,18 +183,40 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<UblInvoiceWriter>();
         services.AddSingleton<UblValidator>();
         services.AddSingleton<QrCodeService>();
+        services.AddSingleton<Services.Documents.GibHtmlPdfConverter>();
         services.AddSingleton<TokenService>();
 
-        services.AddSingleton<ISigningCertificateProvider>(sp => signing.Mode switch
-        {
-            SigningMode.DevSelfSigned => new DevSelfSignedCertificateProvider(sp.GetRequiredService<IClock>()),
-            SigningMode.WindowsStore => new WindowsStoreCertificateProvider(signing),
-            _ => new Pkcs11CertificateProvider(),
-        });
+        services.AddSingleton<WebSigningSessionStore>();
+        services.AddSingleton<ISigningCertificateProvider>(sp =>
+            new DynamicSigningCertificateProvider(
+                signing,
+                sp.GetRequiredService<IClock>(),
+                sp.GetRequiredService<IHttpContextAccessor>(),
+                sp.GetRequiredService<WebSigningSessionStore>()));
         services.AddSingleton<IXmlSigner, XadesSigner>();
 
         services.AddSingleton<IEvidenceVault>(sp => new FileSystemEvidenceVault(
             Path.GetFullPath(vault.RootPath, environment.ContentRootPath), sp.GetRequiredService<IClock>()));
+        services.AddHttpClient(GibDirectSoapClient.HttpClientName, c =>
+        {
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("GIBFramework-GibDirectSoap/1.0");
+            c.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddSingleton<GibDirectSoapClient>();
+        services.AddHttpClient(TimestampService.HttpClientName, c =>
+        {
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("GIBFramework-SignaturePki/1.0");
+            c.Timeout = TimeSpan.FromSeconds(30);
+            c.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddSingleton<TimestampSettingsStore>();
+        services.AddSingleton<ITimestampService, TimestampService>();
+        services.AddSingleton<ICertificateEvidenceSource, CertificateEvidenceSource>();
+        services.AddSingleton<ArchiveSigner>();
+        services.AddSingleton<Services.EArchive.EArchiveLinkPolicy>();
+        services.AddSingleton<Services.EArchive.EArchiveReportValidator>();
+        services.AddSingleton<DAL.EArchive.EArchiveReportRepository>();
+        services.AddScoped<Services.EArchive.EArchiveReportService>();
         services.AddSingleton<SandboxEDocumentProvider>();
         if (localMode && !providers.PortalOnly)
         {
@@ -258,13 +280,18 @@ public static class ServiceCollectionExtensions
         services.AddScoped<UserBootstrapper>();
         services.AddScoped<DemoDataSeeder>();
 
+        services.AddSingleton<PortalAutomationPolicy>();
+        services.AddTransient<PortalAutomationHandler>();
+        services.AddScoped<DAL.GibPortal.GibPortalCredentialRepository>();
+        services.AddScoped<Services.Invoices.PortalDocumentImportService>();
         services.AddHttpClient(GibPortalClient.HttpClientName, c =>
         {
             c.DefaultRequestHeaders.Accept.ParseAdd("*/*");
             c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("tr,en-US;q=0.9,en;q=0.8");
             c.DefaultRequestHeaders.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
             c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; GIBFramework/1.0)");
-        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
+            .AddHttpMessageHandler<PortalAutomationHandler>().RemoveAllLoggers();
         services.AddSingleton<GibPortalClient>();
         services.AddSingleton<GibPortalSessionStore>();
         services.AddScoped<GibPortalService>();
@@ -275,10 +302,13 @@ public static class ServiceCollectionExtensions
             c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("tr,en-US;q=0.9,en;q=0.8");
             c.DefaultRequestHeaders.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
             c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; GIBFramework/1.0)");
-        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
+            .AddHttpMessageHandler<PortalAutomationHandler>().RemoveAllLoggers();
         services.AddSingleton<EFaturaPortalClient>();
         services.AddSingleton<EFaturaPortalSessionStore>();
         services.AddScoped<EFaturaPortalService>();
+        services.AddScoped<Services.Providers.ProviderProfileService>();
+        services.AddScoped<Services.Providers.GibConnectionResolver>();
 
         services.AddHttpClient(nameof(LegalSourceWatcher), c =>
         {
@@ -286,14 +316,20 @@ public static class ServiceCollectionExtensions
             c.MaxResponseContentBufferSize = 32 * 1024 * 1024;
             c.DefaultRequestHeaders.UserAgent.ParseAdd("GIBFramework-LegalSourceWatcher/1.0");
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        if (localMode && !providers.PortalOnly && workers.DispatcherEnabled && !string.IsNullOrWhiteSpace(database.ConnectionString))
+        var transmits = providers.GibDirectEnabled || (localMode && !providers.PortalOnly);
+        if (transmits && workers.DispatcherEnabled && !string.IsNullOrWhiteSpace(database.ConnectionString))
         {
             services.AddHostedService<DispatcherWorker>();
         }
 
-        if (localMode && !providers.PortalOnly && workers.ReconciliationEnabled && !string.IsNullOrWhiteSpace(database.ConnectionString))
+        if (transmits && workers.ReconciliationEnabled && !string.IsNullOrWhiteSpace(database.ConnectionString))
         {
             services.AddHostedService<ReconciliationWorker>();
+        }
+
+        if (providers.GibDirectEnabled && workers.EArchiveReportEnabled && !string.IsNullOrWhiteSpace(database.ConnectionString))
+        {
+            services.AddHostedService<EArchiveReportWorker>();
         }
 
         if (workers.LegalSourceWatcherEnabled)
@@ -375,7 +411,7 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient("BackupStorage", c => c.Timeout = TimeSpan.FromMinutes(10))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
         services.AddHttpClient("CargoApi", c => c.Timeout = TimeSpan.FromSeconds(45))
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<GIBFramework.Infrastructure.OutboundNetwork>().PublicOnlyHandler()).RemoveAllLoggers();
         services.AddSingleton<BackupStorageAdapters>();
         services.AddScoped<BackupService>();
         services.AddSingleton<CargoCatalogStore>();
@@ -470,7 +506,12 @@ public static class ServiceCollectionExtensions
             }
         });
 
-        services.AddControllers().AddJsonOptions(o =>
+        services.AddControllers().ConfigureApiBehaviorOptions(o =>
+        {
+            o.InvalidModelStateResponseFactory = Middleware.ApiProblem.InvalidModel;
+            // Gövdesiz 4xx sonuçlarını ortak hata yanıtı tamamlar.
+            o.SuppressMapClientErrors = true;
+        }).AddJsonOptions(o =>
         {
             o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
         });

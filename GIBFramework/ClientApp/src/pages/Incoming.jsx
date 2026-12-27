@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
+import { useSession } from '../session.jsx';
 import { api, download } from '../api.js';
 import { fmtDate, fmtMoney, todayIso } from '../format.js';
 import { HtmlPreview } from '../components/HtmlPreview.jsx';
@@ -17,12 +18,14 @@ const yearStart = () => {
 };
 
 export function Incoming() {
+  const session = useSession();
+  const portalLab = Boolean(session.permissions.portalEnabled);
   const toast = useToast();
   const dialogs = useDialogs();
   const fileRef = useRef(null);
   const [result, setResult] = useState(null);
   const { data: rows, loading, error, reload } = useLoad(() => api.get('/v3/api/incoming-invoices?take=200'), []);
-  const { data: efStatus } = useLoad(() => api.get('/v3/api/efatura-portal/status').catch(() => ({ connected: false })), []);
+  const { data: efStatus } = useLoad(async () => portalLab ? api.get('/v3/api/efatura-portal/status').catch(() => ({ connected: false })) : { connected: false }, [portalLab]);
   const [portalRange, setPortalRange] = useState({ from: yearStart(), to: todayIso() });
   const [portalDocs, setPortalDocs] = useState(null);
   const [portalLoading, setPortalLoading] = useState(false);
@@ -46,8 +49,31 @@ export function Incoming() {
   }, [efStatus?.connected]);
 
   const viewPortalDoc = async (doc) => {
-    const html = await api.text(`/v3/api/efatura-portal/documents/${doc.uuid}/html?incoming=true&type=${encodeURIComponent(doc.profileId || 'TEMELFATURA')}`);
-    await dialogs.show(`GİB e-Fatura · ${doc.documentNumber || doc.uuid}`, <HtmlPreview className="preview-frame" title="Gelen e-Fatura" html={html} />, 'xl');
+    const type = encodeURIComponent(doc.profileId || 'TEMELFATURA');
+    const pdfUrl = `/v3/api/efatura-portal/documents/${doc.uuid}/pdf?incoming=true&type=${type}`;
+    const htmlUrl = `/v3/api/efatura-portal/documents/${doc.uuid}/html?incoming=true&type=${type}`;
+    try {
+      const { blob } = await api.blob(`${pdfUrl}&_t=${Date.now()}`);
+      const objUrl = URL.createObjectURL(blob);
+      try {
+        await dialogs.show(`GİB Gelen e-Fatura · ${doc.documentNumber || doc.uuid}`, (
+          <div>
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <span className="badge text-bg-success"><i className="bi bi-patch-check me-1" />GİB Resmî Belgesi · {doc.documentNumber || doc.uuid}</span>
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => download(pdfUrl, `${doc.documentNumber || doc.uuid}.pdf`)}>
+                <i className="bi bi-filetype-pdf me-1" />PDF İndir
+              </button>
+            </div>
+            <iframe title="GİB Gelen e-Fatura PDF" src={objUrl} style={{ width: '100%', height: '72vh', border: 0 }} />
+          </div>
+        ), 'xl');
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    } catch {
+      const html = await api.text(htmlUrl);
+      await dialogs.show(`GİB e-Fatura · ${doc.documentNumber || doc.uuid}`, <HtmlPreview className="preview-frame" title="Gelen e-Fatura" html={html} />, 'xl');
+    }
   };
 
   const upload = async () => {
@@ -68,10 +94,10 @@ export function Incoming() {
 
   return (
     <>
-      <PageHeader icon="inbox" title="Gelen faturalar" subtitle="GİB e-Fatura Portal’daki gelen e-faturaları görüntüleyin veya UBL-TR XML yükleyip doğrulayın."
-        actions={<Link className="btn btn-outline-primary btn-sm" to="/gib-portal/documents"><i className="bi bi-files me-1" />Tüm GİB Portal belgeleri</Link>} />
+      <PageHeader icon="inbox" title="Gelen faturalar" subtitle="GİB e-Fatura gelen belgelerini sistem içinden görüntüleyin, PDF/HTML indirin veya UBL-TR XML doğrulayın."
+        actions={session.can('GibPortal') && <Link className="btn btn-outline-primary btn-sm" to="/gib-portal/documents"><i className="bi bi-files me-1" />GİB Portal Belgeleri</Link>} />
 
-      <Card
+      {portalLab && <Card
         title="GİB e-Fatura Portal — Gelen e-Faturalar"
         icon="patch-check"
         className="mb-4"
@@ -132,9 +158,10 @@ export function Incoming() {
                         </td>
                         <td><span className="badge text-bg-primary text-start lh-sm" style={{ maxWidth: '14rem', whiteSpace: 'normal', borderRadius: '.65rem' }}>{d.status || 'Alındı'}</span></td>
                         <td className="text-end text-nowrap">
-                          <div className="btn-group btn-group-sm">
-                            <BusyButton className="btn btn-outline-primary" onClick={() => viewPortalDoc(d)}><i className="bi bi-eye me-1" />Görüntüle</BusyButton>
-                            <BusyButton className="btn btn-outline-secondary" onClick={() => download(`/v3/api/efatura-portal/documents/${d.uuid}/html?incoming=true&type=${encodeURIComponent(d.profileId || 'TEMELFATURA')}`, `${d.documentNumber || d.uuid}.html`)}>HTML</BusyButton>
+                          <div className="btn-group btn-group-sm flex-nowrap">
+                            <BusyButton className="btn btn-outline-primary px-2" onClick={() => viewPortalDoc(d)}><i className="bi bi-eye me-1" />Görüntüle</BusyButton>
+                            <BusyButton className="btn btn-outline-secondary px-2" title="GİB Resmî PDF indir" onClick={() => download(`/v3/api/efatura-portal/documents/${d.uuid}/pdf?incoming=true&type=${encodeURIComponent(d.profileId || 'TEMELFATURA')}`, `${d.documentNumber || d.uuid}.pdf`)}>PDF</BusyButton>
+                            <BusyButton className="btn btn-outline-secondary px-2" title="GİB HTML indir" onClick={() => download(`/v3/api/efatura-portal/documents/${d.uuid}/html?incoming=true&type=${encodeURIComponent(d.profileId || 'TEMELFATURA')}`, `${d.documentNumber || d.uuid}.html`)}>HTML</BusyButton>
                           </div>
                         </td>
                       </tr>
@@ -145,7 +172,7 @@ export function Incoming() {
             ) : <Empty icon="inbox">Seçili tarih aralığında GİB e-Fatura Portal’da gelen fatura bulunamadı.</Empty>}
           </>
         )}
-      </Card>
+      </Card>}
 
       <Card title="UBL-TR XML yükle ve doğrula" icon="upload" className="mb-4">
         <div className="row g-2 align-items-end">
@@ -169,6 +196,7 @@ export function Incoming() {
       </Card>
 
       <Card title="Gelen kutusu" icon="inbox" bodyClass="invoice-table-body">
+        <p className="small text-body-secondary px-3 pt-2 mb-2">Kabul/ret yalnız TICARIFATURA senaryosunda verilir ve bu uygulamaya kaydedilir; GİB’e veya gönderene iletilmez.</p>
         {loading ? <div className="px-3"><Spinner /></div> : error ? <><ErrorAlert error={error} /><BusyButton onClick={reload}>Tekrar dene</BusyButton></> : rows?.length ? (
           <div className="table-responsive">
             <table className="table align-middle mb-0">
@@ -190,12 +218,12 @@ export function Incoming() {
                         )}
                       </td>
                       <td className="text-end">
-                        {r.status === 'Validated' && (
+                        {r.status === 'Validated' && r.profile === 'TICARIFATURA' && (
                           <div className="btn-group btn-group-sm">
                             {[[true, 'Kabul', 'success'], [false, 'Ret', 'danger']].map(([accept, text, variant]) => (
                               <BusyButton key={text} className={`btn btn-outline-${variant}`} onClick={async () => {
                                 await api.post(`/v3/api/incoming-invoices/${r.id}/decision`, { accept });
-                                toast('Karar kaydedildi.');
+                                toast('Karar bu uygulamaya kaydedildi. Resmî ticari yanıtı resmî kanaldan ayrıca verin.');
                                 await reload();
                               }}>{text}</BusyButton>
                             ))}

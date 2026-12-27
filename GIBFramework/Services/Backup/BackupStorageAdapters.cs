@@ -322,10 +322,10 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
         var cleanKey = key.TrimStart('/');
         var encodedKey = string.Join('/', cleanKey.Split('/').Select(Uri.EscapeDataString));
 
-        if (!string.IsNullOrWhiteSpace(secret) && secret.TrimStart().StartsWith("sv=", StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(secret) && secret.Trim().TrimStart('?').StartsWith("sv=", StringComparison.OrdinalIgnoreCase))
         {
             var account = RequireNonEmpty(s.AccountName, "Azure Storage Account adı gereklidir.");
-            var uri = $"https://{account}.blob.core.windows.net/{container}/{encodedKey}?{secret.TrimStart('?')}";
+            var uri = $"https://{account}.blob.core.windows.net/{container}/{encodedKey}?{secret.Trim().TrimStart('?')}";
             var req = new HttpRequestMessage(method, uri);
             if (body is not null) req.Content = new ByteArrayContent(body);
             req.Headers.TryAddWithoutValidation("x-ms-version", "2023-11-03");
@@ -493,14 +493,55 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
         var sec = RequireNonEmpty(passwordOrKey, "SFTP şifresi veya private key gereklidir.");
         var port = s.Port ?? 22;
 
+        SftpClient client;
         if (sec.Contains("-----BEGIN", StringComparison.Ordinal))
         {
             using var keyStream = new MemoryStream(Encoding.UTF8.GetBytes(sec));
-            var keyFile = new PrivateKeyFile(keyStream);
-            return new SftpClient(host, port, user, keyFile);
+            client = new SftpClient(host, port, user, new PrivateKeyFile(keyStream));
+        }
+        else
+        {
+            client = new SftpClient(host, port, user, sec);
         }
 
-        return new SftpClient(host, port, user, sec);
+        client.OperationTimeout = TimeSpan.FromMinutes(5);
+        try
+        {
+            ConnectVerified(client, s.HostKeyFingerprint);
+            return client;
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Sunucu anahtarı doğrulanmadan parola ve yedek gönderilmez; parmak izi işletici tarafından bir kez onaylanır.</summary>
+    private static void ConnectVerified(SftpClient client, string? expected)
+    {
+        static string Normalize(string? value)
+        {
+            var text = (value ?? string.Empty).Trim();
+            return (text.StartsWith("SHA256:", StringComparison.OrdinalIgnoreCase) ? text[7..] : text).TrimEnd('=');
+        }
+
+        string? presented = null;
+        client.HostKeyReceived += (_, e) =>
+        {
+            presented = Normalize(e.FingerPrintSHA256);
+            e.CanTrust = string.Equals(presented, Normalize(expected), StringComparison.Ordinal);
+        };
+        try
+        {
+            client.Connect();
+        }
+        catch (Renci.SshNet.Common.SshConnectionException) when (presented is not null && presented != Normalize(expected))
+        {
+            throw new ValidationFailedException("BACKUP_CONFIG_INVALID", string.IsNullOrWhiteSpace(expected)
+                ? $"SFTP sunucusunun anahtarı henüz onaylanmadı. Sunucu yöneticisinden doğruladıktan sonra parmak izi alanına şunu yazın: SHA256:{presented}"
+                : $"SFTP sunucusunun anahtarı kayıtlı parmak iziyle eşleşmiyor (gelen: SHA256:{presented}). Bağlantı kesildi; sunucu yöneticisiyle doğrulayın.", []);
+        }
     }
 
     private static Task<string> UploadSftpAsync(BackupConfigSettings s, string? password, string key, byte[] data, CancellationToken ct) =>
@@ -508,7 +549,6 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
         {
             ct.ThrowIfCancellationRequested();
             using var sftp = CreateSftpClient(s, password);
-            sftp.Connect();
             var remotePath = "/" + key.TrimStart('/');
             EnsureSftpDir(sftp, Path.GetDirectoryName(remotePath)?.Replace('\\', '/'));
             using var ms = new MemoryStream(data);
@@ -522,7 +562,6 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
         {
             ct.ThrowIfCancellationRequested();
             using var sftp = CreateSftpClient(s, password);
-            sftp.Connect();
             using var ms = new MemoryStream();
             sftp.DownloadFile("/" + key.TrimStart('/'), ms);
             sftp.Disconnect();
@@ -534,7 +573,6 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
         {
             ct.ThrowIfCancellationRequested();
             using var sftp = CreateSftpClient(s, password);
-            sftp.Connect();
             var remote = "/" + key.TrimStart('/');
             if (sftp.Exists(remote)) sftp.DeleteFile(remote);
             sftp.Disconnect();
@@ -624,7 +662,11 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
         Func<Stream, StreamReader, StreamWriter, Task<T>> work, CancellationToken ct)
     {
         using var tcp = new TcpClient();
-        await tcp.ConnectAsync(host, port, ct);
+        // Yanıt vermeyen sunucu yedekleme işçisini süresiz bekletemez.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromMinutes(10));
+        using var abort = limit.Token.Register(tcp.Dispose);
+        await tcp.ConnectAsync(host, port, limit.Token);
         Stream stream = tcp.GetStream();
         var reader = new StreamReader(stream, Encoding.ASCII);
         var writer = new StreamWriter(stream, Encoding.ASCII) { NewLine = "\r\n", AutoFlush = true };

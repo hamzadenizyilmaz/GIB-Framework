@@ -13,6 +13,7 @@ public sealed class InvoiceDocumentService(
     InvoiceService invoices,
     TenantLogoRepository logos,
     Qr.QrCodeService qr,
+    Documents.GibHtmlPdfConverter gibPdf,
     IEvidenceVault vault,
     IDataProtectionProvider dataProtection,
     JwtOptions jwt,
@@ -28,8 +29,21 @@ public sealed class InvoiceDocumentService(
     public static readonly TimeSpan ArchiveLinkLifetime = TimeSpan.FromDays(3700);
     public static readonly TimeSpan UnlockLifetime = TimeSpan.FromHours(24);
 
+    public static bool HasOfficialGibEttn(Invoice invoice) =>
+        (invoice.IssuanceChannel == IssuanceChannel.GibPortal
+            && invoice.Status is DocumentStatus.Signing or DocumentStatus.Signed or DocumentStatus.Queued
+                or DocumentStatus.Transmitting or DocumentStatus.Sent or DocumentStatus.Acknowledged
+                or DocumentStatus.Delivered or DocumentStatus.Accepted or DocumentStatus.Cancelled or DocumentStatus.Objected)
+        || (invoice.IssuanceChannel != IssuanceChannel.GibPortal
+            && !string.IsNullOrWhiteSpace(invoice.ProviderReference)
+            && !invoice.ProviderReference.StartsWith("SBX-", StringComparison.OrdinalIgnoreCase)
+            && invoice.Status is DocumentStatus.Sent or DocumentStatus.Acknowledged
+                or DocumentStatus.Delivered or DocumentStatus.Accepted or DocumentStatus.Cancelled or DocumentStatus.Objected);
+
     public static bool IsShareable(Invoice invoice) =>
-        invoice.Status is DocumentStatus.Sent or DocumentStatus.Acknowledged or DocumentStatus.Delivered or DocumentStatus.Accepted
+        (invoice.Status is DocumentStatus.Sent or DocumentStatus.Acknowledged or DocumentStatus.Delivered or DocumentStatus.Accepted
+            // İptal veya itiraz edilen e-Arşiv faturasının adresi GİB raporunda durur ve açılmaya devam etmelidir.
+            || (invoice.DocumentType == EDocumentType.EArsiv && invoice.Status is DocumentStatus.Cancelled or DocumentStatus.Objected))
         && !string.IsNullOrWhiteSpace(invoice.DocumentNumber)
         && !string.IsNullOrWhiteSpace(invoice.SignedXmlSha256)
         && !string.IsNullOrWhiteSpace(invoice.ProviderReference)
@@ -115,6 +129,10 @@ public sealed class InvoiceDocumentService(
 
     public string PdfLink(Guid tenantId, Guid invoiceId, TimeSpan? lifetime = null, bool directDownload = false) =>
         $"{app.PublicInvoiceBaseUrl}/f/{Token(tenantId, invoiceId, lifetime, directDownload)}/fatura.pdf";
+
+    /// <summary>e-Arşiv raporundaki faturaUrl: GİB'in imzalı XML'i erişim kodu olmadan aldığı süresiz adres.</summary>
+    public string SignedXmlLink(Guid tenantId, Guid invoiceId) =>
+        $"{app.PublicInvoiceBaseUrl}/f/{Token(tenantId, invoiceId, directDownload: true)}/xml";
 
     public string PanelLink(Guid invoiceId) => $"{app.BaseUrl}/#/invoices/{invoiceId}";
 
@@ -218,13 +236,39 @@ public sealed class InvoiceDocumentService(
         return invoice.DocumentType == EDocumentType.EFatura ? "e-Fatura" : "e-Arşiv Fatura";
     }
 
-    public async Task<byte[]> RenderPdfAsync(Invoice invoice, CancellationToken ct)
+    public async Task<byte[]> RenderPdfAsync(Invoice invoice, CancellationToken ct, string? liveGibHtml = null) =>
+        (await RenderPdfWithSourceAsync(invoice, ct, liveGibHtml)).Bytes;
+
+    public async Task<(byte[] Bytes, bool IsOfficialGib)> RenderPdfWithSourceAsync(Invoice invoice, CancellationToken ct, string? liveGibHtml = null)
     {
         ArgumentNullException.ThrowIfNull(invoice);
+        var gibHtml = !string.IsNullOrWhiteSpace(liveGibHtml)
+            ? liveGibHtml
+            : await TryGetOriginalHtmlAsync(invoice, ct);
+        if (!string.IsNullOrWhiteSpace(gibHtml))
+        {
+            var converted = await gibPdf.TryConvertAsync(gibHtml, ct);
+            if (converted is { Length: > 0 })
+            {
+                return (converted, true);
+            }
+        }
+
+        if (gibPdf.IsAvailable)
+        {
+            var styledHtml = await RenderHtmlAsync(invoice, publicView: false, token: null, ct);
+            var styledPdf = await gibPdf.TryConvertAsync(styledHtml, ct);
+            if (styledPdf is { Length: > 0 })
+            {
+                return (styledPdf, false);
+            }
+        }
+
         var logo = await logos.GetAsync(invoice.TenantId, ct);
         var modules = invoice.SignedXmlSha256 is null ? null : qr.Modules(qr.BuildPayload(invoice));
-        return Documents.PdfInvoiceRenderer.Render(invoice, logo is null ? null : new Documents.PdfLogo(logo.ContentType, logo.Data), modules,
+        var localPdf = Documents.PdfInvoiceRenderer.Render(invoice, logo is null ? null : new Documents.PdfLogo(logo.ContentType, logo.Data), modules,
             DocumentTypeLabel(invoice), FileBaseName(invoice));
+        return (localPdf, false);
     }
 
     public static string Money(decimal value, string currency) =>
@@ -336,7 +380,10 @@ public sealed class InvoiceDocumentService(
         if (!string.IsNullOrWhiteSpace(c.TaxOffice))
             sb.Append(" · Vergi Dairesi: ").Append(E(c.TaxOffice));
         sb.Append("</div></div>");
-        sb.Append("<div class=\"ettn-line\"><strong>ETTN:</strong> <span class=\"mono\">").Append(invoice.Uuid).Append("</span></div>");
+        if (HasOfficialGibEttn(invoice))
+            sb.Append("<div class=\"ettn-line\"><strong>ETTN:</strong> <span class=\"mono\">").Append(invoice.Uuid).Append("</span></div>");
+        else
+            sb.Append("<div class=\"ettn-line\"><strong>ETTN:</strong> <span class=\"muted\">Henüz GİB’e gönderilmedi</span></div>");
         sb.Append("</div>");
 
         var badgeText = invoice.DocumentType == EDocumentType.EFatura ? "e-Fatura" : "E-Arşiv Fatura";
@@ -347,8 +394,8 @@ public sealed class InvoiceDocumentService(
           .Append("<text x=\"50\" y=\"57\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"28\" font-weight=\"700\" fill=\"#dc2626\">GİB</text>")
           .Append("</svg>")
           .Append("<h1>").Append(E(badgeText)).Append("</h1>");
-        if (invoice.DocumentNumber is null)
-            sb.Append("<div class=\"draft-pill\">Taslak – henüz resmileşmedi</div>");
+        if (!HasOfficialGibEttn(invoice))
+            sb.Append("<div class=\"draft-pill\">Taslak – henüz GİB’e iletilmedi</div>");
         sb.Append("</div>");
 
         sb.Append("<div class=\"right-col\"><div class=\"qr-slot\">");
@@ -424,7 +471,7 @@ public sealed class InvoiceDocumentService(
         sb.Append("<tr class=\"grand\"><td>Ödenecek Tutar</td><td class=\"num\">").Append(M(t.PayableAmount)).Append("</td></tr></table></div>");
 
         var words = Documents.InvoicePrintDetails.TryAmountInWords(invoice);
-        var printableNotes = invoice.Notes.Where(note => !Documents.InvoicePrintDetails.IsBankNote(note)).ToArray();
+        var printableNotes = invoice.DocumentNotes.Where(note => !Documents.InvoicePrintDetails.IsBankNote(note)).ToArray();
         var isEArsiv = invoice.DocumentType == EDocumentType.EArsiv;
         var isDespatchSub = Documents.InvoicePrintDetails.IsDespatchSubstitute(invoice);
         if (printableNotes.Length > 0 || words is not null || isEArsiv)
@@ -479,7 +526,9 @@ public sealed class InvoiceDocumentService(
             sb.Append("</tbody></table>");
         }
 
-        sb.Append("<div class=\"foot\"><span>").Append(E(s.Title)).Append("</span><span>ETTN ").Append(invoice.Uuid).Append("</span></div></div></body></html>");
+        sb.Append("<div class=\"foot\"><span>").Append(E(s.Title)).Append("</span><span>")
+          .Append(HasOfficialGibEttn(invoice) ? $"ETTN {invoice.Uuid}" : "Taslak — GİB’e iletilmedi")
+          .Append("</span></div></div></body></html>");
         return sb.ToString();
     }
 

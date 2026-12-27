@@ -9,7 +9,7 @@ import { SettingsLayout } from './SettingsLayout.jsx';
 export function SecurityShieldSettings() {
   const session = useSession();
   const toast = useToast();
-  const canEdit = session.can('IpAccessManage');
+  const canEdit = session.can('PlatformAdmin');
   const { data, loading, error, reload } = useLoad(() => api.get('/v3/api/security/shield'), []);
   const [form, setForm] = useState(null);
   const [banForm, setBanForm] = useState({ ipAddress: '', reason: 'Yetkisiz veya şüpheli trafik', category: 'Manual', isPermanent: true, durationMinutes: 1440 });
@@ -176,8 +176,8 @@ export function SecurityShieldSettings() {
             {canEdit && (
               <Card title="Manuel IP Yasaklama" icon="slash-circle" className="mb-4">
                 <form className="row g-2" onSubmit={(e) => { e.preventDefault(); banIp(); }}>
-                  <div className="col-md-5"><input className="form-control font-monospace" placeholder="IP Adresi (ör. 185.x.x.x)" value={banForm.ipAddress} onChange={(e) => setBanForm((b) => ({ ...b, ipAddress: e.target.value }))} /></div>
-                  <div className="col-md-5"><input className="form-control" placeholder="Yasaklama nedeni" value={banForm.reason} onChange={(e) => setBanForm((b) => ({ ...b, reason: e.target.value }))} /></div>
+                  <div className="col-md-5"><input className="form-control font-monospace" aria-label="IP adresi" placeholder="IP Adresi (ör. 185.x.x.x)" value={banForm.ipAddress} onChange={(e) => setBanForm((b) => ({ ...b, ipAddress: e.target.value }))} /></div>
+                  <div className="col-md-5"><input className="form-control" aria-label="Yasaklama nedeni" placeholder="Yasaklama nedeni" value={banForm.reason} onChange={(e) => setBanForm((b) => ({ ...b, reason: e.target.value }))} /></div>
                   <div className="col-md-2"><BusyButton className="btn btn-danger w-100" onClick={banIp}>Yasakla</BusyButton></div>
                   <div className="col-12 d-flex flex-wrap align-items-center gap-3 small">
                     <label className="form-check mb-0"><input className="form-check-input" type="checkbox" checked={banForm.isPermanent} onChange={(e) => setBanForm((b) => ({ ...b, isPermanent: e.target.checked }))} /> Kalıcı Yasak</label>

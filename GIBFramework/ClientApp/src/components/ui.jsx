@@ -322,7 +322,13 @@ export function ErrorAlert({ error }) {
   return (
     <div className="alert alert-danger" role="alert">
       <div className="fw-semibold"><i className="bi bi-exclamation-octagon me-1" />{error.message}</div>
-      {error.code && <div className="small text-body-secondary">Kod: {error.code}</div>}
+      {(error.code || error.correlationId) && (
+        <div className="small text-body-secondary">
+          {error.code && <>Kod: <code>{error.code}</code></>}
+          {error.catalogCode && error.catalogCode !== error.code && <> · Katalog: <code>{error.catalogCode}</code></>}
+          {error.correlationId && <> · İstek: <code>{error.correlationId}</code></>}
+        </div>
+      )}
       {error.details?.length > 0 && <ul className="mb-0 mt-2 small">{error.details.map((d, idx) => <li key={`${idx}-${d}`}>{d}</li>)}</ul>}
     </div>
   );

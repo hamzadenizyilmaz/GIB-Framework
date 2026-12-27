@@ -26,7 +26,7 @@ public sealed class QrCodeService
             w.WriteString("ettn", invoice.Uuid.ToString("D"));
             w.WriteString("parabirimi", invoice.Currency);
             w.WriteString("malhizmettoplam", Invariant.Amount(invoice.Totals.LineExtensionAmount));
-            foreach (var s in invoice.Totals.VatSubtotals.Where(s => s.Percent > 0))
+            foreach (var s in invoice.Totals.VatSubtotals.OrderBy(s => s.Percent))
             {
                 var rate = Invariant.Number(s.Percent);
                 w.WriteString($"kdvmatrah({rate})", Invariant.Amount(s.TaxableAmount));

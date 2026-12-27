@@ -337,7 +337,7 @@ public sealed partial class IntegrationService(
                 await SyncCoreAsync(integration, ct);
                 count++;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 Log.SyncFailed(logger, integration.Id, ex.Message);
             }

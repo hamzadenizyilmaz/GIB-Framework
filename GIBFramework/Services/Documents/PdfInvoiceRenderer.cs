@@ -261,7 +261,7 @@ public static class PdfInvoiceRenderer
 
         var words = InvoicePrintDetails.TryAmountInWords(invoice);
         var bankRows = InvoicePrintDetails.BankRows(invoice);
-        var printableNotes = bankRows.Count == 0 ? invoice.Notes : invoice.Notes.Where(note => !InvoicePrintDetails.IsBankNote(note)).ToList();
+        var printableNotes = bankRows.Count == 0 ? invoice.DocumentNotes : invoice.DocumentNotes.Where(note => !InvoicePrintDetails.IsBankNote(note)).ToList();
         var extraLegalNotes = new List<string>();
         if (invoice.DocumentType == EDocumentType.EArsiv)
         {

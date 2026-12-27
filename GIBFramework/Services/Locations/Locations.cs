@@ -117,7 +117,7 @@ public sealed class LocationRepository(SqlConnectionFactory connections)
             .OrderBy(item => item.Name, StringComparer.Create(CultureInfo.GetCultureInfo("tr-TR"), ignoreCase: true)).ToArray();
     }
 
-    public async Task<(IReadOnlyList<LocationItem> Items, bool Loaded)> DistrictsAsync(int provinceId, CancellationToken ct)
+    public async Task<(IReadOnlyList<LocationItem> Items, bool? Loaded)> DistrictsAsync(int provinceId, CancellationToken ct)
     {
         await using var c = await connections.OpenSystemAsync(ct);
         await using var cmd = c.Command("""
@@ -128,7 +128,7 @@ public sealed class LocationRepository(SqlConnectionFactory connections)
         return await ReadWithFlagAsync(cmd, ct);
     }
 
-    public async Task<(IReadOnlyList<LocationItem> Items, bool Loaded)> NeighborhoodsAsync(int districtId, CancellationToken ct)
+    public async Task<(IReadOnlyList<LocationItem> Items, bool? Loaded)> NeighborhoodsAsync(int districtId, CancellationToken ct)
     {
         await using var c = await connections.OpenSystemAsync(ct);
         await using var cmd = c.Command("""
@@ -143,6 +143,12 @@ public sealed class LocationRepository(SqlConnectionFactory connections)
     {
         await using var c = await connections.OpenSystemAsync(ct);
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync(ct);
+        // Aynı listeyi aynı anda açan kullanıcılar sırayla yazar.
+        await using (var gate = c.Command("SELECT Id FROM dbo.Provinces WITH (UPDLOCK) WHERE Id = @p", tx))
+        {
+            await gate.With("@p", provinceId).ExecuteScalarAsync(ct);
+        }
+
         foreach (var item in items)
         {
             await using var cmd = c.Command("""
@@ -165,6 +171,12 @@ public sealed class LocationRepository(SqlConnectionFactory connections)
     {
         await using var c = await connections.OpenSystemAsync(ct);
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync(ct);
+        // Aynı listeyi aynı anda açan kullanıcılar sırayla yazar.
+        await using (var gate = c.Command("SELECT Id FROM dbo.Districts WITH (UPDLOCK) WHERE Id = @d", tx))
+        {
+            await gate.With("@d", districtId).ExecuteScalarAsync(ct);
+        }
+
         foreach (var item in items)
         {
             await using var cmd = c.Command("""
@@ -278,7 +290,7 @@ public sealed class LocationRepository(SqlConnectionFactory connections)
         return list;
     }
 
-    private static async Task<(IReadOnlyList<LocationItem>, bool)> ReadWithFlagAsync(SqlCommand cmd, CancellationToken ct)
+    private static async Task<(IReadOnlyList<LocationItem>, bool?)> ReadWithFlagAsync(SqlCommand cmd, CancellationToken ct)
     {
         var list = new List<LocationItem>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -287,7 +299,8 @@ public sealed class LocationRepository(SqlConnectionFactory connections)
             list.Add(new LocationItem(r.GetInt32(0), TurkishNameFixer.Decode(r.GetString(1))));
         }
 
-        var loaded = false;
+        // Üst kayıt yoksa boş kalır.
+        bool? loaded = null;
         if (await r.NextResultAsync(ct) && await r.ReadAsync(ct))
         {
             loaded = r.GetBoolean(0);
@@ -305,7 +318,12 @@ public sealed partial class LocationService(LocationRepository repository, TkgmC
 
     public async Task<LocationList> DistrictsAsync(int provinceId, CancellationToken ct)
     {
-        var (items, loaded) = await repository.DistrictsAsync(provinceId, ct);
+        var (items, known) = await repository.DistrictsAsync(provinceId, ct);
+        if (known is not { } loaded)
+        {
+            throw new NotFoundException("İl bulunamadı.");
+        }
+
         if (loaded)
         {
             return new LocationList(items, true, null);
@@ -321,7 +339,12 @@ public sealed partial class LocationService(LocationRepository repository, TkgmC
 
     public async Task<LocationList> NeighborhoodsAsync(int districtId, CancellationToken ct)
     {
-        var (items, loaded) = await repository.NeighborhoodsAsync(districtId, ct);
+        var (items, known) = await repository.NeighborhoodsAsync(districtId, ct);
+        if (known is not { } loaded)
+        {
+            throw new NotFoundException("İlçe bulunamadı.");
+        }
+
         if (loaded)
         {
             return new LocationList(items, true, null);
@@ -471,7 +494,7 @@ public sealed partial class LocationSyncWorker(IServiceScopeFactory scopes, Loca
             var renamed = await scope.ServiceProvider.GetRequiredService<LocationService>().FixExistingNamesAsync(stoppingToken);
             Log.Renamed(logger, renamed);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
             Log.Failed(logger, ex.Message);
         }
@@ -504,7 +527,7 @@ public sealed partial class LocationSyncWorker(IServiceScopeFactory scopes, Loca
                     state.MarkLimited();
                     Log.Limited(logger, options.RetryAfterLimitHours);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     Log.Failed(logger, ex.Message);
                     delay = TimeSpan.FromMinutes(5);

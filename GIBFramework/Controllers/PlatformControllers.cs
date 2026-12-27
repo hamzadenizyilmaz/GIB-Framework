@@ -28,8 +28,8 @@ public sealed class TenantsController(ITenantRepository tenants, IAuditTrail aud
         {
             throw new ValidationFailedException("TENANT_TAX_ID", "Kiracı VKN/TCKN geçersiz.", [error.Message]);
         }
-        if (request.EFaturaPrefix == "TSL" || request.EArsivPrefix == "TSL" || request.EFaturaPrefix == request.EArsivPrefix)
-            throw new ValidationFailedException("TENANT_PREFIX", "e-Fatura ve e-Arşiv serileri farklı olmalı ve TSL kullanılamaz.", []);
+        if (IsReservedOrDuplicatePrefix(request.EFaturaPrefix, request.EArsivPrefix, request.EArsivInternetPrefix))
+            throw new ValidationFailedException("TENANT_PREFIX", "e-Fatura, e-Arşiv ve internet satış serileri birbirinden farklı olmalı; TSL ve GİB Portal'a ayrılan GIB birim kodu kullanılamaz.", []);
 
         var tenant = request.ToTenant(clock.UtcNow);
         await tenants.CreateAsync(tenant, ct);
@@ -47,9 +47,9 @@ public sealed class TenantsController(ITenantRepository tenants, IAuditTrail aud
     public async Task<IActionResult> UpdateCurrent([FromBody] UpdateCompanyRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.EFaturaPrefix == "TSL" || request.EArsivPrefix == "TSL" || request.EFaturaPrefix == request.EArsivPrefix)
+        if (IsReservedOrDuplicatePrefix(request.EFaturaPrefix, request.EArsivPrefix, request.EArsivInternetPrefix))
         {
-            throw new ValidationFailedException("TENANT_PREFIX", "e-Fatura ve e-Arşiv serileri farklı olmalı ve TSL kullanılamaz.", []);
+            throw new ValidationFailedException("TENANT_PREFIX", "e-Fatura, e-Arşiv ve internet satış serileri birbirinden farklı olmalı; TSL ve GİB Portal'a ayrılan GIB birim kodu kullanılamaz.", []);
         }
 
         var tenant = await tenants.GetAsync(context.RequireTenant(), ct) ?? throw new NotFoundException("Firma bulunamadı.");
@@ -97,7 +97,7 @@ public sealed class TenantsController(ITenantRepository tenants, IAuditTrail aud
         tenant.EArsivPrefix = request.EArsivPrefix;
         await tenants.UpdateAsync(tenant, ct);
         await audit.AppendActorAsync(tenant.Id, new AuditEntry("TENANT_UPDATED", "Tenant", tenant.Id.ToString(), Data:
-            new { tenant.Name, p.TaxId, tenant.EFaturaPrefix, tenant.EArsivPrefix }), ct);
+            new { tenant.Name, p.TaxId, tenant.EFaturaPrefix, tenant.EArsivPrefix, tenant.EArsivInternetPrefix }), ct);
         return Ok(tenant);
     }
 
@@ -107,6 +107,12 @@ public sealed class TenantsController(ITenantRepository tenants, IAuditTrail aud
     [HttpGet("current")]
     public async Task<IActionResult> Current(CancellationToken ct) =>
         await tenants.GetAsync(context.RequireTenant(), ct) is { } tenant ? Ok(tenant) : NotFound();
+
+    private static bool IsReservedOrDuplicatePrefix(params string?[] prefixes)
+    {
+        var used = prefixes.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim().ToUpperInvariant()).ToArray();
+        return used.Any(p => p is "TSL" or "GIB") || used.Distinct(StringComparer.Ordinal).Count() != used.Length;
+    }
 }
 
 [ApiController]
@@ -276,7 +282,11 @@ public sealed class AuditController(IAuditTrail audit, ITenantContext context) :
 [ApiController]
 [Route("v3/api")]
 [Authorize]
-public sealed class DocumentsController(ISigningCertificateProvider certificates, IClock clock) : ControllerBase
+public sealed class DocumentsController(
+    ISigningCertificateProvider certificates,
+    Services.Signing.WebSigningSessionStore webSigning,
+    ITenantContext context,
+    IClock clock) : ControllerBase
 {
     [HttpGet("document-numbers/{value}")]
     public IActionResult ParseNumber(string value) =>
@@ -293,6 +303,28 @@ public sealed class DocumentsController(ISigningCertificateProvider certificates
     {
         try
         {
+            if (context.TenantId is { } tenantId && !string.IsNullOrWhiteSpace(context.UserId))
+            {
+                var web = webSigning.GetStatus(tenantId, context.UserId, null);
+                if (web.Connected)
+                {
+                    return Ok(new
+                    {
+                        configured = true,
+                        mode = web.Mode ?? nameof(SigningMode.WindowsStore),
+                        source = web.Source,
+                        subject = web.Subject,
+                        issuer = web.Issuer,
+                        serialNumber = web.SerialNumber,
+                        thumbprint = web.Thumbprint,
+                        validFrom = web.ValidFrom,
+                        validTo = web.ValidTo,
+                        expired = web.Expired ?? false,
+                        daysLeft = web.DaysLeft ?? 0,
+                    });
+                }
+            }
+
             var cert = certificates.GetSigningCertificate();
             return Ok(new
             {
@@ -307,6 +339,10 @@ public sealed class DocumentsController(ISigningCertificateProvider certificates
                 expired = cert.NotAfter.ToUniversalTime() <= clock.UtcNow.UtcDateTime,
                 daysLeft = CertificateExpiryMonitor.DaysLeft(cert.NotAfter, clock.UtcNow),
             });
+        }
+        catch (DomainException ex)
+        {
+            return Ok(new { configured = false, mode = certificates.Mode, code = ex.Code, title = ex.Message });
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException)
         {

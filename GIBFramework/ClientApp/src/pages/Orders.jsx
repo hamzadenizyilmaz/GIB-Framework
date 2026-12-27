@@ -418,28 +418,28 @@ function CreateOrderModal({ onClose, onSaved }) {
       <div className="modal-body">
         <ErrorAlert error={error} />
         <div className="row g-3 mb-3">
-          <div className="col-md-4"><label className="form-label">Sipariş No (Boş bırakılabilir)</label><input className="form-control" value={form.orderNumber} onChange={(e) => setForm((f) => ({ ...f, orderNumber: e.target.value }))} /></div>
-          <div className="col-md-4"><label className="form-label">Müşteri Adı / Unvan *</label><input className="form-control" value={form.customerTitle} onChange={(e) => setForm((f) => ({ ...f, customerTitle: e.target.value }))} /></div>
-          <div className="col-md-4"><label className="form-label">VKN / TCKN</label><input className="form-control font-monospace" maxLength={11} value={form.customerTaxId} onChange={(e) => setForm((f) => ({ ...f, customerTaxId: e.target.value }))} /></div>
-          <div className="col-md-4"><label className="form-label">E-posta</label><input className="form-control" value={form.customerEmail} onChange={(e) => setForm((f) => ({ ...f, customerEmail: e.target.value }))} /></div>
-          <div className="col-md-4"><label className="form-label">Telefon</label><input className="form-control" value={form.customerPhone} onChange={(e) => setForm((f) => ({ ...f, customerPhone: e.target.value }))} /></div>
-          <div className="col-md-4"><label className="form-label">İl / İlçe</label>
+          <div className="col-md-4"><label className="form-label" htmlFor="orders-1">Sipariş No (Boş bırakılabilir)</label><input id="orders-1" className="form-control" value={form.orderNumber} onChange={(e) => setForm((f) => ({ ...f, orderNumber: e.target.value }))} /></div>
+          <div className="col-md-4"><label className="form-label" htmlFor="orders-2">Müşteri Adı / Unvan *</label><input id="orders-2" className="form-control" value={form.customerTitle} onChange={(e) => setForm((f) => ({ ...f, customerTitle: e.target.value }))} /></div>
+          <div className="col-md-4"><label className="form-label" htmlFor="orders-3">VKN / TCKN</label><input id="orders-3" className="form-control font-monospace" maxLength={11} value={form.customerTaxId} onChange={(e) => setForm((f) => ({ ...f, customerTaxId: e.target.value }))} /></div>
+          <div className="col-md-4"><label className="form-label" htmlFor="orders-4">E-posta</label><input id="orders-4" className="form-control" value={form.customerEmail} onChange={(e) => setForm((f) => ({ ...f, customerEmail: e.target.value }))} /></div>
+          <div className="col-md-4"><label className="form-label" htmlFor="orders-5">Telefon</label><input id="orders-5" className="form-control" value={form.customerPhone} onChange={(e) => setForm((f) => ({ ...f, customerPhone: e.target.value }))} /></div>
+          <div className="col-md-4"><label className="form-label" htmlFor="orders-6">İl / İlçe</label>
             <div className="input-group">
-              <input className="form-control" placeholder="İl" value={form.city} onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))} />
+              <input id="orders-6" className="form-control" placeholder="İl" value={form.city} onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))} />
               <input className="form-control" placeholder="İlçe" value={form.district} onChange={(e) => setForm((f) => ({ ...f, district: e.target.value }))} />
             </div>
           </div>
-          <div className="col-12"><label className="form-label">Teslimat Adresi</label><input className="form-control" value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} /></div>
+          <div className="col-12"><label className="form-label" htmlFor="orders-7">Teslimat Adresi</label><input id="orders-7" className="form-control" value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} /></div>
         </div>
         <h6 className="fw-bold mb-2">Sipariş Kalemleri</h6>
         {form.items.map((it, idx) => (
           <div className="row g-2 mb-2 align-items-end" key={idx}>
-            <div className="col-md-2"><label className="form-label small">Ürün Kodu</label><input className="form-control form-control-sm" value={it.productCode} onChange={(e) => updateItem(idx, 'productCode', e.target.value)} /></div>
-            <div className="col-md-3"><label className="form-label small">Ürün / Hizmet Adı *</label><input className="form-control form-control-sm" value={it.name} onChange={(e) => updateItem(idx, 'name', e.target.value)} /></div>
-            <div className="col-md-2"><label className="form-label small">Miktar</label><input className="form-control form-control-sm" type="number" min="0.01" step="0.01" value={it.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)} /></div>
-            <div className="col-md-2"><label className="form-label small">Birim Fiyat</label><input className="form-control form-control-sm" type="number" min="0" step="0.01" value={it.unitPrice} onChange={(e) => updateItem(idx, 'unitPrice', e.target.value)} /></div>
+            <div className="col-md-2"><label className="form-label small">Ürün Kodu</label><input aria-label="Ürün Kodu" className="form-control form-control-sm" value={it.productCode} onChange={(e) => updateItem(idx, 'productCode', e.target.value)} /></div>
+            <div className="col-md-3"><label className="form-label small">Ürün / Hizmet Adı *</label><input aria-label="Ürün / Hizmet Adı" className="form-control form-control-sm" value={it.name} onChange={(e) => updateItem(idx, 'name', e.target.value)} /></div>
+            <div className="col-md-2"><label className="form-label small">Miktar</label><input aria-label="Miktar" className="form-control form-control-sm" type="number" min="0.01" step="0.01" value={it.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)} /></div>
+            <div className="col-md-2"><label className="form-label small">Birim Fiyat</label><input aria-label="Birim Fiyat" className="form-control form-control-sm" type="number" min="0" step="0.01" value={it.unitPrice} onChange={(e) => updateItem(idx, 'unitPrice', e.target.value)} /></div>
             <div className="col-md-2"><label className="form-label small">KDV %</label>
-              <select className="form-select form-select-sm" value={it.vatRate} onChange={(e) => updateItem(idx, 'vatRate', e.target.value)}>
+              <select aria-label="KDV %" className="form-select form-select-sm" value={it.vatRate} onChange={(e) => updateItem(idx, 'vatRate', e.target.value)}>
                 {[20, 10, 1, 0].map((v) => <option key={v} value={v}>%{v}</option>)}
               </select>
             </div>
@@ -545,14 +545,14 @@ function OrderDetailModal({ order, canManage, onClose, onChanged }) {
         {canManage && (
           <div className="row g-2 border-top pt-3 align-items-end">
             <div className="col-md-5">
-              <label className="form-label small">Sipariş Durumu</label>
-              <select className="form-select form-select-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <label className="form-label small" htmlFor="orders-13">Sipariş Durumu</label>
+              <select id="orders-13" className="form-select form-select-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
                 {Object.entries(ORDER_STATUSES).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </div>
             <div className="col-md-5">
-              <label className="form-label small">Kargo Durumu</label>
-              <select className="form-select form-select-sm" value={fulfill} onChange={(e) => setFulfill(e.target.value)}>
+              <label className="form-label small" htmlFor="orders-14">Kargo Durumu</label>
+              <select id="orders-14" className="form-select form-select-sm" value={fulfill} onChange={(e) => setFulfill(e.target.value)}>
                 {Object.entries(FULFILL_STATUSES).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </div>

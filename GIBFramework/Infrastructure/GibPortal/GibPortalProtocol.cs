@@ -6,6 +6,7 @@ public static class GibPortalProtocol
     public const string DispatchPath = "/earsiv-services/dispatch";
     public const string DownloadPath = "/earsiv-services/download";
     public const string EsignPath = "/earsiv-services/esign";
+    public const string IndexPath = "/index.jsp";
     public const string RefererPath = "/intragiris.html";
 
     public const string LoginCommandProduction = "anologin";
@@ -38,6 +39,7 @@ public static class GibPortalProtocol
     public const string PageSms = "RG_SMSONAY";
 
     public const string InvoiceKind = "5000/30000";
+    public const string InvoiceKindOther = "Buyuk";
     public const string Approved = "Onaylandı";
     public const string NotApproved = "Onaylanmadı";
     public const string CreateSuccessFragment = "başarıyla oluşturul";

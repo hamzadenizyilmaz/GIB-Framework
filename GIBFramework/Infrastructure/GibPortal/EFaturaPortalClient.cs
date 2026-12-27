@@ -10,6 +10,8 @@ public sealed record EFaturaTestUser(string UserCode, string Password);
 
 public sealed record EFaturaLoginResult(string Token, string TaxId, string Title, string UserCode);
 
+public sealed record EFaturaDraftDefaults(string SicilNo, string IsletmeMerkezi, string CustomizationId);
+
 public sealed record EFaturaPortalDocumentRow(
     string Uuid,
     string? DocumentNumber,
@@ -102,6 +104,75 @@ public sealed partial class EFaturaPortalClient(IHttpClientFactory httpFactory, 
 
     public async Task<IReadOnlyList<EFaturaPortalDocumentRow>> ListOutgoingAsync(string token, DateOnly from, DateOnly to, CancellationToken ct)
     {
+        var draftsTask = ListDraftsSafeAsync(token, from, to, ct);
+        var sentTask = ListSentOutgoingAsync(token, from, to, ct);
+        await Task.WhenAll(draftsTask, sentTask);
+
+        var merged = new List<EFaturaPortalDocumentRow>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in draftsTask.Result)
+        {
+            if (seen.Add(row.Uuid)) merged.Add(row);
+        }
+        foreach (var row in sentTask.Result)
+        {
+            if (seen.Add(row.Uuid)) merged.Add(row);
+        }
+        return merged;
+    }
+
+    private async Task<IReadOnlyList<EFaturaPortalDocumentRow>> ListDraftsSafeAsync(string token, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        try
+        {
+            return await ListDraftsAsync(token, from, to, ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return [];
+        }
+    }
+
+    public async Task<IReadOnlyList<EFaturaPortalDocumentRow>> ListDraftsAsync(string token, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var body = await PostFormAsync(
+            $"dispatch?cmd=EFATURAGB_FATURATASLAKLAR_LISTELE&TOKEN={Uri.EscapeDataString(token)}",
+            new Dictionary<string, string>
+            {
+                ["baslangicTarihi"] = from.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture),
+                ["bitisTarihi"] = to.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture),
+                ["start"] = "0",
+                ["limit"] = "10000",
+            },
+            ct);
+
+        using var doc = ParseJson(body);
+        var rows = new List<EFaturaPortalDocumentRow>();
+        if (doc.RootElement.TryGetProperty("data", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in arr.EnumerateArray())
+            {
+                var uuid = Str(item, "faturaUUID") ?? Str(item, "uuid");
+                if (string.IsNullOrWhiteSpace(uuid)) continue;
+                var durum = Str(item, "durum")?.Trim();
+                rows.Add(new EFaturaPortalDocumentRow(
+                    Uuid: uuid,
+                    DocumentNumber: Str(item, "faturaId"),
+                    CounterpartyTaxId: StrOrNum(item, "aliciTcknVkn"),
+                    CounterpartyTitle: Str(item, "aliciUnvan"),
+                    DocumentDate: Str(item, "kesimTarihi"),
+                    ProfileId: Str(item, "profileId"),
+                    InvoiceType: Str(item, "faturaTuru")?.Replace('ı', 'I').Replace('i', 'I').ToUpperInvariant(),
+                    Status: string.IsNullOrWhiteSpace(durum) ? "Taslak" : $"Taslak | {durum}",
+                    Direction: "Outgoing",
+                    Raw: item.Clone()));
+            }
+        }
+        return rows;
+    }
+
+    private async Task<IReadOnlyList<EFaturaPortalDocumentRow>> ListSentOutgoingAsync(string token, DateOnly from, DateOnly to, CancellationToken ct)
+    {
         var body = await PostFormAsync(
             $"dispatch?cmd=EFATURAGB_AYRINTILI_FATURA_LISTELE&TOKEN={Uri.EscapeDataString(token)}",
             new Dictionary<string, string>
@@ -109,7 +180,7 @@ public sealed partial class EFaturaPortalClient(IHttpClientFactory httpFactory, 
                 ["baslangicTarihi"] = from.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture),
                 ["bitisTarihi"] = to.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture),
                 ["start"] = "0",
-                ["limit"] = "250",
+                ["limit"] = "10000",
             },
             ct);
 
@@ -142,6 +213,181 @@ public sealed partial class EFaturaPortalClient(IHttpClientFactory httpFactory, 
         return rows;
     }
 
+    public async Task<EFaturaDraftDefaults> GetDraftDefaultsAsync(string token, CancellationToken ct)
+    {
+        try
+        {
+            var body = await PostFormAsync($"dispatch?cmd=EFATURAGB_FATURA_BILGISI_GETIR&TOKEN={Uri.EscapeDataString(token)}", [], ct);
+            using var doc = ParseJson(body);
+            if (doc.RootElement.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object)
+            {
+                return new EFaturaDraftDefaults(
+                    Str(d, "sicilNo") ?? string.Empty,
+                    Str(d, "isletmeMerkezi") ?? string.Empty,
+                    Str(d, "ublCustomizationID") ?? "TR1.2");
+            }
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Fall back to TR1.2 defaults.
+        }
+        return new EFaturaDraftDefaults(string.Empty, string.Empty, "TR1.2");
+    }
+
+    public async Task CreateDraftAsync(string token, string recipientTaxId, Dictionary<string, string> form, CancellationToken ct)
+    {
+        var body = await PostFormAsync(
+            $"dispatch?cmd=EFATURAGB_FATURA_KAYDET&TOKEN={Uri.EscapeDataString(token)}&vknTckn={Uri.EscapeDataString(recipientTaxId)}",
+            form,
+            ct);
+
+        // GİB e-Fatura Portal returns HTTP 200 with empty body on successful draft creation.
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return;
+        }
+
+        var (success, msg, _) = ParseEyeksResponse(body);
+        if (!success)
+        {
+            throw new GibPortalException(string.IsNullOrWhiteSpace(msg) ? "GİB e-Fatura Portal taslağı oluşturmadı." : "GİB e-Fatura Portal: " + msg);
+        }
+    }
+
+    public string ServerBaseUrl(GibPortalEnvironment environment)
+    {
+        var uri = environment == GibPortalEnvironment.Production
+            ? EFaturaOptions.ValidateLoginUrl(options.ProductionLoginUrl, "portal.efatura.gov.tr")
+            : EFaturaOptions.ValidateLoginUrl(options.TestLoginUrl, "test.efatura.gov.tr");
+        return uri.AbsoluteUri.TrimEnd('/');
+    }
+
+    public async Task<IReadOnlyList<string>> GetRecipientAliasesAsync(string token, string recipientTaxId, string? invoiceType, CancellationToken ct)
+    {
+        var tur = string.IsNullOrWhiteSpace(invoiceType) ? "SATIS" : invoiceType.Trim().ToUpperInvariant();
+        var body = await GetTextAsync(
+            $"dispatch?cmd=EFATURA_VKN_PK_ETIKET_LISTELE&TOKEN={Uri.EscapeDataString(token)}&vkn={Uri.EscapeDataString(recipientTaxId)}&tur={Uri.EscapeDataString(tur)}",
+            ct);
+        using var doc = ParseJson(body);
+        var aliases = new List<string>();
+        if (doc.RootElement.TryGetProperty("data", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in arr.EnumerateArray())
+            {
+                var alias = Str(item, "aliciAlias");
+                if (!string.IsNullOrWhiteSpace(alias)) aliases.Add(alias.Trim());
+            }
+        }
+        return aliases;
+    }
+
+    public async Task SendApprovedDraftAsync(
+        string token,
+        string recipientTaxId,
+        string recipientTitle,
+        string recipientAlias,
+        string uuid,
+        string? note,
+        CancellationToken ct)
+    {
+        var payload = new[]
+        {
+            new Dictionary<string, object?>
+            {
+                ["no"] = 1,
+                ["unvan"] = recipientTitle,
+                ["vkn"] = recipientTaxId,
+                ["etiket"] = recipientAlias,
+                ["not"] = note ?? string.Empty,
+                ["faturalar"] = new[] { uuid },
+            },
+        };
+
+        var body = await PostFormAsync(
+            $"dispatch?cmd=EFATURAGB_COKLU_FATURA_GONDER&b=chrome&TOKEN={Uri.EscapeDataString(token)}",
+            new Dictionary<string, string>
+            {
+                ["zarfbilgileri"] = JsonSerializer.Serialize(payload),
+            },
+            ct);
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return;
+        }
+
+        // Comet response contains script tags calling parent.updateCometStatus('{...}')
+        var statusMatches = CometStatusRegex().Matches(body);
+        if (statusMatches.Count > 0)
+        {
+            var anySuccess = false;
+            string? firstError = null;
+            foreach (Match m in statusMatches)
+            {
+                var rawArg = UnescapeJsString(m.Groups[1].Value);
+                try
+                {
+                    using var doc = JsonDocument.Parse(rawArg);
+                    var root = doc.RootElement;
+                    if (root.TryGetProperty("success", out var ok) && ok.ValueKind == JsonValueKind.True)
+                    {
+                        anySuccess = true;
+                    }
+                    else if (root.TryGetProperty("hata", out var err) && err.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(err.GetString()))
+                    {
+                        firstError ??= err.GetString();
+                    }
+                }
+                catch (JsonException)
+                {
+                    if (rawArg.Contains("success:true", StringComparison.OrdinalIgnoreCase) || rawArg.Contains("\"success\":true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        anySuccess = true;
+                    }
+                    else
+                    {
+                        firstError ??= rawArg;
+                    }
+                }
+            }
+
+            if (firstError is not null && !anySuccess)
+            {
+                throw new GibPortalException("GİB e-Fatura gönderim hatası: " + firstError);
+            }
+
+            return;
+        }
+
+        var (success, msg, _) = ParseEyeksResponse(body);
+        if (!success && !string.IsNullOrWhiteSpace(msg))
+        {
+            throw new GibPortalException("GİB e-Fatura Portal: " + msg);
+        }
+    }
+
+    public async Task DeleteDraftAsync(string token, string uuid, CancellationToken ct)
+    {
+        var body = await PostFormAsync(
+            $"dispatch?cmd=EFATURAGB_FATURA_SIL&TOKEN={Uri.EscapeDataString(token)}",
+            new Dictionary<string, string>
+            {
+                ["faturaListData"] = JsonSerializer.Serialize(new[] { uuid }),
+            },
+            ct);
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return;
+        }
+
+        var (success, msg, _) = ParseEyeksResponse(body);
+        if (!success)
+        {
+            throw new GibPortalException(string.IsNullOrWhiteSpace(msg) ? "GİB e-Fatura taslağı silinemedi." : "GİB e-Fatura Portal: " + msg);
+        }
+    }
+
     public async Task<IReadOnlyList<EFaturaPortalDocumentRow>> ListIncomingAsync(string token, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var body = await PostFormAsync(
@@ -151,7 +397,7 @@ public sealed partial class EFaturaPortalClient(IHttpClientFactory httpFactory, 
                 ["baslangicTarihi"] = from.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture),
                 ["bitisTarihi"] = to.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture),
                 ["start"] = "0",
-                ["limit"] = "250",
+                ["limit"] = "10000",
             },
             ct);
 
@@ -196,7 +442,25 @@ public sealed partial class EFaturaPortalClient(IHttpClientFactory httpFactory, 
         var path = incoming
             ? $"dispatch?cmd=EFATURAPK_FATURA_GOSTER&TOKEN={Uri.EscapeDataString(token)}&pk_invoiceUuid={Uri.EscapeDataString(uuid)}&pk_tur={Uri.EscapeDataString(docType ?? "TEMELFATURA")}"
             : $"dispatch?cmd=EFATURAGB_FATURA_GOSTER&TOKEN={Uri.EscapeDataString(token)}&faturaUUID={Uri.EscapeDataString(uuid)}&tur={Uri.EscapeDataString(docType ?? "SATIS")}";
-        return await GetTextAsync(path, ct);
+        var html = await GetTextAsync(path, ct);
+        var trimmed = html.TrimStart();
+        if (trimmed.StartsWith('{') && !trimmed.Contains("<html", StringComparison.OrdinalIgnoreCase) && !trimmed.Contains("<table", StringComparison.OrdinalIgnoreCase))
+        {
+            var (success, msg, _) = ParseEyeksResponse(trimmed);
+            if (!success)
+            {
+                throw new GibPortalException(string.IsNullOrWhiteSpace(msg)
+                    ? "GİB e-Fatura Portal bu belgeyi HTML olarak döndürmedi."
+                    : $"GİB e-Fatura Portal: {msg}");
+            }
+        }
+
+        if (!trimmed.Contains('<'))
+        {
+            throw new GibPortalException("GİB e-Fatura Portal geçerli bir HTML belge döndürmedi.");
+        }
+
+        return html;
     }
 
     public async Task<IReadOnlyList<LivePkEntry>> FetchRegisteredInvoiceUsersAsync(string token, CancellationToken ct)
@@ -372,12 +636,15 @@ public sealed partial class EFaturaPortalClient(IHttpClientFactory httpFactory, 
         return result;
     }
 
-    [GeneratedRegex(@"success\s*:\s*(true|false)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"""?success""?\s*:\s*(true|false)", RegexOptions.IgnoreCase)]
     private static partial Regex EyeksSuccessRegex();
 
-    [GeneratedRegex(@"msg\s*:\s*""((?:\\.|[^""])*)""")]
+    [GeneratedRegex(@"""?msg""?\s*:\s*""((?:\\.|[^""])*)""")]
     private static partial Regex EyeksMsgRegex();
 
-    [GeneratedRegex(@"redirect\s*:\s*""((?:\\.|[^""])*)""")]
+    [GeneratedRegex(@"""?redirect""?\s*:\s*""((?:\\.|[^""])*)""")]
     private static partial Regex EyeksRedirectRegex();
+
+    [GeneratedRegex(@"updateCometStatus\(\s*['""]((?:\\.|[^'""])*)['""]\s*\)")]
+    private static partial Regex CometStatusRegex();
 }

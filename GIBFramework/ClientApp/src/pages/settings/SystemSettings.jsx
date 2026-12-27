@@ -252,7 +252,7 @@ export function SystemSettings() {
                   <Check ok={sec.hsts}>HSTS</Check>
                   <Check ok>JWT oturum: {sec.sessionMinutes} dk</Check>
                   <Check ok={!sec.swaggerEnabled || envLabel !== 'Canlı'}>Swagger {sec.swaggerEnabled ? 'açık' : 'kapalı'}</Check>
-                  <Check ok={sec.gibPortalEnabled}>GİB e-Arşiv Portal {sec.gibPortalProduction ? '(canlı)' : '(test)'}</Check>
+                  <Check ok={sec.gibPortalAutomation}>GİB portal bağlantısı {sec.gibPortalAutomation ? 'etkin' : 'kapalı'}</Check>
                 </ul>
                 <div className="d-flex flex-wrap gap-1">
                   {sec.headers.map((h) => <span key={h} className="badge text-bg-light border fw-normal">{h}</span>)}

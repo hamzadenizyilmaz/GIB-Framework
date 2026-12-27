@@ -72,6 +72,12 @@ export function SessionProvider({ children }) {
         await load();
         return result;
       },
+      async loginDemo() {
+        const result = await api.post('/v3/api/auth/demo');
+        storage.clear();
+        await load();
+        return result;
+      },
       logout,
       async selectTenant(tenantId) {
         storage.tenantOverride = tenantId || null;

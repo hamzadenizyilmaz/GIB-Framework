@@ -55,7 +55,7 @@ public sealed partial class TaxOfficeBootstrapWorker(
             await service.ApproveAsync(imported.Stored.Snapshot.Id, clock.TurkeyToday, stoppingToken);
             Log.Loaded(logger, imported.Stored.Records.Count);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
             Log.Failed(logger, ex);
         }

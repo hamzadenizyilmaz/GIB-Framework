@@ -34,21 +34,6 @@ public static class FinancialCalculator
 {
     public static decimal RoundMoney(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
 
-    public static decimal ConvertToTry(decimal amount, string? currency, decimal? exchangeRate)
-    {
-        if (string.IsNullOrWhiteSpace(currency) || string.Equals(currency.Trim(), "TRY", StringComparison.OrdinalIgnoreCase))
-            return RoundMoney(amount);
-
-        var rate = exchangeRate is > 0m ? exchangeRate.Value : 1m;
-        return RoundMoney(amount * rate);
-    }
-
-    public static decimal InvoiceSign(string? typeCode) =>
-        string.Equals(typeCode?.Trim(), "IADE", StringComparison.OrdinalIgnoreCase) ? -1m : 1m;
-
-    public static decimal SignedTryAmount(decimal amount, string? typeCode, string? currency, decimal? exchangeRate) =>
-        RoundMoney(InvoiceSign(typeCode) * ConvertToTry(amount, currency, exchangeRate));
-
     public static (decimal NetAmount, decimal VatAmount) SplitVatInclusive(decimal grossInclVat, decimal vatRate)
     {
         if (grossInclVat <= 0m || vatRate <= 0m)

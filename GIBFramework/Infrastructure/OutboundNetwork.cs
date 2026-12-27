@@ -138,6 +138,28 @@ public sealed partial class OutboundNetwork : IDisposable
     public async Task ConnectWebhookAsync(Socket socket, DnsEndPoint endpoint, CancellationToken ct) =>
         await ConnectAsync(socket, endpoint.Host, endpoint.Port, AllowsWebhook(endpoint.Host), ct);
 
+    /// <summary>Firma yöneticisinin yazdığı API adresleri için: iç ağ, yerel ve bulut üstveri adreslerine bağlanılmaz.</summary>
+    public SocketsHttpHandler PublicOnlyHandler() => new()
+    {
+        AllowAutoRedirect = false,
+        UseProxy = false,
+        UseCookies = false,
+        ConnectCallback = async (connection, ct) =>
+        {
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+            try
+            {
+                await ConnectAsync(socket, connection.DnsEndPoint.Host, connection.DnsEndPoint.Port, allowed: true, ct);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        },
+    };
+
     public async Task ConnectSmtpAsync(Socket socket, string host, int port, CancellationToken ct) =>
         await ConnectAsync(socket, host, port, AllowsSmtp(host), ct);
 

@@ -103,6 +103,7 @@ public sealed class DocumentsArchiveController(
             if (rows.Count(r => r.Source == "Outgoing") > 100)
                 throw new ValidationFailedException("ZIP_LIMIT", "ZIP en fazla 100 giden belge içerebilir. Filtreyi daraltın.", []);
             using var ms = new MemoryStream();
+            var skipped = new List<string>();
             using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
             {
                 var exported = 0;
@@ -117,9 +118,18 @@ public sealed class DocumentsArchiveController(
                         await s.WriteAsync(bytes, ct);
                         exported++;
                     }
-                    catch (Exception)
+                    catch (Exception ex) when (ex is DomainException or NotFoundException or IOException or InvalidOperationException)
                     {
-
+                        skipped.Add($"{r.DocumentNumber ?? r.Id.ToString("N")}: {ex.Message}");
+                    }
+                }
+                if (skipped.Count > 0)
+                {
+                    var errEntry = zip.CreateEntry("eksik-belgeler.txt");
+                    await using var sw = new StreamWriter(errEntry.Open(), Encoding.UTF8);
+                    foreach (var line in skipped)
+                    {
+                        await sw.WriteLineAsync(line);
                     }
                 }
                 if (exported == 0)
@@ -260,13 +270,13 @@ public sealed class DocumentsArchiveController(
             await using var cmd = conn.Command("""
                 SELECT TOP (@take)
                     Id, DocumentNumber, DraftNumber, Ettn, DocumentType, Status,
-                    ISNULL(JSON_VALUE(ContentJson, '$.customer.title'), CustomerTaxId) AS CustomerTitle,
+                    ISNULL(CustomerTitle, CustomerTaxId) AS CustomerTitle,
                     CustomerTaxId, COALESCE(TransmittedAt, SignedAt, CreatedAt) AS DocDate,
                     PayableAmount, Currency, SignedXmlSha256
                   FROM dbo.Invoices
                  WHERE TenantId = @t
                    AND (@signedOnly = 0 OR SignedXmlSha256 IS NOT NULL)
-                   AND (@q IS NULL OR DocumentNumber LIKE @q OR DraftNumber LIKE @q OR JSON_VALUE(ContentJson, '$.customer.title') LIKE @q OR CustomerTaxId LIKE @q OR CAST(Ettn AS nvarchar(50)) LIKE @q)
+                   AND (@q IS NULL OR DocumentNumber LIKE @q OR DraftNumber LIKE @q OR CustomerTitle LIKE @q OR CustomerTaxId LIKE @q OR CAST(Ettn AS nvarchar(50)) LIKE @q)
                    AND (@from IS NULL OR COALESCE(TransmittedAt, SignedAt, CreatedAt) >= @from)
                    AND (@to IS NULL OR COALESCE(TransmittedAt, SignedAt, CreatedAt) < @to)
                  ORDER BY DocDate DESC, Id DESC

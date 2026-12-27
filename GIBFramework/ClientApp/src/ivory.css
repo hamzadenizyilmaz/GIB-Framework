@@ -187,9 +187,13 @@ h1, h2, h3, h4, h5, h6 { font-family: var(--ivory-heading); }
 .ivory-chart-scroll { overflow-x: auto; }
 .ivory-chart-scroll svg { min-width: 25rem; }
 .invoice-totals .table-primary > * { --bs-table-bg: var(--ivory-rose); --bs-table-color: var(--app-ink); }
-.invoice-actions { display: grid; gap: 14px; }
-.invoice-actions h2 { color: var(--app-muted); font: 650 .78rem var(--ivory-font); text-transform: uppercase; margin-bottom: 8px; }
-@media (min-width: 992px) { .invoice-actions { grid-template-columns: minmax(0, 1.9fr) minmax(220px, .9fr); align-items: start; } }
+.invoice-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px 24px; }
+.invoice-actions h2 { color: var(--app-muted); font: 650 .72rem var(--ivory-font); letter-spacing: .04em; text-transform: uppercase; margin-bottom: 6px; }
+.invoice-actions .invoice-workflow { min-width: 180px; }
+@media (min-width: 992px) {
+  .invoice-actions { align-items: center; }
+  .invoice-actions .invoice-workflow { border-left: 1px solid var(--app-line); padding-left: 20px; }
+}
 @media (min-width: 1200px) {
   .invoice-filters { grid-template-columns: 1.8fr 1fr .9fr 1fr 1fr 1.05fr; }
   .invoice-filters > :first-child { grid-column: auto; }
@@ -384,6 +388,15 @@ h1, h2, h3, h4, h5, h6 { font-family: var(--ivory-heading); }
 .login-submit { display: flex; width: 100%; height: 52px; margin-top: 35px; background: var(--ivory-forest); color: #fff; }
 .login-submit:hover, .login-submit:focus { background: #132b27; color: #fff; }
 .login-submit:disabled { background: var(--ivory-forest); color: #fff; }
+.login-demo { margin-bottom: 30px; padding-bottom: 28px; border-bottom: 1px solid var(--ivory-input-border); }
+.login-demo h2 { font-size: 1.45rem; font-weight: 700; margin-bottom: 5px; }
+.login-demo p { color: var(--app-muted); font-size: .92rem; margin-bottom: 18px; }
+.login-demo .login-submit { margin-top: 0; }
+.login-demo small { display: block; margin-top: 10px; color: var(--app-muted); font-size: .78rem; }
+.login-demo ~ .login-title { font-size: 1.15rem; }
+.login-demo ~ .login-subtitle { margin-bottom: 18px; }
+.login-demo ~ .login-submit { margin-top: 20px; color: var(--ivory-forest); background: none; border: 1px solid var(--ivory-forest); }
+.login-demo ~ .login-submit .ivory-icon { filter: none; }
 .login-forgot { display: block; margin: 14px 0 0 auto; color: var(--ivory-danger); background: none; border: 0; padding: 0; font-weight: 600; }
 .login-forgot:hover { text-decoration: underline; }
 .login-copyright { display: block; margin-top: 23px; color: var(--app-muted); font-size: .75rem; }

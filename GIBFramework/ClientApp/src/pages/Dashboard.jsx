@@ -118,7 +118,7 @@ export function Dashboard() {
       canRead ? api.get('/v3/api/invoices/overview') : null,
       canRead ? api.get('/v3/api/invoices/page?take=8') : null,
       api.get('/v3/api/certificates/current').then((c) => (c?.configured === false ? null : c)).catch(() => null),
-      session.can('GibPortal') && tenantId ? api.get('/v3/api/gib-portal/status').catch(() => null) : null,
+      session.permissions.portalEnabled && session.can('GibPortal') && tenantId ? api.get('/v3/api/gib-portal/status').catch(() => null) : null,
       api.get('/v3/api/locations/status').catch(() => null),
     ]);
     return { groups, invoices: page?.items || null, cert, portal, locations };
@@ -218,7 +218,7 @@ export function Dashboard() {
                   )}
                 </Card>
               )}
-              <Card title="İmza sertifikası" icon="patch-check">
+              <Card title="E-İmza / Mali Mühür" icon="patch-check">
                 {data?.cert ? (
                   <>
                     <div className="small mono mb-2">{data.cert.subject}</div>
@@ -227,8 +227,14 @@ export function Dashboard() {
                       <div className={`progress-bar ${data.cert.daysLeft <= 30 ? 'bg-danger' : data.cert.daysLeft <= 90 ? 'bg-warning' : 'bg-success'}`}
                         style={{ width: `${Math.max(2, Math.min(100, data.cert.daysLeft / 3.65))}%` }}>{data.cert.daysLeft} gün</div>
                     </div>
+                    <Link className="btn btn-sm btn-outline-primary btn-pill px-3 mt-3" to="/settings/certificate">E-İmza yönet</Link>
                   </>
-                ) : <p className="small text-body-secondary mb-0">Sertifika bilgisi alınamadı.</p>}
+                ) : (
+                  <div className="d-flex justify-content-between align-items-center">
+                    <span className="badge text-bg-secondary">Bağlı değil</span>
+                    <Link className="btn btn-sm btn-primary btn-pill px-3" to="/settings/certificate">Bağlan</Link>
+                  </div>
+                )}
               </Card>
               {data?.locations && (
                 <Card title="Adres verisi" icon="geo-alt" actions={<span className="badge text-bg-primary source-badge">TKGM</span>}>

@@ -78,6 +78,9 @@ app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<SecurityShieldMiddleware>();
+app.UseWhen(
+    context => context.Request.Path.StartsWithSegments("/v3/api", StringComparison.OrdinalIgnoreCase),
+    api => api.UseStatusCodePages(pages => ApiProblem.WriteForStatusAsync(pages.HttpContext)));
 
 if (!app.Environment.IsDevelopment())
 {
@@ -149,11 +152,15 @@ app.Use(async (context, next) =>
     context.Response.Headers.CacheControl = "no-store";
     if (!context.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
     {
-        const string title = "Bu IP adresinden erişime izin verilmiyor.";
+        var problem = ApiProblem.Create(context, StatusCodes.Status403Forbidden, "IP_ACCESS_DENIED", "Bu IP adresinden erişime izin verilmiyor.");
         if (context.Request.Path.StartsWithSegments("/v3/api/hooks", StringComparison.OrdinalIgnoreCase))
-            await context.Response.WriteAsJsonAsync(new { code = "IP_ACCESS_DENIED", title, clientIp = checkedIp, reason = rejection, correlationId });
-        else
-            await context.Response.WriteAsJsonAsync(new { code = "IP_ACCESS_DENIED", title });
+        {
+            // Eklenti kurulumunu yapan kişi hangi adresin engellendiğini görebilmelidir.
+            problem.Extensions["clientIp"] = checkedIp;
+            problem.Extensions["reason"] = rejection;
+        }
+
+        await ApiProblem.WriteAsync(context, problem);
         return;
     }
 
@@ -211,9 +218,7 @@ app.Use(async (context, next) =>
     if (database.Configured && !database.Ready && !context.Request.Path.Equals(new PathString("/v3/api/install"), StringComparison.OrdinalIgnoreCase)
         && (context.Request.Path.StartsWithSegments("/v3/api") || context.Request.Path.StartsWithSegments("/f")))
     {
-        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-        context.Response.Headers.CacheControl = "no-store";
-        await context.Response.WriteAsJsonAsync(new { code = "DATABASE_NOT_READY", title = "Veritabanı başlangıç işlemi tamamlanmadı." }, context.RequestAborted);
+        await ApiProblem.WriteAsync(context, StatusCodes.Status503ServiceUnavailable, "DATABASE_NOT_READY", "Veritabanı başlangıç işlemi tamamlanmadı.");
         return;
     }
     await next(context);

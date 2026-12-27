@@ -51,6 +51,8 @@ public sealed class CargoService(
     {
         var now = clock.UtcNow;
         var definitions = await catalog.GetAllAsync(ct);
+        // Kargo ekranını ilk kez aynı anda açan kullanıcılar aynı taşıyıcıyı iki kez eklemesin.
+        await using var gate = await connections.AcquireTenantLockAsync(tenantId, "cargo-carriers", ct, waitMilliseconds: 15000);
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
 
         await using (var del = conn.Command("""
@@ -93,7 +95,15 @@ public sealed class CargoService(
         var list = await ReadCarriersAsync(conn, tenantId, ct);
         foreach (var carrier in list.Where(c => c.TaxId is { Length: 10 }))
         {
-            var customer = new Customer
+            // Var olan cari kart kullanıcının verisidir; adresi, e-postası ve etiketi eşitleme sırasında ezilmez.
+            var customer = await customers.GetByTaxIdAsync(tenantId, carrier.TaxId!, ct);
+            if (customer is not null)
+            {
+                await LinkAsync(customer.Id, carrier.Id);
+                continue;
+            }
+
+            customer = new Customer
             {
                 Id = carrier.SyncedCustomerId ?? Guid.CreateVersion7(now),
                 TenantId = tenantId,
@@ -102,7 +112,7 @@ public sealed class CargoService(
                 Regime = BookkeepingRegime.Bilanco,
                 TaxOffice = carrier.TaxOffice,
                 Country = "Türkiye",
-                IsEFaturaRegistered = true,
+                IsEFaturaRegistered = false,
                 Notes = $"Kargo Taşıyıcı Firması ({carrier.BrandName})",
                 IsActive = true,
                 CreatedBy = actor,
@@ -110,8 +120,13 @@ public sealed class CargoService(
                 UpdatedAt = now,
             };
             await customers.UpsertAsync(customer, ct);
+            await LinkAsync(customer.Id, carrier.Id);
+        }
+
+        async Task LinkAsync(Guid customerId, Guid carrierId)
+        {
             await using var link = conn.Command("UPDATE dbo.CargoCarriers SET SyncedCustomerId = @cid WHERE Id = @id AND TenantId = @t");
-            await link.With("@cid", customer.Id).With("@id", carrier.Id).With("@t", tenantId).ExecuteNonQueryAsync(ct);
+            await link.With("@cid", customerId).With("@id", carrierId).With("@t", tenantId).ExecuteNonQueryAsync(ct);
         }
     }
 
@@ -121,6 +136,14 @@ public sealed class CargoService(
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
         return await ReadCarriersAsync(conn, tenantId, ct);
     }
+
+    private static bool IsHttps(string url) =>
+        Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0;
+
+    private static bool SameHost(string? left, string? right) =>
+        string.IsNullOrWhiteSpace(left) ? string.IsNullOrWhiteSpace(right)
+            : Uri.TryCreate(left.Trim(), UriKind.Absolute, out var a) && Uri.TryCreate(right?.Trim(), UriKind.Absolute, out var b)
+                && string.Equals(a.Authority, b.Authority, StringComparison.OrdinalIgnoreCase);
 
     private static async Task NormalizeDefaultAsync(SqlConnection conn, Guid tenantId, SqlTransaction? tx, CancellationToken ct)
     {
@@ -148,6 +171,14 @@ public sealed class CargoService(
             throw new ValidationFailedException("CARGO_CARRIER_EXCLUDED", $"'{code}' kargo firması sistemden kaldırılmıştır ve yapılandırılamaz.", []);
 
         await EnsureCarriersSeededAsync(tenantId, actor, syncCustomers: false, ct);
+        if (await FindCarrierAsync(tenantId, code, ct) is null)
+            throw new NotFoundException("Kargo firması bulunamadı.");
+        if (!string.IsNullOrWhiteSpace(req.ApiBaseUrl) && !IsHttps(req.ApiBaseUrl))
+            throw new ValidationFailedException("INVALID_URL", "Kargo API adresi kullanıcı bilgisi içermeyen bir HTTPS adresi olmalıdır.", []);
+        var (stored, storedUrl, _) = await GetCarrierFullCredentialsAsync(tenantId, code, ct);
+        if (!SameHost(storedUrl, req.ApiBaseUrl)
+            && ((stored.ApiKey is not null && string.IsNullOrWhiteSpace(req.ApiKey)) || (stored.ApiSecret is not null && string.IsNullOrWhiteSpace(req.ApiSecret))))
+            throw new ValidationFailedException("PROFILE_HOST_SECRET_RESET_REQUIRED", "Kargo API adresi değişti. API anahtarını ve parolayı yeniden girin.", []);
         var now = clock.UtcNow;
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
         await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
@@ -254,6 +285,14 @@ public sealed class CargoService(
 
         await EnsureCarriersSeededAsync(tenantId, actor, syncCustomers: false, ct);
         var (creds, savedUrl, savedAcc) = await GetCarrierFullCredentialsAsync(tenantId, code, ct);
+
+        if (!string.IsNullOrWhiteSpace(overrideReq?.ApiBaseUrl))
+        {
+            if (!IsHttps(overrideReq.ApiBaseUrl))
+                return new CarrierResourcesResult(false, "none", [], "Kargo API adresi kullanıcı bilgisi içermeyen bir HTTPS adresi olmalıdır.");
+            // Henüz kaydedilmemiş bir adrese kayıtlı anahtar gönderilmez.
+            if (!SameHost(savedUrl, overrideReq.ApiBaseUrl)) creds = (null, null);
+        }
 
         var effectiveUrl = !string.IsNullOrWhiteSpace(overrideReq?.ApiBaseUrl) ? overrideReq.ApiBaseUrl.Trim() : savedUrl;
         var effectiveAcc = !string.IsNullOrWhiteSpace(overrideReq?.AccountCode) ? overrideReq.AccountCode.Trim() : savedAcc;
@@ -570,14 +609,16 @@ public sealed class CargoService(
                    ProviderError = NULL,
                    TrackingHistoryJson = @h,
                    UpdatedAt = @at
-             WHERE Id = @id AND TenantId = @t;
+             WHERE Id = @id AND TenantId = @t AND Status = N'Taslak';
             """);
-        await cmd.With("@cc", confirm.CarrierCode).With("@cn", confirm.CarrierName).With("@trk", confirm.TrackingNumber)
+        var changed = await cmd.With("@cc", confirm.CarrierCode).With("@cn", confirm.CarrierName).With("@trk", confirm.TrackingNumber)
             .With("@brk", confirm.Barcode).With("@lurl", confirm.LabelUrl).WithMax("@lb64", labelB64)
             .With("@st", nextStatus).With("@rst", confirm.RemoteStatus).With("@fp", finalPrice).With("@cp", confirm.ConfirmedPrice)
             .WithMax("@h", JsonDefaults.Serialize(history)).With("@at", now).With("@id", id).With("@t", tenantId)
             .ExecuteNonQueryAsync(ct);
 
+        // Aynı anda gelen ikinci onay gideri ikinci kez yazmaz.
+        if (changed == 0) return await GetShipmentAsync(tenantId, id, ct);
         if (finalPrice > 0)
         {
             await RecordCargoLedgerEntryAsync(conn, tenantId, id, confirm.CarrierName ?? current.CarrierName,
@@ -1013,7 +1054,7 @@ public sealed class CargoService(
                 smsSent = true;
                 notes.Add($"Alıcıya SMS gönderildi ({smsPhone})");
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Kargo SMS bildirimi gönderilemedi ({ShipmentId}).", shipment.Id);
                 notes.Add($"SMS gönderilemedi: {ex.Message}");
@@ -1063,7 +1104,7 @@ public sealed class CargoService(
                 emailSent = true;
                 notes.Add($"Alıcıya e-posta gönderildi ({email})");
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Kargo e-posta bildirimi gönderilemedi ({ShipmentId}).", shipment.Id);
                 notes.Add($"E-posta gönderilemedi: {ex.Message}");

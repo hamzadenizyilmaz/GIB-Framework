@@ -3,6 +3,7 @@ using System.Text;
 using System.Xml;
 using System.Xml.Schema;
 using GIBFramework.DAL;
+using GIBFramework.DAL.GibPortal;
 using GIBFramework.DAL.Tenants;
 using GIBFramework.Infrastructure.GibPortal;
 using GIBFramework.Models.Audit;
@@ -19,7 +20,9 @@ public sealed record GibPortalStatus(
     string? PortalTitle,
     string? PortalUserCode,
     DateTimeOffset? ConnectedAt,
-    bool ProductionAllowed);
+    bool ProductionAllowed,
+    string? ConnectedBy = null,
+    string? ConnectedByName = null);
 
 public sealed record GibPortalDraftResult(Guid Ettn, string? PortalDocumentNumber, GibPortalEnvironment Environment);
 
@@ -30,6 +33,7 @@ public sealed record GibPortalTestUser(string UserCode, string Password);
 public sealed class GibPortalService(
     GibPortalClient client,
     GibPortalSessionStore sessions,
+    GibPortalCredentialRepository credentials,
     GibPortalOptions options,
     InvoiceService invoices,
     ITenantRepository tenants,
@@ -38,18 +42,62 @@ public sealed class GibPortalService(
     IEvidenceVault vault,
     IAuditTrail audit,
     ITenantContext context,
+    IHttpContextAccessor httpContextAccessor,
     IClock clock,
-    SqlConnectionFactory connections,
-    ReadinessCheck readiness,
-    IHostEnvironment host)
+    SqlConnectionFactory connections)
 {
     public const string ProviderReference = "GIB-EARSIV-PORTAL";
 
     public GibPortalStatus Status()
     {
-        var current = sessions.Get(context.RequireTenant(), context.RequireUser());
+        var current = sessions.Get(context.RequireTenant());
         var s = current?.Session;
-        return new GibPortalStatus(s is not null, s?.Environment, s?.PortalTaxId, s?.PortalTitle, s?.PortalUserCodeMasked, s?.ConnectedAt, options.AllowProduction);
+        return new GibPortalStatus(
+            s is not null,
+            s?.Environment,
+            s?.PortalTaxId,
+            s?.PortalTitle,
+            s?.PortalUserCodeMasked,
+            s?.ConnectedAt,
+            options.AllowProduction,
+            s?.ConnectedBy ?? s?.OwnerUserId,
+            s?.ConnectedByName);
+    }
+
+    public async Task<GibPortalStatus> StatusAsync(CancellationToken ct)
+    {
+        var tenantId = context.RequireTenant();
+        var current = sessions.Get(tenantId);
+        if (current is not null)
+        {
+            var s = current.Value.Session;
+            return new GibPortalStatus(
+                true, s.Environment, s.PortalTaxId, s.PortalTitle, s.PortalUserCodeMasked, s.ConnectedAt,
+                options.AllowProduction, s.ConnectedBy ?? s.OwnerUserId, s.ConnectedByName);
+        }
+
+        var stored = await credentials.GetAsync(tenantId, GibPortalCredentialRepository.ChannelEArsiv, ct);
+        if (stored is null)
+        {
+            return new GibPortalStatus(false, null, null, null, null, null, options.AllowProduction);
+        }
+
+        var hydrated = ToSession(stored);
+        if (!string.IsNullOrEmpty(stored.Token))
+        {
+            sessions.Save(hydrated, stored.Token);
+        }
+
+        return new GibPortalStatus(
+            true,
+            hydrated.Environment,
+            hydrated.PortalTaxId,
+            hydrated.PortalTitle,
+            hydrated.PortalUserCodeMasked,
+            hydrated.ConnectedAt,
+            options.AllowProduction,
+            hydrated.ConnectedBy,
+            hydrated.ConnectedByName);
     }
 
     public async Task<GibPortalTestUser> SuggestTestUserAsync(CancellationToken ct)
@@ -79,11 +127,6 @@ public sealed class GibPortalService(
         if (environment == GibPortalEnvironment.Production && !options.AllowProduction)
         {
             throw new ForbiddenOperationException("GIB_PORTAL_PRODUCTION_DISABLED", "Canlı GİB portal bağlantısı kapalı (GibPortal:AllowProduction=false). Yönetici açmadan yalnızca test portalı kullanılabilir.");
-        }
-        if (environment == GibPortalEnvironment.Production
-            && (host.IsDevelopment() || host.IsEnvironment("Demo") || !(await readiness.CheckAsync(ct)).Ready))
-        {
-            throw new ProviderUnavailableException("Canlı GİB portalı için üretim hazırlık denetimi tamamlanmalıdır.");
         }
 
         if (string.IsNullOrWhiteSpace(userCode) || string.IsNullOrEmpty(password))
@@ -116,37 +159,68 @@ public sealed class GibPortalService(
         }
 
         var title = string.IsNullOrWhiteSpace(info.Title) ? $"{info.FirstName} {info.LastName}".Trim() : info.Title;
-        sessions.Save(new GibPortalSession(tenantId, userId, environment, Mask(userCode), info.TaxId, title, clock.UtcNow), token);
-        await AuditAsync("GIB_PORTAL_CONNECTED", tenantId.ToString(), "Success", new { environment, user = Mask(userCode), portalTaxId = info.TaxId }, null, ct);
-        return Status();
+        var cleanUserCode = userCode.Trim();
+        var now = clock.UtcNow;
+        var actorName = httpContextAccessor.HttpContext?.User.Identity?.Name;
+
+        // Aynı firma için önceki bir e-Arşiv bağlantısı varsa kapatılıp DB'den silinir ve yenisi kaydedilir (max 1 kayıt).
+        if (sessions.Get(tenantId) is { } previous)
+        {
+            sessions.Remove(tenantId);
+            await client.LogoutAsync(previous.Session.Environment, previous.Token, ct);
+        }
+
+        await credentials.ReplaceAsync(new StoredPortalCredentialSave(
+            TenantId: tenantId,
+            Channel: GibPortalCredentialRepository.ChannelEArsiv,
+            Environment: environment,
+            UserCode: cleanUserCode,
+            Password: password,
+            Token: token,
+            PortalTaxId: info.TaxId,
+            PortalTitle: title,
+            ConnectedBy: userId,
+            ConnectedByName: actorName,
+            ConnectedAt: now), ct);
+
+        sessions.Save(new GibPortalSession(tenantId, userId, environment, cleanUserCode, info.TaxId, title, now, userId, actorName), token);
+        await AuditAsync("GIB_PORTAL_CONNECTED", tenantId.ToString(), "Success", new { environment, user = Mask(cleanUserCode), portalTaxId = info.TaxId, connectedBy = userId, connectedAt = now }, null, ct);
+        return await StatusAsync(ct);
     }
 
     public async Task DisconnectAsync(CancellationToken ct)
     {
         var tenantId = context.RequireTenant();
-        var userId = context.RequireUser();
-        if (sessions.Get(tenantId, userId) is { } current)
+        GibPortalEnvironment? env = null;
+        if (sessions.Get(tenantId) is { } current)
         {
-            sessions.Remove(tenantId, userId);
+            env = current.Session.Environment;
+            sessions.Remove(tenantId);
             await client.LogoutAsync(current.Session.Environment, current.Token, ct);
-            await AuditAsync("GIB_PORTAL_DISCONNECTED", tenantId.ToString(), "Success", new { current.Session.Environment }, null, ct);
+        }
+        else if (await credentials.GetAsync(tenantId, GibPortalCredentialRepository.ChannelEArsiv, ct) is { } stored)
+        {
+            env = stored.Environment;
+            if (!string.IsNullOrEmpty(stored.Token))
+            {
+                await client.LogoutAsync(stored.Environment, stored.Token, ct);
+            }
+        }
+
+        await credentials.DeleteAsync(tenantId, GibPortalCredentialRepository.ChannelEArsiv, ct);
+        if (env is not null)
+        {
+            await AuditAsync("GIB_PORTAL_DISCONNECTED", tenantId.ToString(), "Success", new { Environment = env }, null, ct);
         }
     }
 
-    public async Task<GibPortalRecipient> LookupRecipientAsync(string taxId, CancellationToken ct)
-    {
-        var (session, token) = RequireSession();
-        return await Call(session, () => client.GetRecipientAsync(session.Environment, token, taxId, ct));
-    }
+    public async Task<GibPortalRecipient> LookupRecipientAsync(string taxId, CancellationToken ct) =>
+        await WithSessionAsync((s, tok) => client.GetRecipientAsync(s.Environment, tok, taxId, ct), ct);
 
     public async Task<GibPortalDraftResult> CreateDraftAsync(Guid invoiceId, CancellationToken ct)
     {
-        var (session, token) = RequireSession();
+        var (session, _) = await RequireSessionAsync(ct);
         await using var invoiceLock = await connections.AcquireTenantLockAsync(session.TenantId, $"invoice-sign:{invoiceId:N}", ct);
-        if (session.Environment == GibPortalEnvironment.Test && !host.IsDevelopment() && !host.IsEnvironment("Demo"))
-        {
-            throw new ForbiddenOperationException("GIB_PORTAL_TEST_ISSUANCE_DISABLED", "Bu ortamda test portalı üzerinden yerel fatura düzenlenemez.");
-        }
 
         var invoice = await invoices.GetAsync(invoiceId, ct);
         if (invoice.Status != DocumentStatus.Approved)
@@ -186,12 +260,12 @@ public sealed class GibPortalService(
         }
         else
         {
-            var before = (await Call(session, () => client.ListDraftsAsync(session.Environment, token, day, day, ct))).Select(r => r.Ettn).ToArray();
+            var before = (await WithSessionAsync((s, tok) => client.ListDraftsAsync(s.Environment, tok, day, day, ct), ct)).Select(r => r.Ettn).ToArray();
             attempt = new PortalDraftAttempt(session.Environment, session.PortalTaxId, before);
             await vault.StoreAsync(invoice.TenantId, invoice.Id, day.Year, "gib-portal-draft-requested",
                 [new EvidenceItem("attempt.json", "application/json", JsonDefaults.SerializeToUtf8(attempt, indented: false))],
                 RetentionClass.SpecialIntegratorLog, ct);
-            returnedEttn = await Call(session, () => client.CreateDraftAsync(session.Environment, token, draft, ct));
+            returnedEttn = await WithSessionAsync((s, tok) => client.CreateDraftAsync(s.Environment, tok, draft, ct), ct);
             if (returnedEttn is { } received)
             {
                 using var evidenceDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -210,7 +284,7 @@ public sealed class GibPortalService(
                 await Task.Delay(TimeSpan.FromMilliseconds(750 * poll), ct);
             }
 
-            var matches = (await Call(session, () => client.ListDraftsAsync(session.Environment, token, day, day, ct)))
+            var matches = (await WithSessionAsync((s, tok) => client.ListDraftsAsync(s.Environment, tok, day, day, ct), ct))
                 .Where(r => Guid.TryParse(r.Ettn, out var actual) && actual != Guid.Empty && !known.Contains(actual) && r.IsDated(day)
                     && (returnedEttn is { } expected
                         ? expected == actual
@@ -228,20 +302,35 @@ public sealed class GibPortalService(
         {
             throw new ConflictException("GIB_PORTAL_DRAFT_RECONCILIATION", "GİB henüz bu faturaya ait taslağı listelemedi. Aynı portal hesabıyla taslak durumunu tekrar kontrol edin.");
         }
+        var draftItems = new List<EvidenceItem>
+        {
+            new("portal-draft-request.json", "application/json", JsonDefaults.SerializeToUtf8(draft, indented: true)),
+            new("portal-draft-row.json", "application/json", Encoding.UTF8.GetBytes(created.Raw.GetRawText())),
+        };
+        try
+        {
+            var draftHtml = await WithSessionAsync((s, tok) => client.GetHtmlAsync(s.Environment, tok, created.Ettn, approved: false, ct), ct);
+            if (!string.IsNullOrWhiteSpace(draftHtml))
+            {
+                draftItems.Add(new EvidenceItem("invoice.html", "text/html", Encoding.UTF8.GetBytes(draftHtml)));
+            }
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Best-effort draft HTML capture; live GetHtmlAsync remains available as fallback.
+        }
+
         await vault.StoreAsync(invoice.TenantId, invoice.Id, invoice.IssueDate.Year, "gib-portal-draft",
-            [
-                new EvidenceItem("portal-draft-request.json", "application/json", JsonDefaults.SerializeToUtf8(draft, indented: true)),
-                new EvidenceItem("portal-draft-row.json", "application/json", Encoding.UTF8.GetBytes(created.Raw.GetRawText())),
-            ],
+            draftItems,
             RetentionClass.SpecialIntegratorLog, ct);
-        await invoices.BeginExternalIssuanceAsync(invoice.Id, IssuanceChannel.GibPortal, session.Environment, ettn,
+        await invoices.BeginExternalIssuanceAsync(invoice.Id, IssuanceChannel.GibPortal, session.Environment, ettn, created.DocumentNumber,
             $"GİB e-Arşiv Portal ({session.Environment}) taslağı: {created.Ettn}", new { session.Environment, created.Ettn, created.DocumentNumber }, ct);
         return new GibPortalDraftResult(ettn, created.DocumentNumber, session.Environment);
     }
 
     public async Task<GibPortalSmsResult> SendSmsAsync(Guid invoiceId, CancellationToken ct)
     {
-        var (session, token) = RequireSession();
+        var (session, _) = await RequireSessionAsync(ct);
         await using var invoiceLock = await connections.AcquireTenantLockAsync(session.TenantId, $"invoice-sign:{invoiceId:N}", ct);
         var invoice = await RequirePortalInvoiceAsync(invoiceId, session, ct);
         if (session.Environment == GibPortalEnvironment.Test)
@@ -253,8 +342,8 @@ public sealed class GibPortalService(
             throw new ConflictException("GIB_PORTAL_RECONCILIATION", "Önceki imza işlemi için GİB durumunu doğrulayın.");
         }
 
-        var phone = await Call(session, () => client.GetPhoneAsync(session.Environment, token, ct));
-        var oid = await Call(session, () => client.SendSmsAsync(session.Environment, token, phone, ct));
+        var phone = await WithSessionAsync((s, tok) => client.GetPhoneAsync(s.Environment, tok, ct), ct);
+        var oid = await WithSessionAsync((s, tok) => client.SendSmsAsync(s.Environment, tok, phone, ct), ct);
         sessions.SavePendingSms(session, invoice.Id, invoice.Uuid, oid);
         await AuditAsync("GIB_PORTAL_SMS_SENT", invoice.Id.ToString(), "Success", new { phone = MaskPhone(phone) }, null, ct);
         return new GibPortalSmsResult(MaskPhone(phone), 5);
@@ -262,11 +351,11 @@ public sealed class GibPortalService(
 
     public async Task<Invoice> SignAsync(Guid invoiceId, string? smsCode, CancellationToken ct)
     {
-        var (session, token) = RequireSession();
+        var (session, _) = await RequireSessionAsync(ct);
         await using var invoiceLock = await connections.AcquireTenantLockAsync(session.TenantId, $"invoice-sign:{invoiceId:N}", ct);
         var invoice = await RequirePortalInvoiceAsync(invoiceId, session, ct);
         var ettn = invoice.Uuid.ToString("D");
-        var row = await FindRowAsync(session, token, invoice, ettn, ct)
+        var row = await FindRowAsync(invoice, ettn, ct)
             ?? throw new NotFoundException("Taslak GİB portalında bulunamadı (silinmiş olabilir).");
 
         if (!row.IsApproved)
@@ -286,7 +375,7 @@ public sealed class GibPortalService(
                 var oid = sessions.GetPendingSms(session, invoice.Id, invoice.Uuid)
                     ?? throw new DomainException("GIB_PORTAL_SMS_EXPIRED", "SMS kodu isteği bulunamadı veya süresi doldu; yeniden kod isteyin.");
                 await invoices.SetPortalSignatureRequestedAsync(invoice.Id, requested: true, ct);
-                if (!await Call(session, () => client.VerifySmsAndSignAsync(session.Environment, token, smsCode, oid, [row], ct)))
+                if (!await WithSessionAsync((s, tok) => client.VerifySmsAndSignAsync(s.Environment, tok, smsCode, oid, [row], ct), ct))
                 {
                     using var rejectionDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                     await invoices.SetPortalSignatureRequestedAsync(invoice.Id, requested: false, rejectionDeadline.Token);
@@ -298,10 +387,40 @@ public sealed class GibPortalService(
             else
             {
                 await invoices.SetPortalSignatureRequestedAsync(invoice.Id, requested: true, ct);
-                await Call(session, () => client.SignWithHsmAsync(session.Environment, token, [row], ct));
+                try
+                {
+                    await WithSessionAsync(async (s, tok) => { await client.SignWithHsmAsync(s.Environment, tok, [row], ct); return true; }, ct);
+                }
+                catch (ValidationFailedException ex)
+                {
+                    using var rejectionDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    await invoices.SetPortalSignatureRequestedAsync(invoice.Id, requested: false, rejectionDeadline.Token);
+                    if (ex.Message.Contains("yetkiniz yok", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new ForbiddenOperationException(
+                            "GIB_PORTAL_TEST_SIGN_RESTRICTED",
+                            "GİB e-Arşiv Test Portalı test kullanıcılarına (333333xx) HSM/SMS ile imzalama yetkisi vermiyor (GİB yanıtı: 'Bu işlem için yetkiniz yok'). Faturanız GİB Portal'da imzasız taslak olarak oluşturuldu ve resmî GİB ETTN/belge no alındı; imzalama işlemi canlı GİB Portal hesabında SMS onay kodu ile tamamlanır.");
+                    }
+
+                    throw;
+                }
             }
 
-            row = await FindRowAsync(session, token, invoice, ettn, ct);
+            row = null;
+            for (var poll = 0; poll < 4; poll++)
+            {
+                if (poll > 0)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(600 * poll), ct);
+                }
+
+                row = await FindRowAsync(invoice, ettn, ct);
+                if (row is { IsApproved: true })
+                {
+                    break;
+                }
+            }
+
             if (row is not { IsApproved: true })
             {
                 throw new GibPortalException("İmza isteği gönderildi ancak belge GİB portalında henüz 'Onaylandı' görünmüyor; birkaç saniye sonra tekrar deneyin.");
@@ -313,7 +432,7 @@ public sealed class GibPortalService(
             await invoices.MarkPortalApprovalAsync(invoice.Id, row.DocumentNumber, deadline.Token);
         }
 
-        var zip = await Call(session, () => client.DownloadZipAsync(session.Environment, token, ettn, ct));
+        var zip = await WithSessionAsync((s, tok) => client.DownloadZipAsync(s.Environment, tok, ettn, ct), ct);
         var items = new List<EvidenceItem>
         {
             new("gib-portal.zip", "application/zip", zip),
@@ -360,7 +479,7 @@ public sealed class GibPortalService(
         {
             try
             {
-                var portalHtml = await Call(session, () => client.GetHtmlAsync(session.Environment, token, ettn, approved: true, ct));
+                var portalHtml = await WithSessionAsync((s, tok) => client.GetHtmlAsync(s.Environment, tok, ettn, approved: true, ct), ct);
                 if (!string.IsNullOrWhiteSpace(portalHtml))
                 {
                     html = Encoding.UTF8.GetBytes(portalHtml);
@@ -397,53 +516,82 @@ public sealed class GibPortalService(
     public async Task<IReadOnlyList<GibPortalDocumentRow>> ListDocumentsAsync(DateOnly from, DateOnly to, CancellationToken ct)
     {
         ValidateRange(from, to);
-        var (session, token) = RequireSession();
-        return await ListChunkedAsync(
+        return await WithSessionAsync((session, token) => ListChunkedAsync(
             from,
             to,
-            (start, end, tokenCt) => Call(session, () => client.ListDraftsAsync(session.Environment, token, start, end, tokenCt)),
+            maxChunkSpanDays: 6,
+            sequential: session.Environment == GibPortalEnvironment.Production,
+            (start, end, tokenCt) => client.ListDraftsAsync(session.Environment, token, start, end, tokenCt),
             row => row.Ettn,
-            ct);
+            ct), ct);
     }
 
     public async Task<IReadOnlyList<System.Text.Json.JsonElement>> ListIssuedToMeAsync(DateOnly from, DateOnly to, CancellationToken ct)
     {
         ValidateRange(from, to);
-        var (session, token) = RequireSession();
-        return await ListChunkedAsync(
+        return await WithSessionAsync((session, token) => ListChunkedAsync(
             from,
             to,
-            (start, end, tokenCt) => Call(session, () => client.ListIssuedToMeAsync(session.Environment, token, start, end, tokenCt)),
-            row => row.ValueKind == System.Text.Json.JsonValueKind.Object && row.TryGetProperty("ettn", out var prop)
-                ? prop.GetString()
-                : row.GetRawText(),
-            ct);
+            maxChunkSpanDays: 6,
+            sequential: session.Environment == GibPortalEnvironment.Production,
+            (start, end, tokenCt) => client.ListIssuedToMeAsync(session.Environment, token, start, end, tokenCt),
+            row =>
+            {
+                if (row.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    foreach (var k in new[] { "ettn", "faturaUuid", "belgeNumarasi", "faturaNo" })
+                    {
+                        if (row.TryGetProperty(k, out var prop) && prop.ValueKind == System.Text.Json.JsonValueKind.String
+                            && prop.GetString() is { Length: > 0 } val)
+                        {
+                            return val;
+                        }
+                    }
+                }
+                return row.GetRawText();
+            },
+            ct), ct);
     }
 
     private static async Task<IReadOnlyList<T>> ListChunkedAsync<T>(
         DateOnly from,
         DateOnly to,
+        int maxChunkSpanDays,
+        bool sequential,
         Func<DateOnly, DateOnly, CancellationToken, Task<IReadOnlyList<T>>> fetch,
         Func<T, string?> keySelector,
         CancellationToken ct)
     {
-        const int maxChunkSpanDays = 13;
         if (to.DayNumber - from.DayNumber <= maxChunkSpanDays)
         {
             return await fetch(from, to, ct);
         }
 
-        var merged = new List<T>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ranges = new List<(DateOnly Start, DateOnly End)>();
         for (var cursor = from; cursor <= to; cursor = cursor.AddDays(maxChunkSpanDays + 1))
         {
             var chunkEnd = cursor.AddDays(maxChunkSpanDays);
-            if (chunkEnd > to)
-            {
-                chunkEnd = to;
-            }
+            if (chunkEnd > to) chunkEnd = to;
+            ranges.Add((cursor, chunkEnd));
+        }
 
-            var batch = await fetch(cursor, chunkEnd, ct);
+        IReadOnlyList<T>[] batches;
+        if (sequential)
+        {
+            batches = new IReadOnlyList<T>[ranges.Count];
+            for (var i = 0; i < ranges.Count; i++)
+            {
+                batches[i] = await fetch(ranges[i].Start, ranges[i].End, ct);
+            }
+        }
+        else
+        {
+            batches = await Task.WhenAll(ranges.Select(r => fetch(r.Start, r.End, ct)));
+        }
+        var merged = new List<T>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var batch in batches)
+        {
             foreach (var item in batch)
             {
                 var key = keySelector(item);
@@ -464,8 +612,7 @@ public sealed class GibPortalService(
             throw new ValidationFailedException("GIB_PORTAL_ETTN", "ETTN geçersiz.", []);
         }
 
-        var (session, token) = RequireSession();
-        return await Call(session, () => client.GetHtmlAsync(session.Environment, token, ettn, approved, ct));
+        return await WithSessionAsync((session, token) => client.GetHtmlAsync(session.Environment, token, ettn, approved, ct), ct);
     }
 
     public async Task<(byte[] Bytes, string ContentType, string Extension)> DownloadDocumentAsync(string ettn, string kind, bool approved, CancellationToken ct)
@@ -482,8 +629,7 @@ public sealed class GibPortalService(
             return (Encoding.UTF8.GetBytes(html), "text/html; charset=utf-8", "html");
         }
 
-        var (session, token) = RequireSession();
-        var zip = await Call(session, () => client.DownloadZipAsync(session.Environment, token, ettn, ct));
+        var zip = await WithSessionAsync((session, token) => client.DownloadZipAsync(session.Environment, token, ettn, ct), ct);
         if (normalized == "xml")
         {
             var (xml, _) = ExtractZip(zip);
@@ -498,15 +644,12 @@ public sealed class GibPortalService(
         return (zip, "application/zip", "zip");
     }
 
-    public async Task<GibPortalUserInfo> GetUserInfoAsync(CancellationToken ct)
-    {
-        var (session, token) = RequireSession();
-        return await Call(session, () => client.GetUserInfoAsync(session.Environment, token, ct));
-    }
+    public async Task<GibPortalUserInfo> GetUserInfoAsync(CancellationToken ct) =>
+        await WithSessionAsync((session, token) => client.GetUserInfoAsync(session.Environment, token, ct), ct);
 
     private static void ValidateRange(DateOnly from, DateOnly to)
     {
-        if (to < from || to.DayNumber - from.DayNumber >= 31)
+        if (to < from || to.DayNumber - from.DayNumber > 31)
         {
             throw new ValidationFailedException("GIB_PORTAL_RANGE", "Tarih aralığı en fazla 31 gün olabilir ve bitiş başlangıçtan önce olamaz.", []);
         }
@@ -526,17 +669,18 @@ public sealed class GibPortalService(
             return Messaging.InvoiceDocumentService.DecodeProviderHtml(stored);
         }
 
-        var (session, token) = RequireSession();
-        return await Call(session, () => client.GetHtmlAsync(session.Environment, token, invoice.Uuid.ToString("D"),
-            approved: invoice.DocumentNumber is not null, ct));
+        var isApprovedOnPortal = invoice.Status is DocumentStatus.Sent or DocumentStatus.Acknowledged
+            or DocumentStatus.Delivered or DocumentStatus.Accepted or DocumentStatus.Cancelled or DocumentStatus.Objected;
+        return await WithSessionAsync((s, tok) => client.GetHtmlAsync(s.Environment, tok, invoice.Uuid.ToString("D"),
+            approved: isApprovedOnPortal, ct), ct);
     }
 
     public async Task<Invoice> DeleteDraftAsync(Guid invoiceId, string reason, CancellationToken ct)
     {
-        var (session, token) = RequireSession();
+        var (session, _) = await RequireSessionAsync(ct);
         await using var invoiceLock = await connections.AcquireTenantLockAsync(session.TenantId, $"invoice-sign:{invoiceId:N}", ct);
         var invoice = await RequirePortalInvoiceAsync(invoiceId, session, ct);
-        var row = await FindRowAsync(session, token, invoice, invoice.Uuid.ToString("D"), ct);
+        var row = await FindRowAsync(invoice, invoice.Uuid.ToString("D"), ct);
         if (row is { IsApproved: true })
         {
             throw new DomainException("GIB_PORTAL_ALREADY_SIGNED", "Belge GİB'de imzalanmış; silinemez. 'İmzala' ile süreci tamamlayın veya iptal talebi açın.");
@@ -544,7 +688,7 @@ public sealed class GibPortalService(
 
         if (row is not null)
         {
-            await Call(session, () => client.DeleteDraftsAsync(session.Environment, token, [row], reason, ct));
+            await WithSessionAsync(async (s, tok) => { await client.DeleteDraftsAsync(s.Environment, tok, [row], reason, ct); return true; }, ct);
         }
 
         await vault.StoreAsync(invoice.TenantId, invoice.Id, invoice.IssueDate.Year, "gib-portal-draft-deleted",
@@ -555,7 +699,7 @@ public sealed class GibPortalService(
 
     public async Task<string> RequestCancellationAsync(Guid invoiceId, string reason, CancellationToken ct)
     {
-        var (session, token) = RequireSession();
+        _ = await RequireSessionAsync(ct);
         var invoice = await invoices.GetAsync(invoiceId, ct);
         if (invoice.IssuanceChannel != IssuanceChannel.GibPortal || invoice.Status != DocumentStatus.Sent)
         {
@@ -569,7 +713,7 @@ public sealed class GibPortalService(
                 $"İptal bildirimi teslimden itibaren {CancellationWindowDays} gün içinde yapılabilir; süre geçmiş görünüyor.", []);
         }
 
-        var message = await Call(session, () => client.CreateCancellationRequestAsync(session.Environment, token, invoice.Uuid.ToString("D"), reason, ct));
+        var message = await WithSessionAsync((s, tok) => client.CreateCancellationRequestAsync(s.Environment, tok, invoice.Uuid.ToString("D"), reason, ct), ct);
         await invoices.RecordActionAsync(
             new InvoiceAction { Id = Guid.CreateVersion7(), InvoiceId = invoice.Id, Kind = InvoiceActionKind.Cancellation, Reason = reason, Status = "Requested", ProviderReference = ProviderReference, Method = "GIB_PORTAL" },
             "INVOICE_CANCELLATION_REQUESTED",
@@ -580,13 +724,110 @@ public sealed class GibPortalService(
 
     public const int CancellationWindowDays = 8;
 
-    private (GibPortalSession Session, string Token) RequireSession() =>
-        sessions.Get(context.RequireTenant(), context.RequireUser())
-        ?? throw new ForbiddenOperationException("GIB_PORTAL_NOT_CONNECTED", "GİB e-Arşiv Portal oturumu yok veya süresi doldu. GİB kullanıcı kodu ve şifrenizle yeniden bağlanın.");
+    private async Task<(GibPortalSession Session, string Token)> RequireSessionAsync(CancellationToken ct)
+    {
+        var tenantId = context.RequireTenant();
+        if (sessions.Get(tenantId) is { } cached)
+        {
+            return cached;
+        }
+
+        var stored = await credentials.GetAsync(tenantId, GibPortalCredentialRepository.ChannelEArsiv, ct)
+            ?? throw new ForbiddenOperationException("GIB_PORTAL_NOT_CONNECTED", "GİB e-Arşiv Portal oturumu yok veya süresi doldu. GİB kullanıcı kodu ve şifrenizle yeniden bağlanın.");
+
+        var session = ToSession(stored);
+        if (!string.IsNullOrEmpty(stored.Token))
+        {
+            sessions.Save(session, stored.Token);
+            return (session, stored.Token);
+        }
+
+        return await ReloginFromStoredAsync(stored, ct);
+    }
+
+    private async Task<(GibPortalSession Session, string Token)> ReloginFromStoredAsync(StoredPortalCredential stored, CancellationToken ct)
+    {
+        if (!options.Enabled)
+        {
+            throw new ProviderUnavailableException("GİB e-Arşiv Portal bağlantısı devre dışı (GibPortal:Enabled=false).");
+        }
+
+        if (stored.Environment == GibPortalEnvironment.Production && !options.AllowProduction)
+        {
+            throw new ForbiddenOperationException("GIB_PORTAL_PRODUCTION_DISABLED", "Canlı GİB portal bağlantısı kapalı.");
+        }
+
+        string freshToken;
+        try
+        {
+            freshToken = await client.LoginAsync(stored.Environment, stored.UserCode, stored.Password, ct);
+        }
+        catch (GibPortalException ex)
+        {
+            sessions.Remove(stored.TenantId);
+            throw new ForbiddenOperationException("GIB_PORTAL_SESSION_EXPIRED", "Kayıtlı GİB e-Arşiv Portal hesabıyla otomatik yeniden bağlanılamadı: " + ex.Message);
+        }
+
+        await credentials.UpdateTokenAsync(stored.TenantId, GibPortalCredentialRepository.ChannelEArsiv, freshToken, clock.UtcNow, ct);
+        var session = ToSession(stored);
+        sessions.Save(session, freshToken);
+        return (session, freshToken);
+    }
+
+    private async Task<T> WithSessionAsync<T>(Func<GibPortalSession, string, Task<T>> action, CancellationToken ct)
+    {
+        var (session, token) = await RequireSessionAsync(ct);
+        try
+        {
+            return await action(session, token);
+        }
+        catch (GibPortalException ex) when (ex.SessionExpired)
+        {
+            sessions.Remove(session.TenantId);
+            var stored = await credentials.GetAsync(session.TenantId, GibPortalCredentialRepository.ChannelEArsiv, ct);
+            if (stored is not null)
+            {
+                var (refreshed, freshToken) = await ReloginFromStoredAsync(stored, ct);
+                return await Call(refreshed, () => action(refreshed, freshToken));
+            }
+
+            throw new ForbiddenOperationException("GIB_PORTAL_SESSION_EXPIRED", "GİB portal oturumu zaman aşımına uğradı; yeniden bağlanın.");
+        }
+        catch (GibPortalException ex)
+        {
+            throw new ValidationFailedException("GIB_PORTAL_ERROR", ex.Message, []);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ProviderUnavailableException("GİB portalına ulaşılamadı: " + ex.Message);
+        }
+        catch (TaskCanceledException ex) when (!ex.CancellationToken.IsCancellationRequested)
+        {
+            throw new ProviderUnavailableException("GİB portalı zamanında yanıt vermedi.");
+        }
+    }
+
+    private static GibPortalSession ToSession(StoredPortalCredential stored) => new(
+        stored.TenantId,
+        stored.ConnectedBy,
+        stored.Environment,
+        stored.UserCode,
+        stored.PortalTaxId ?? string.Empty,
+        stored.PortalTitle ?? stored.UserCode,
+        stored.ConnectedAt,
+        stored.ConnectedBy,
+        stored.ConnectedByName);
 
     private async Task<Invoice> RequirePortalInvoiceAsync(Guid invoiceId, GibPortalSession session, CancellationToken ct)
     {
         var invoice = await invoices.GetAsync(invoiceId, ct);
+        if (invoice.DocumentType != EDocumentType.EArsiv)
+        {
+            throw new DomainException(
+                "EFATURA_PORTAL_SIGN_EXTERNAL",
+                "Bu belge bir e-Fatura taslağıdır. e-Fatura onaylama ve gönderme işlemi Mali Mühür / e-İmza ile GİB e-Fatura Portal üzerinden tamamlanır.");
+        }
+
         if (invoice.IssuanceChannel != IssuanceChannel.GibPortal || invoice.Status != DocumentStatus.Signing)
         {
             throw new DomainException("INVOICE_STATE", "Bu işlem için faturanın GİB portalında imza bekleyen bir taslağı olmalıdır.");
@@ -597,17 +838,12 @@ public sealed class GibPortalService(
             throw new DomainException("GIB_PORTAL_ENVIRONMENT", $"Taslak {invoice.PortalEnvironment} ortamında; şu anki oturum {session.Environment}.");
         }
 
-        if (session.Environment == GibPortalEnvironment.Test && !host.IsDevelopment() && !host.IsEnvironment("Demo"))
-        {
-            throw new ForbiddenOperationException("GIB_PORTAL_TEST_ISSUANCE_DISABLED", "Bu ortamda test portalı üzerinden yerel fatura düzenlenemez.");
-        }
-
         return invoice;
     }
 
-    private async Task<GibPortalDocumentRow?> FindRowAsync(GibPortalSession session, string token, Invoice invoice, string ettn, CancellationToken ct)
+    private async Task<GibPortalDocumentRow?> FindRowAsync(Invoice invoice, string ettn, CancellationToken ct)
     {
-        var rows = await Call(session, () => client.ListDraftsAsync(session.Environment, token, invoice.IssueDate, invoice.IssueDate, ct));
+        var rows = await WithSessionAsync((s, tok) => client.ListDraftsAsync(s.Environment, tok, invoice.IssueDate, invoice.IssueDate, ct), ct);
         return rows.FirstOrDefault(r => string.Equals(r.Ettn, ettn, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -635,13 +871,6 @@ public sealed class GibPortalService(
             throw new ProviderUnavailableException("GİB portalı zamanında yanıt vermedi.");
         }
     }
-
-    private async Task Call(GibPortalSession session, Func<Task> action) =>
-        await Call(session, async () =>
-        {
-            await action();
-            return true;
-        });
 
     private static (byte[]? Xml, byte[]? Html) ExtractZip(byte[] zip)
     {

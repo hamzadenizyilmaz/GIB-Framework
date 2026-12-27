@@ -63,7 +63,7 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
                 ? $"{brandName} sunucu erişimi doğrulandı (HTTP {pingCode})."
                 : $"{brandName} API kimlik doğrulaması reddedildi (HTTP {pingCode}).");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return (false, null, $"{brandName} API bağlantı hatası: {ex.Message}");
         }
@@ -206,11 +206,13 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
             return new ProviderShipmentResult(false, statusCode, null, null, null, carrierCode, brandName, null, null, null, null,
                 "Geçersiz yanıt", $"{brandName} API beklenmeyen içerik döndürdü (HTTP {statusCode}).");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "{Carrier} API gönderi oluşturma erişim hatası.", carrierCode);
             return new ProviderShipmentResult(false, null, null, null, null, carrierCode, brandName, null, null, null, null,
-                "Ağ hatası", $"{brandName} API erişim hatası: {ex.Message}");
+                "Ağ hatası", ex is OperationCanceledException
+                    ? $"{brandName} zamanında yanıt vermedi. Gönderi taşıyıcıda oluşmuş olabilir; yeniden denemeden önce taşıyıcı panelini kontrol edin."
+                    : $"{brandName} API erişim hatası: {ex.Message}");
         }
     }
 
@@ -313,7 +315,7 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
                 return new ProviderTrackingResult(true, code, status, status, trackingOrRef, null, null, null, null, $"Taşıyıcı API: {status} ({note})");
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "{Carrier} takip sorgusu hatası.", carrierCode);
             return new ProviderTrackingResult(false, null, null, null, null, null, null, null, null, null, $"Takip bağlantı hatası: {ex.Message}");
@@ -426,7 +428,7 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
                 return new ProviderCancelResult(true, code, $"Taşıyıcı API üzerinden iptal edildi (HTTP {code}).");
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "{Carrier} iptal isteği hatası.", carrierCode);
             return new ProviderCancelResult(false, null, "Bağlantı hatası", $"Taşıyıcı iptal erişim hatası: {ex.Message}");
@@ -497,7 +499,7 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
             var (connOk, code, msg) = await TestConnectionAsync(carrierCode, brandName, root, accountCode, apiKey, apiSecret, ct);
             return new CarrierResourcesResult(connOk, "none", [], msg);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return new CarrierResourcesResult(false, "none", [], $"{brandName} kaynak sorgusu hatası: {ex.Message}");
         }
@@ -540,7 +542,8 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
         bool forceRefresh,
         CancellationToken ct)
     {
-        var cacheKey = $"{carrierCode}:{accountCode}:{apiKey}";
+        // Belirteç yalnız aynı adres ve aynı kimlik bilgisi için paylaşılır; parolası yanlış olan firma başkasının belirtecini kullanamaz.
+        var cacheKey = Hashing.Sha256Hex(Encoding.UTF8.GetBytes(string.Join('\n', carrierCode, root, accountCode, apiKey, apiSecret)));
         if (!forceRefresh && _tokenCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(2))
             return (true, 200, cached.Token);
 

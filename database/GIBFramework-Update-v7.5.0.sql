@@ -861,3 +861,263 @@ EXEC sys.sp_set_session_context @key = N'SystemContext', @value = 0, @read_only 
 
 COMMIT TRANSACTION;
 GO
+
+/* ============================================================================
+   7. İMZASIZ GİB PORTAL TASLAĞI SİLME / YENİDEN DÜZENLEME TETİKLEYİCİ GÜNCELLEMESİ
+   - İmzalanmamış (SignedXmlSha256 IS NULL) ve taslak/imza aşamasındaki belgelerde
+     GİB Portal taslağı silindiğinde geçici portal Belge No / ETTN temizlenebilir.
+   - İmzalandıktan sonra ETTN, Belge No, özet ve içerik kesinlikle değiştirilemez.
+   ============================================================================ */
+IF OBJECT_ID(N'dbo.Invoices', N'U') IS NOT NULL
+BEGIN
+    EXEC(N'
+    CREATE OR ALTER TRIGGER dbo.TR_Invoices_Immutable ON dbo.Invoices AFTER UPDATE AS
+    BEGIN
+        SET NOCOUNT ON;
+        IF EXISTS (
+            SELECT 1
+            FROM inserted i
+            JOIN deleted d ON d.Id = i.Id
+            WHERE i.TenantId <> d.TenantId
+               OR (i.Ettn <> d.Ettn
+                   AND (d.SignedXmlSha256 IS NOT NULL
+                        OR d.Status NOT IN (''Draft'',''Validating'',''Validated'',''AwaitingApproval'',''Approved'',''Signing'')))
+               OR (d.DocumentNumber IS NOT NULL
+                   AND (d.SignedXmlSha256 IS NOT NULL
+                        OR d.Status NOT IN (''Draft'',''Validating'',''Validated'',''AwaitingApproval'',''Approved'',''Signing''))
+                   AND (i.DocumentNumber IS NULL OR i.DocumentNumber <> d.DocumentNumber))
+               OR (d.DraftNumber IS NOT NULL AND (i.DraftNumber IS NULL OR i.DraftNumber <> d.DraftNumber))
+               OR (d.SignedXmlSha256 IS NOT NULL AND (i.SignedXmlSha256 IS NULL OR i.SignedXmlSha256 <> d.SignedXmlSha256))
+               OR (d.Status NOT IN (''Draft'',''Validating'',''Validated'',''AwaitingApproval'',''Approved'',''Signing'')
+                   AND (i.ContentJson <> d.ContentJson OR ISNULL(i.DecisionJson, N'''') <> ISNULL(d.DecisionJson, N''''))))
+            THROW 51002, N''İmzalanmış mali belgenin içeriği, ETTN''''si veya belge numarası değiştirilemez.'', 1;
+    END');
+END;
+GO
+
+/* ============================================================================
+   8. API SAĞLAYICI PROFİLLERİ VE EK KİRACI TABLOLARI RLS GÜVENLİĞİ (ŞEMA 9)
+   ============================================================================ */
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+
+IF OBJECT_ID(N'dbo.ApiProviderProfiles', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ApiProviderProfiles (
+        Id                      uniqueidentifier  NOT NULL CONSTRAINT PK_ApiProviderProfiles PRIMARY KEY,
+        TenantId                uniqueidentifier  NOT NULL,
+        OwnerUserId             nvarchar(100)     NULL,
+        Name                    nvarchar(120)     NOT NULL,
+        Provider                varchar(50)       NOT NULL,
+        Channel                 varchar(40)       NOT NULL,
+        Environment             varchar(20)       NOT NULL,
+        ContractVersion         varchar(40)       NOT NULL,
+        AccountCode             nvarchar(150)     NULL,
+        SecretProtected         nvarchar(max)     NULL,
+        TaxId                   varchar(11)       NULL,
+        SenderAlias             nvarchar(200)     NULL,
+        ReceiverAlias           nvarchar(200)     NULL,
+        SeriesPrefix            varchar(3)        NULL,
+        EndpointBaseUrl         nvarchar(300)     NULL,
+        CapabilitiesJson        nvarchar(max)     NOT NULL,
+        IsDefault               bit               NOT NULL CONSTRAINT DF_ApiProf_Def DEFAULT (0),
+        IsActive                bit               NOT NULL CONSTRAINT DF_ApiProf_Act DEFAULT (1),
+        LastVerifiedAt          datetimeoffset(7) NULL,
+        LastVerificationStatus  nvarchar(150)     NULL,
+        CreatedBy               nvarchar(100)     NOT NULL,
+        CreatedAt               datetimeoffset(7) NOT NULL,
+        UpdatedAt               datetimeoffset(7) NOT NULL,
+        RowVersion              rowversion        NOT NULL
+    );
+    CREATE INDEX IX_ApiProviderProfiles_Tenant_Owner ON dbo.ApiProviderProfiles (TenantId, OwnerUserId, IsDefault DESC);
+END;
+
+DECLARE @extPolicyId int = OBJECT_ID(N'dbo.TenantIsolation', N'SP');
+IF @extPolicyId IS NOT NULL
+BEGIN
+    DECLARE @extFilter tinyint = 255, @extAfterInsert tinyint = 1, @extAfterUpdate tinyint = 2;
+    DECLARE @extExpected TABLE (TableName sysname NOT NULL, TargetId int NULL, Operation tinyint NOT NULL);
+    INSERT INTO @extExpected (TableName, TargetId, Operation)
+    SELECT t.name, OBJECT_ID(N'dbo.' + QUOTENAME(t.name), N'U'), p.operation
+    FROM (VALUES
+        (N'Orders'), (N'CargoCarriers'), (N'CargoShipments'), (N'CargoReturnCodes'),
+        (N'CustomerLedgerEntries'), (N'CatalogExtensions'), (N'ApiProviderProfiles')
+    ) AS t(name)
+    CROSS JOIN (VALUES (@extFilter), (@extAfterInsert), (@extAfterUpdate)) AS p(operation);
+
+    DECLARE @extPredicates nvarchar(max);
+    SELECT @extPredicates = STRING_AGG(
+        CONVERT(nvarchar(max), N'ADD ' + CASE WHEN e.Operation = @extFilter THEN N'FILTER' ELSE N'BLOCK' END
+            + N' PREDICATE dbo.fn_TenantAccess(TenantId) ON dbo.' + QUOTENAME(e.TableName)
+            + CASE e.Operation WHEN @extAfterInsert THEN N' AFTER INSERT' WHEN @extAfterUpdate THEN N' AFTER UPDATE' ELSE N'' END), N', ')
+        WITHIN GROUP (ORDER BY e.TableName, e.Operation)
+    FROM @extExpected e
+    WHERE e.TargetId IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM sys.security_predicates p
+        WHERE p.object_id = @extPolicyId AND p.target_object_id = e.TargetId
+          AND ((e.Operation = @extFilter AND p.predicate_type = 0) OR (p.predicate_type = 1 AND p.operation = e.Operation)));
+
+    IF @extPredicates IS NOT NULL
+    BEGIN
+        DECLARE @extDdl nvarchar(max) = N'ALTER SECURITY POLICY dbo.TenantIsolation ' + @extPredicates + N';';
+        EXEC sys.sp_executesql @extDdl;
+    END;
+END;
+
+IF NOT EXISTS (SELECT 1 FROM dbo.SchemaInfo WHERE Version = 9)
+    INSERT dbo.SchemaInfo (Version, Description)
+    VALUES (9, N'ApiProviderProfiles ve ek modül tabloları satır düzeyi güvenliği');
+
+COMMIT TRANSACTION;
+GO
+
+-- Şema 10: fatura listesi ve araması belge içeriğini açmadan bu sütun ve dizinle çalışır.
+IF COL_LENGTH(N'dbo.Invoices', N'CustomerTitle') IS NULL
+    ALTER TABLE dbo.Invoices ADD CustomerTitle AS CAST(JSON_VALUE(ContentJson, '$.customer.title') AS nvarchar(250)) PERSISTED;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Invoices_List' AND object_id = OBJECT_ID(N'dbo.Invoices'))
+    CREATE INDEX IX_Invoices_List ON dbo.Invoices (TenantId, IssueDate DESC, ClusterKey DESC)
+        INCLUDE (Status, DocumentType, TypeCode, CustomerTaxId, CustomerTitle, DocumentNumber, DraftNumber, CreatedBy, PayableAmount, Currency);
+GO
+
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Invoices_TenantDate' AND object_id = OBJECT_ID(N'dbo.Invoices'))
+    DROP INDEX IX_Invoices_TenantDate ON dbo.Invoices;
+GO
+
+-- Satır sürümlü okuma: listeler açıkken kaydeden kullanıcılar birbirini bekletmez ve kilitlenmez.
+IF (SELECT is_read_committed_snapshot_on FROM sys.databases WHERE database_id = DB_ID()) = 0
+BEGIN
+    BEGIN TRY
+        ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON WITH NO_WAIT;
+    END TRY
+    BEGIN CATCH
+        THROW 51060, N'READ_COMMITTED_SNAPSHOT acilamadi. Uygulamayi ve diger baglantilari kapatin, ALTER DATABASE yetkisiyle betigi yeniden calistirin.', 1;
+    END CATCH;
+END;
+GO
+
+IF (SELECT is_read_committed_snapshot_on FROM sys.databases WHERE database_id = DB_ID()) = 1
+   AND NOT EXISTS (SELECT 1 FROM dbo.SchemaInfo WHERE Version = 10)
+    INSERT dbo.SchemaInfo (Version, Description) VALUES (10, N'Fatura listesi sütunu ve dizini');
+GO
+
+-- Şema 11: GİB bağlantısının belgeyle saklanması, internet satış serisi ve e-Arşiv raporları.
+IF COL_LENGTH(N'dbo.Invoices', N'GibConnectionJson') IS NULL
+    ALTER TABLE dbo.Invoices ADD GibConnectionJson nvarchar(1000) NULL;
+GO
+
+IF COL_LENGTH(N'dbo.Tenants', N'EArsivInternetPrefix') IS NULL
+    ALTER TABLE dbo.Tenants ADD EArsivInternetPrefix char(3) NULL;
+GO
+
+IF OBJECT_ID(N'dbo.EArchiveReports', N'U') IS NULL
+    CREATE TABLE dbo.EArchiveReports (
+        Id                uniqueidentifier  NOT NULL CONSTRAINT PK_EArchiveReports PRIMARY KEY, -- raporNo ve GİB paket kimliği
+        TenantId          uniqueidentifier  NOT NULL CONSTRAINT FK_EArchiveReports_Tenants REFERENCES dbo.Tenants (Id),
+        PeriodDate        date              NOT NULL,
+        SectionNo         int               NOT NULL,
+        TaxId             varchar(11)       NOT NULL,
+        Status            varchar(20)       NOT NULL CONSTRAINT CK_EArchiveReports_Status CHECK (Status IN ('Preparing','Ready','Sending','Unknown','Processing','Accepted','Rejected')),
+        ConnectionJson    nvarchar(1000)    NOT NULL,
+        InvoiceCount      int               NOT NULL,
+        CancellationCount int               NOT NULL,
+        ObjectionCount    int               NOT NULL,
+        PackageSha256     char(64)          NULL,
+        VaultSequence     int               NULL,
+        SignedAt          datetimeoffset(7) NULL,
+        SentAt            datetimeoffset(7) NULL,
+        CompletedAt       datetimeoffset(7) NULL,
+        GibCode           int               NULL,
+        GibMessage        nvarchar(1000)    NULL,
+        LastError         nvarchar(2000)    NULL,
+        AttemptCount      int               NOT NULL CONSTRAINT DF_EArchiveReports_Attempts DEFAULT (0),
+        NextAttemptAt     datetimeoffset(7) NULL,
+        CreatedBy         nvarchar(100)     NOT NULL,
+        CreatedAt         datetimeoffset(7) NOT NULL,
+        UpdatedAt         datetimeoffset(7) NOT NULL,
+        RowVersion        rowversion        NOT NULL,
+        CONSTRAINT UQ_EArchiveReports_Section UNIQUE (TenantId, PeriodDate, SectionNo)
+    );
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_EArchiveReports_Open' AND object_id = OBJECT_ID(N'dbo.EArchiveReports'))
+    CREATE INDEX IX_EArchiveReports_Open ON dbo.EArchiveReports (NextAttemptAt) INCLUDE (TenantId, Status) WHERE NextAttemptAt IS NOT NULL;
+GO
+
+IF OBJECT_ID(N'dbo.EArchiveReportItems', N'U') IS NULL
+    CREATE TABLE dbo.EArchiveReportItems (
+        Id         bigint           NOT NULL IDENTITY(1,1) CONSTRAINT PK_EArchiveReportItems PRIMARY KEY,
+        TenantId   uniqueidentifier NOT NULL,
+        ReportId   uniqueidentifier NOT NULL CONSTRAINT FK_EArchiveReportItems_Reports REFERENCES dbo.EArchiveReports (Id),
+        Kind       varchar(12)      NOT NULL CONSTRAINT CK_EArchiveReportItems_Kind CHECK (Kind IN ('Invoice','Cancellation','Objection')),
+        InvoiceId  uniqueidentifier NOT NULL CONSTRAINT FK_EArchiveReportItems_Invoices REFERENCES dbo.Invoices (Id),
+        ActionId   uniqueidentifier NULL CONSTRAINT FK_EArchiveReportItems_Actions REFERENCES dbo.InvoiceActions (Id),
+        IsActive   bit              NOT NULL CONSTRAINT DF_EArchiveReportItems_Active DEFAULT (1)
+    );
+GO
+
+-- Bir belge olayı aynı anda yalnız bir raporda yer alabilir; reddedilen raporun kayıtları serbest bırakılır.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_EArchiveReportItems_Active' AND object_id = OBJECT_ID(N'dbo.EArchiveReportItems'))
+    CREATE UNIQUE INDEX UX_EArchiveReportItems_Active ON dbo.EArchiveReportItems (TenantId, InvoiceId, Kind, ActionId) WHERE IsActive = 1;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_EArchiveReportItems_Report' AND object_id = OBJECT_ID(N'dbo.EArchiveReportItems'))
+    CREATE INDEX IX_EArchiveReportItems_Report ON dbo.EArchiveReportItems (ReportId);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_InvoiceActions_Created' AND object_id = OBJECT_ID(N'dbo.InvoiceActions'))
+    CREATE INDEX IX_InvoiceActions_Created ON dbo.InvoiceActions (TenantId, CreatedAt) INCLUDE (InvoiceId, Kind, Method, Status);
+GO
+
+CREATE OR ALTER TRIGGER dbo.TR_EArchiveReports_NoDelete ON dbo.EArchiveReports INSTEAD OF DELETE AS
+    THROW 51004, N'e-Arşiv raporu kayıtları silinemez.', 1;
+GO
+
+DECLARE @reportPolicyId int = OBJECT_ID(N'dbo.TenantIsolation', N'SP');
+IF @reportPolicyId IS NOT NULL
+BEGIN
+    DECLARE @reportPredicates nvarchar(max);
+    SELECT @reportPredicates = STRING_AGG(
+        CONVERT(nvarchar(max), N'ADD ' + CASE WHEN p.operation = 255 THEN N'FILTER' ELSE N'BLOCK' END
+            + N' PREDICATE dbo.fn_TenantAccess(TenantId) ON dbo.' + QUOTENAME(t.name)
+            + CASE p.operation WHEN 1 THEN N' AFTER INSERT' WHEN 2 THEN N' AFTER UPDATE' ELSE N'' END), N', ')
+    FROM (VALUES (N'EArchiveReports'), (N'EArchiveReportItems')) AS t(name)
+    CROSS JOIN (VALUES (255), (1), (2)) AS p(operation)
+    WHERE NOT EXISTS (
+        SELECT 1 FROM sys.security_predicates s
+        WHERE s.object_id = @reportPolicyId AND s.target_object_id = OBJECT_ID(N'dbo.' + QUOTENAME(t.name), N'U')
+          AND ((p.operation = 255 AND s.predicate_type = 0) OR (s.predicate_type = 1 AND s.operation = p.operation)));
+    IF @reportPredicates IS NOT NULL
+    BEGIN
+        DECLARE @reportDdl nvarchar(max) = N'ALTER SECURITY POLICY dbo.TenantIsolation ' + @reportPredicates + N';';
+        EXEC sys.sp_executesql @reportDdl;
+    END;
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.SchemaInfo WHERE Version = 11)
+    INSERT dbo.SchemaInfo (Version, Description) VALUES (11, N'e-Arşiv raporları, GİB bağlantı kaydı ve internet satış serisi');
+GO
+
+IF OBJECT_ID(N'dbo.GibPortalCredentials', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.GibPortalCredentials (
+        TenantId          uniqueidentifier  NOT NULL,
+        Channel           varchar(20)       NOT NULL,
+        Environment       varchar(20)       NOT NULL,
+        UserCode          nvarchar(100)     NOT NULL,
+        PasswordProtected nvarchar(max)     NOT NULL,
+        TokenProtected    nvarchar(max)     NULL,
+        PortalTaxId       varchar(20)       NULL,
+        PortalTitle       nvarchar(300)     NULL,
+        ConnectedBy       nvarchar(150)     NOT NULL,
+        ConnectedByName   nvarchar(200)     NULL,
+        ConnectedAt       datetimeoffset(7) NOT NULL,
+        UpdatedAt         datetimeoffset(7) NOT NULL,
+        CONSTRAINT PK_GibPortalCredentials PRIMARY KEY (TenantId, Channel),
+        CONSTRAINT CK_GibPortalCredentials_Channel CHECK (Channel IN ('EArsiv', 'EFatura'))
+    );
+END;
+GO

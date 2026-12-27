@@ -4,7 +4,7 @@ namespace GIBFramework.DAL;
 
 public sealed class SchemaVerifier(DatabaseOptions options)
 {
-    public const int RequiredVersion = 7;
+    public const int RequiredVersion = 11;
 
     private const string InstallHint = "Boş veritabanında database/GIBFramework-Install-v7.5.0.sql dosyasını çalıştırın.";
     private const string UpgradeHint = "Mevcut veritabanında database/GIBFramework-Update-v7.5.0.sql betiğini çalıştırın.";
@@ -22,6 +22,9 @@ public sealed class SchemaVerifier(DatabaseOptions options)
                     (SELECT compatibility_level FROM sys.databases WHERE database_id = DB_ID()) >= 130
                     AND COL_LENGTH(N'dbo.Users', N'RowVersion') IS NOT NULL
                     AND COL_LENGTH(N'dbo.AuditEvents', N'DataJson') IS NOT NULL
+                    AND COL_LENGTH(N'dbo.Invoices', N'CustomerTitle') IS NOT NULL
+                    AND COL_LENGTH(N'dbo.Invoices', N'GibConnectionJson') IS NOT NULL
+                    AND OBJECT_ID(N'dbo.EArchiveReportItems', N'U') IS NOT NULL
                     AND COL_LENGTH(N'dbo.OutboxEvents', N'LeaseId') IS NOT NULL
                     AND OBJECT_ID(N'dbo.PasswordResetIntake', N'U') IS NOT NULL
                     AND COL_LENGTH(N'dbo.IntegrationDeliveries', N'LeaseId') IS NOT NULL

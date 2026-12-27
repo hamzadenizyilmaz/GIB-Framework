@@ -31,7 +31,7 @@ function CustomerEditor({ customer, onClose, onSaved }) {
       setError({ message: taxProblem || 'Zorunlu alanları doldurun.' });
       return;
     }
-    const body = { ...form, email: form.email || null };
+    const body = { ...form, email: form.email || null, expectedUpdatedAt: customer?.updatedAt || null };
     try {
       const saved = customer?.id ? await api.put(`/v3/api/customers/${customer.id}`, body) : await api.post('/v3/api/customers', body);
       onSaved(saved);
@@ -265,25 +265,25 @@ function CustomerLedgerPanel({ customers, canEdit }) {
         {canEdit && (
           <div className="row g-2 align-items-end">
             <div className="col-md-3">
-              <label className="form-label small">Kayıtlı Cariden Seç</label>
-              <select className="form-select form-select-sm" value={form.customerId} onChange={(e) => pickCustomer(e.target.value)}>
+              <label className="form-label small" htmlFor="customers-1">Kayıtlı Cariden Seç</label>
+              <select id="customers-1" className="form-select form-select-sm" value={form.customerId} onChange={(e) => pickCustomer(e.target.value)}>
                 <option value="">Manuel Unvan</option>
                 {customers.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
               </select>
             </div>
-            <div className="col-md-3"><label className="form-label small">Cari Unvan *</label><input className="form-control form-control-sm" value={form.customerTitle} onChange={(e) => setForm((f) => ({ ...f, customerTitle: e.target.value }))} /></div>
-            <div className="col-md-2"><label className="form-label small">Tarih</label><input className="form-control form-control-sm" type="date" value={form.entryDate} onChange={(e) => setForm((f) => ({ ...f, entryDate: e.target.value }))} /></div>
-            <div className="col-md-2"><label className="form-label small">İşlem Türü</label>
-              <select className="form-select form-select-sm" value={form.kind} onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value }))}>
+            <div className="col-md-3"><label className="form-label small" htmlFor="customers-2">Cari Unvan *</label><input id="customers-2" className="form-control form-control-sm" value={form.customerTitle} onChange={(e) => setForm((f) => ({ ...f, customerTitle: e.target.value }))} /></div>
+            <div className="col-md-2"><label className="form-label small" htmlFor="customers-3">Tarih</label><input id="customers-3" className="form-control form-control-sm" type="date" value={form.entryDate} onChange={(e) => setForm((f) => ({ ...f, entryDate: e.target.value }))} /></div>
+            <div className="col-md-2"><label className="form-label small" htmlFor="customers-4">İşlem Türü</label>
+              <select id="customers-4" className="form-select form-select-sm" value={form.kind} onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value }))}>
                 <option value="Tahsilat">Tahsilat (Alacak)</option>
                 <option value="Ödeme">Ödeme (Borç)</option>
                 <option value="Açılış Fişi">Açılış / Devir</option>
                 <option value="Fatura">Fatura</option>
               </select>
             </div>
-            <div className="col-md-2"><label className="form-label small">Açıklama *</label><input className="form-control form-control-sm" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} /></div>
-            <div className="col-md-2"><label className="form-label small">Borç</label><input className="form-control form-control-sm" type="number" min="0" step="0.01" value={form.debit} onChange={(e) => setForm((f) => ({ ...f, debit: e.target.value }))} /></div>
-            <div className="col-md-2"><label className="form-label small">Alacak</label><input className="form-control form-control-sm" type="number" min="0" step="0.01" value={form.credit} onChange={(e) => setForm((f) => ({ ...f, credit: e.target.value }))} /></div>
+            <div className="col-md-2"><label className="form-label small" htmlFor="customers-5">Açıklama *</label><input id="customers-5" className="form-control form-control-sm" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} /></div>
+            <div className="col-md-2"><label className="form-label small" htmlFor="customers-6">Borç</label><input id="customers-6" className="form-control form-control-sm" type="number" min="0" step="0.01" value={form.debit} onChange={(e) => setForm((f) => ({ ...f, debit: e.target.value }))} /></div>
+            <div className="col-md-2"><label className="form-label small" htmlFor="customers-7">Alacak</label><input id="customers-7" className="form-control form-control-sm" type="number" min="0" step="0.01" value={form.credit} onChange={(e) => setForm((f) => ({ ...f, credit: e.target.value }))} /></div>
             <div className="col-md-2"><BusyButton className="btn btn-sm btn-primary w-100" onClick={add}>İşle</BusyButton></div>
           </div>
         )}

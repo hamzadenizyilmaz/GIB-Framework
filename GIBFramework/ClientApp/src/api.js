@@ -26,11 +26,15 @@ export const storage = {
 };
 
 export class ApiError extends Error {
-  constructor(status, code, title, details) {
+  constructor(status, code, title, details, meta = {}) {
     super(title || code || `HTTP ${status}`);
     this.status = status;
     this.code = code;
     this.details = details || [];
+    this.catalogCode = meta.catalogCode || code;
+    this.correlationId = meta.correlationId || null;
+    this.operationId = meta.operationId || null;
+    this.retryable = Boolean(meta.retryable);
   }
 }
 
@@ -109,6 +113,8 @@ async function readResponse(response, path, responseType, version, tenant, quiet
       storage.clear();
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
+    // Okunmayan gövde isteği tarayıcıda açık tutar ve bağlantı yuvasını doldurur.
+    await response.text().catch(() => null);
     throw new ApiError(401, 'UNAUTHORIZED', 'Oturumunuz sona erdi; lütfen yeniden giriş yapın.');
   }
 
@@ -122,14 +128,25 @@ async function readResponse(response, path, responseType, version, tenant, quiet
       if (problem.code === 'MFA_REQUIRED') window.dispatchEvent(new Event(MFA_REQUIRED_EVENT));
     }
     const details = problem.details || (problem.errors ? Object.values(problem.errors).flat() : []);
-    if (response.status === 403 && ['/v3/api/settings/ip-access', '/v3/api/settings/ip-access/update'].includes(path) && !problem.code) {
+    if (response.status === 403 && ['/v3/api/settings/ip-access', '/v3/api/settings/ip-access/update'].includes(path) && (!problem.code || problem.code === 'FORBIDDEN')) {
       throw new ApiError(403, 'IP_ACCESS_ADMIN_REQUIRED', 'IP erişimini düzenlemek için Platform Yöneticisi veya Genel Müdür yetkisi gerekir.');
     }
-    throw new ApiError(response.status, problem.code || `HTTP_${response.status}`, problem.title || response.statusText, details);
+    throw new ApiError(
+      response.status,
+      problem.code || `HTTP_${response.status}`,
+      problem.title || response.statusText,
+      details,
+      {
+        catalogCode: problem.catalogCode,
+        correlationId: problem.correlationId || response.headers.get('X-Correlation-Id'),
+        operationId: problem.operationId,
+        retryable: problem.retryable,
+      },
+    );
   }
 
   if (response.status === 204) return null;
-  if (responseType === 'blob') return { blob: await response.blob(), name: fileName(response) };
+  if (responseType === 'blob') return { blob: await response.blob(), name: fileName(response), source: response.headers.get('X-Document-Source') };
   if (responseType === 'text') return response.text();
   const text = await response.text();
   try { return text ? JSON.parse(text) : null; } catch {

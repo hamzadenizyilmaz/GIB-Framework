@@ -56,7 +56,14 @@ export function Login() {
   const [forgot, setForgot] = useState(false);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [demo, setDemo] = useState(false);
   const totpRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    api.get('/v3/api/auth/demo').then((r) => { if (active) setDemo(r.enabled); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => { if (needTotp) totpRef.current?.focus(); }, [needTotp]);
 
@@ -86,6 +93,19 @@ export function Login() {
     }
   };
 
+  const openDemo = async () => {
+    setBusy(true);
+    try {
+      await session.loginDemo();
+      toast('Tanıtım firmasına hoş geldiniz. Buradaki bütün kayıtlar örnektir.');
+      navigate('/', { replace: true });
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const set = (name) => (e) => setForm((f) => ({ ...f, [name]: name === 'totpCode' ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value }));
 
   return (
@@ -94,6 +114,17 @@ export function Login() {
         <section className="login-panel">
           <form className="login-card" noValidate onSubmit={submit}>
             <div className="login-brand"><Brand variant="full" /></div>
+            {demo && (
+              <section className="login-demo" aria-labelledby="demo-title">
+                <h2 id="demo-title">GIB Framework’ü deneyin</h2>
+                <p>Kayıt ve şifre gerekmez. Fatura oluşturun, onaylayın ve imzalayın.</p>
+                <button type="button" className="btn login-submit" disabled={busy} onClick={openDemo}>
+                  {busy ? <span className="spinner-border spinner-border-sm" aria-hidden="true" /> : <i className="bi bi-play-circle" aria-hidden="true" />}
+                  Demoyu aç
+                </button>
+                <small>Demo herkese açıktır; gerçek kişi veya firma bilgisi girmeyin.</small>
+              </section>
+            )}
             <h1 className="login-title">Hesabınıza giriş yapın</h1>
             {location.state?.installed && <p className="alert alert-success mt-3" role="status">Firma ve kullanıcı hesapları oluşturuldu. Kurulum kapatıldı.</p>}
             <p className="login-subtitle">e-Belge işlemlerinize güvenle devam edin.</p>

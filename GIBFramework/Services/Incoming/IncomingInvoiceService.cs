@@ -54,7 +54,14 @@ public sealed class IncomingInvoiceService(
 
         var tenant = await tenants.GetAsync(tenantId, ct) ?? throw new NotFoundException("Kiracı bulunamadı.");
         var signature = signer.Verify(doc);
-        var issues = validator.Validate(doc, requireSignature: true)
+        var findings = validator.Validate(doc, requireSignature: true);
+        if (findings.FirstOrDefault(f => f.Severity == FindingSeverity.Error && UblValidator.IsEnvironmentProblem(f.Code)) is { } broken)
+        {
+            // Sunucudaki paket sorunu belgenin kusuru değildir; kaydedilirse ETTN tekilliği düzeltilmiş sunucuda yeniden almayı engeller.
+            throw new ProviderUnavailableException($"Belge denetlenemedi, kaydedilmedi. {broken.Message}");
+        }
+
+        var issues = findings
             .Where(i => i.Severity == FindingSeverity.Error)
             .Select(i => $"{i.Code}: {i.Message}")
             .ToList();
@@ -118,6 +125,11 @@ public sealed class IncomingInvoiceService(
         if (invoice.Status != IncomingStatus.Validated)
         {
             throw new DomainException("INCOMING_STATE", $"Yalnızca doğrulanmış gelen faturalar için karar verilebilir (mevcut: {invoice.Status}).");
+        }
+
+        if (invoice.Profile != "TICARIFATURA")
+        {
+            throw new DomainException("INCOMING_STATE", "Kabul/ret kararı yalnız TICARIFATURA senaryosunda verilebilir.");
         }
 
         invoice.Status = accept ? IncomingStatus.Accepted : IncomingStatus.Declined;

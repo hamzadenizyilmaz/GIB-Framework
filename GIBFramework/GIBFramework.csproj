@@ -3,10 +3,6 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
-    <Version>7.5.0</Version>
-    <AssemblyVersion>7.5.0.0</AssemblyVersion>
-    <FileVersion>7.5.0.0</FileVersion>
-    <InformationalVersion>7.5.0</InformationalVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>GIBFramework</RootNamespace>

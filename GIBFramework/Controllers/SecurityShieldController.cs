@@ -9,7 +9,7 @@ namespace GIBFramework.Controllers;
 
 [ApiController]
 [Route("v3/api/security/shield")]
-[Authorize(Policy = Policies.SecurityManage)]
+[Authorize(Policy = Policies.PlatformAdmin)]
 public sealed class SecurityShieldController(
     SecurityShieldService shield,
     IpAccessPolicy ipAccess,
@@ -37,7 +37,6 @@ public sealed class SecurityShieldController(
 
     [HttpPut]
     [HttpPost("update")]
-    [Authorize(Policy = Policies.IpAccessManage)]
     public async Task<IActionResult> Save([FromBody] SecurityShieldSettings request, CancellationToken ct)
     {
         var ip = HttpContext.Connection.RemoteIpAddress;
@@ -48,7 +47,6 @@ public sealed class SecurityShieldController(
     }
 
     [HttpPost("bans")]
-    [Authorize(Policy = Policies.IpAccessManage)]
     public async Task<IActionResult> Ban([FromBody] BanIpRequest request, CancellationToken ct)
     {
         var record = await shield.BanAsync(
@@ -70,7 +68,6 @@ public sealed class SecurityShieldController(
     public sealed record UnbanRequest(string IpAddress);
 
     [HttpPost("bans/remove")]
-    [Authorize(Policy = Policies.IpAccessManage)]
     public async Task<IActionResult> Unban([FromBody] UnbanRequest request, CancellationToken ct)
     {
         var ok = await shield.UnbanAsync(request.IpAddress, ct);

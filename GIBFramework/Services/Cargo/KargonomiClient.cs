@@ -60,7 +60,7 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, CargoCatalog
                 ? $"Kargonomi API bağlantısı doğrulandı (HTTP {code})."
                 : $"Kargonomi API bağlantısı doğrulandı (HTTP {code}). {creditSummary}");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Kargonomi bağlantı testi ağ/erişim hatası.");
             return (false, null, $"Kargonomi API erişim hatası: {ex.Message}");
@@ -581,7 +581,7 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, CargoCatalog
                 return new ProviderCancelResult(false, code, "İptal doğrulanamadı.", "Taşıyıcı onayı alınamadı.");
             return new ProviderCancelResult(true, code, $"Kargonomi API üzerinden gönderi iptal edildi (HTTP {code}).");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Kargonomi iptal isteğinde bağlantı hatası ({ExtId}).", externalId);
             return new ProviderCancelResult(false, null, "Bağlantı hatası", $"Kargonomi iptal erişim hatası: {ex.Message}");
@@ -894,7 +894,7 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, CargoCatalog
                 items.Count > 0 ? $"{items.Count} Kargonomi deposu çekildi." : "Kargonomi hesabınızda tanımlı depo bulunamadı; gönderici bilgileri firma profilinden alınacaktır.",
                 creditSummary);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             return new CarrierResourcesResult(false, "warehouse", [], $"Kargonomi depo sorgusu hatası: {ex.Message}");
         }
@@ -902,7 +902,7 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, CargoCatalog
 
     private async Task<long?> TryResolveDefaultWarehouseIdAsync(string token, string root, CancellationToken ct)
     {
-        var key = $"{root}:{token.GetHashCode(StringComparison.Ordinal)}";
+        var key = $"{root}:{Hashing.Sha256Hex(Encoding.UTF8.GetBytes(token))}";
         if (_warehouseCache.TryGetValue(key, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
             return cached.WarehouseId;
 
@@ -940,7 +940,7 @@ public sealed class KargonomiClient(IHttpClientFactory httpFactory, CargoCatalog
             _warehouseCache[key] = (foundId, DateTimeOffset.UtcNow.AddHours(2));
             return foundId;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogDebug(ex, "Kargonomi varsayılan depo sorgusu atlandı.");
             return null;

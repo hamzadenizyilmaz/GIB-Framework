@@ -13,7 +13,7 @@ public interface ICustomerRepository
 
     Task<Customer?> GetByTaxIdAsync(Guid tenantId, string taxId, CancellationToken cancellationToken);
 
-    Task UpsertAsync(Customer customer, CancellationToken cancellationToken);
+    Task UpsertAsync(Customer customer, CancellationToken cancellationToken, DateTimeOffset? expectedUpdatedAt = null);
 
     Task<bool> DeleteAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 }
@@ -24,7 +24,7 @@ public interface IProductRepository
 
     Task<Product?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 
-    Task SaveAsync(Product product, bool isNew, CancellationToken cancellationToken);
+    Task SaveAsync(Product product, bool isNew, CancellationToken cancellationToken, DateTimeOffset? expectedUpdatedAt = null);
 
     Task<bool> DeleteAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 }
@@ -68,14 +68,14 @@ public sealed class CustomerRepository(SqlConnectionFactory connections) : ICust
         return (await ReadAsync(cmd, cancellationToken)).SingleOrDefault();
     }
 
-    public async Task UpsertAsync(Customer c, CancellationToken cancellationToken)
+    public async Task UpsertAsync(Customer c, CancellationToken cancellationToken, DateTimeOffset? expectedUpdatedAt = null)
     {
         ArgumentNullException.ThrowIfNull(c);
         await using var connection = await connections.OpenForTenantAsync(c.TenantId, cancellationToken);
         await using var cmd = connection.Command("""
             MERGE dbo.Customers WITH (HOLDLOCK) AS t
             USING (SELECT @t AS TenantId, @tax AS TaxId) AS s ON t.TenantId = s.TenantId AND t.TaxId = s.TaxId
-            WHEN MATCHED THEN UPDATE SET
+            WHEN MATCHED AND (@expected IS NULL OR t.UpdatedAt = @expected) THEN UPDATE SET
                 Title = @title, FirstName = @fn, FamilyName = @ln, Regime = @reg, TaxOffice = @vd, ProvinceName = @il, DistrictName = @ilce,
                 NeighborhoodName = @mah, Street = @street, BuildingNumber = @bno, PostalCode = @pk, Country = @country, Email = @mail,
                 Phone = @tel, IsEFaturaRegistered = @ef, EFaturaAlias = @alias, Notes = @notes, IsActive = @active, UpdatedAt = @u
@@ -91,8 +91,9 @@ public sealed class CustomerRepository(SqlConnectionFactory connections) : ICust
             .With("@mah", c.NeighborhoodName).With("@street", c.Street).With("@bno", c.BuildingNumber).With("@pk", c.PostalCode)
             .With("@country", c.Country).With("@mail", c.Email).With("@tel", c.Phone).With("@ef", c.IsEFaturaRegistered)
             .With("@alias", c.EFaturaAlias).With("@notes", c.Notes).With("@active", c.IsActive).With("@by", c.CreatedBy)
-            .With("@c", c.CreatedAt).With("@u", c.UpdatedAt);
-        c.Id = (Guid)(await cmd.ExecuteScalarAsync(cancellationToken))!;
+            .With("@c", c.CreatedAt).With("@u", c.UpdatedAt).With("@expected", expectedUpdatedAt);
+        c.Id = await cmd.ExecuteScalarAsync(cancellationToken) as Guid?
+            ?? throw new ConflictException("CATALOG_CONCURRENCY", "Cari kart siz düzenlerken değişti. Güncel kaydı açıp değişikliğinizi yeniden girin.");
     }
 
     public async Task<bool> DeleteAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
@@ -163,7 +164,7 @@ public sealed class ProductRepository(SqlConnectionFactory connections) : IProdu
         return (await ReadAsync(cmd, cancellationToken)).SingleOrDefault();
     }
 
-    public async Task SaveAsync(Product p, bool isNew, CancellationToken cancellationToken)
+    public async Task SaveAsync(Product p, bool isNew, CancellationToken cancellationToken, DateTimeOffset? expectedUpdatedAt = null)
     {
         ArgumentNullException.ThrowIfNull(p);
         await using var connection = await connections.OpenForTenantAsync(p.TenantId, cancellationToken);
@@ -176,13 +177,18 @@ public sealed class ProductRepository(SqlConnectionFactory connections) : IProdu
             : """
               UPDATE dbo.Products SET Code = @code, Name = @name, Description = @desc, UnitCode = @unit, UnitPrice = @price, Currency = @cur,
                      VatRate = @vat, VatExemptionCode = @ex, WithholdingCode = @wh, IsActive = @active, UpdatedAt = @u
-               WHERE TenantId = @t AND Id = @id
+               WHERE TenantId = @t AND Id = @id AND (@expected IS NULL OR UpdatedAt = @expected)
               """);
         cmd.With("@id", p.Id).With("@t", p.TenantId).With("@code", p.Code).With("@name", p.Name).With("@desc", p.Description)
             .With("@unit", p.UnitCode).WithDecimal("@price", p.UnitPrice).With("@cur", p.Currency).WithDecimal("@vat", p.VatRate)
-            .With("@ex", p.VatExemptionCode).With("@wh", p.WithholdingCode).With("@active", p.IsActive).With("@c", p.CreatedAt).With("@u", p.UpdatedAt);
+            .With("@ex", p.VatExemptionCode).With("@wh", p.WithholdingCode).With("@active", p.IsActive).With("@c", p.CreatedAt).With("@u", p.UpdatedAt).With("@expected", expectedUpdatedAt);
         if (await cmd.ExecuteNonQueryAsync(cancellationToken) != 1)
         {
+            if (expectedUpdatedAt is not null)
+            {
+                throw new ConflictException("CATALOG_CONCURRENCY", "Ürün siz düzenlerken değişti veya silindi. Güncel kaydı açıp değişikliğinizi yeniden girin.");
+            }
+
             throw new NotFoundException("Ürün bulunamadı.");
         }
     }

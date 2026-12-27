@@ -1,10 +1,9 @@
 using GIBFramework.Infrastructure.GibPortal;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 
 namespace GIBFramework.Middleware;
 
-public sealed partial class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger, IHostEnvironment environment)
+public sealed partial class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
 {
     internal static (int Status, string Code, IReadOnlyList<string> Details) Map(Exception ex) => ex switch
     {
@@ -13,6 +12,8 @@ public sealed partial class ExceptionHandlingMiddleware(RequestDelegate next, IL
         NotFoundException => (StatusCodes.Status404NotFound, "NOT_FOUND", []),
         ConflictException c => (StatusCodes.Status409Conflict, c.Code, []),
         ForbiddenOperationException f => (StatusCodes.Status403Forbidden, f.Code, []),
+        // İstemci vazgeçmedi: iptal, veritabanı veya dış servis zaman aşımından geliyor.
+        OperationCanceledException or TimeoutException or SqlException { Number: -2 or 1205 } => (StatusCodes.Status503ServiceUnavailable, "TIMEOUT", []),
         ProviderUnavailableException => (StatusCodes.Status503ServiceUnavailable, "PROVIDER_UNAVAILABLE", []),
         GibPortalException g => (StatusCodes.Status502BadGateway, g.SessionExpired ? "GIB_PORTAL_SESSION_EXPIRED" : "GIB_PORTAL_ERROR", []),
         BadHttpRequestException b => (b.StatusCode, "INVALID_HTTP_REQUEST", []),
@@ -27,7 +28,8 @@ public sealed partial class ExceptionHandlingMiddleware(RequestDelegate next, IL
         {
             await next(context);
         }
-        catch (Exception ex) when (!context.Response.HasStarted && ex is not OperationCanceledException)
+        catch (Exception ex) when (!context.Response.HasStarted
+            && (ex is not OperationCanceledException || !context.RequestAborted.IsCancellationRequested))
         {
             var (status, code, details) = Map(ex);
 
@@ -36,22 +38,9 @@ public sealed partial class ExceptionHandlingMiddleware(RequestDelegate next, IL
                 Log.Unhandled(logger, ex);
             }
 
-            var problem = new ProblemDetails
-            {
-                Status = status,
-                Title = status == StatusCodes.Status500InternalServerError && !environment.IsDevelopment() ? "Beklenmeyen bir hata oluştu." : ex.Message,
-                Type = $"https://gibframework.local/errors/{code}",
-                Instance = context.Request.Path,
-            };
-            problem.Extensions["code"] = code;
-            problem.Extensions["correlationId"] = context.Items[CorrelationIdMiddleware.ItemKey];
-            if (details.Count > 0)
-            {
-                problem.Extensions["details"] = details;
-            }
-
-            context.Response.StatusCode = status;
-            await context.Response.WriteAsJsonAsync(problem, JsonDefaults.Options, contentType: "application/problem+json");
+            await ApiProblem.WriteAsync(context, status, code,
+                status == StatusCodes.Status500InternalServerError ? "Beklenmeyen bir hata oluştu."
+                    : code == "TIMEOUT" ? "İşlem zamanında tamamlanamadı. Yazma işleminde önce kaydın durumunu kontrol edin." : ex.Message, details);
         }
     }
 

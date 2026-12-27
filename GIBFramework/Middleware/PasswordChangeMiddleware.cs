@@ -15,13 +15,13 @@ public sealed class PasswordChangeMiddleware(RequestDelegate next)
 
         if (guarded && context.User.HasClaim(TokenService.PasswordChangeClaim, "true"))
         {
-            await RejectAsync(context, "PASSWORD_CHANGE_REQUIRED", "Devam etmeden önce şifrenizi değiştirmelisiniz.");
+            await ApiProblem.WriteAsync(context, StatusCodes.Status403Forbidden, "PASSWORD_CHANGE_REQUIRED", "Devam etmeden önce şifrenizi değiştirmelisiniz.");
             return;
         }
 
         if (guarded && await MfaMissingAsync(context, policies))
         {
-            await RejectAsync(context, "MFA_REQUIRED", "Firma güvenlik politikası gereği iki adımlı doğrulamayı etkinleştirmelisiniz.");
+            await ApiProblem.WriteAsync(context, StatusCodes.Status403Forbidden, "MFA_REQUIRED", "Firma güvenlik politikası gereği iki adımlı doğrulamayı etkinleştirmelisiniz.");
             return;
         }
 
@@ -40,14 +40,5 @@ public sealed class PasswordChangeMiddleware(RequestDelegate next)
         }
 
         return (await policies.GetAsync(tenantId, context.RequestAborted)).RequireTotp;
-    }
-
-    private static Task RejectAsync(HttpContext context, string code, string title)
-    {
-        context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        return context.Response.WriteAsJsonAsync(
-            new { status = 403, code, title },
-            JsonDefaults.Options,
-            contentType: "application/problem+json");
     }
 }

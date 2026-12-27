@@ -61,6 +61,9 @@ public sealed class GibPortalOptions
 
     public bool AllowProduction { get; set; }
 
+    /// <summary>Yayımlanmamış portal protokolünün yalnız Development ortamında ve test portalında denenmesine izin verir.</summary>
+    public bool LabAutomation { get; set; }
+
     public string ProductionBaseUrl { get; set; } = "https://earsivportal.efatura.gov.tr";
 
     public string TestBaseUrl { get; set; } = "https://earsivportaltest.efatura.gov.tr";
@@ -141,7 +144,8 @@ public sealed class ProviderOptions
 
     public bool GibDirectEnabled { get; set; }
 
-    public bool SpecialIntegratorMode { get; set; }
+    /// <summary>Doğrudan entegrasyon belgelerinin gideceği GİB ortamı. Yerel/demo sunucuda her zaman Test'tir.</summary>
+    public GibPortalEnvironment GibDirectEnvironment { get; set; } = GibPortalEnvironment.Test;
 
     public int RequestTimeoutSeconds { get; set; } = 30;
 
@@ -154,11 +158,41 @@ public sealed class UblOptions
 
     public string SchemaDirectory { get; set; } = string.Empty;
 
-    public bool RequireSchemaValidation { get; set; }
+    /// <summary>Kapalıyken paket eksikliği yalnız uyarı üretir; bu yalnız birim testleri içindir, sunucu her zaman açar.</summary>
+    public bool RequireSchemaValidation { get; set; } = true;
     public string SchemaVersion { get; set; } = string.Empty;
     public string SchemaSha256 { get; set; } = string.Empty;
     public string SchematronPath { get; set; } = string.Empty;
     public string SchematronSha256 { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Özetler elle sabitlenmemişse tools/Install-GibOfficialSchemas.ps1 ile kurulan paketi ve manifestindeki özetleri kullanır.
+    /// Paket yoksa ayarlar boş kalır ve doğrulama hata üretir; belge imzalanıp gönderilemez.
+    /// </summary>
+    public void UseInstalledPackage(string contentRoot)
+    {
+        RequireSchemaValidation = true;
+        if (!string.IsNullOrWhiteSpace(SchemaSha256) || !string.IsNullOrWhiteSpace(SchematronPath))
+        {
+            return;
+        }
+
+        var root = Path.Combine(contentRoot, "DAL", "Gib");
+        var path = Path.Combine(root, "manifest.json");
+        SchemaDirectory = string.Empty;
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        var schematron = manifest.RootElement.GetProperty("compiledSchematron");
+        SchemaDirectory = Path.Combine(root, "xsd");
+        SchemaVersion = manifest.RootElement.GetProperty("schemaVersion").GetString() ?? string.Empty;
+        SchemaSha256 = manifest.RootElement.GetProperty("schemaDirectorySha256").GetString() ?? string.Empty;
+        SchematronPath = Path.GetFullPath(schematron.GetProperty("relativePath").GetString() ?? string.Empty, root);
+        SchematronSha256 = schematron.GetProperty("sha256").GetString() ?? string.Empty;
+    }
 }
 
 public sealed class WorkerOptions
@@ -172,6 +206,9 @@ public sealed class WorkerOptions
     public bool ReconciliationEnabled { get; set; } = true;
 
     public int ReconciliationIntervalMinutes { get; set; } = 15;
+
+    /// <summary>Günlük e-Arşiv raporlarının kendiliğinden hazırlanıp gönderilmesi.</summary>
+    public bool EArchiveReportEnabled { get; set; } = true;
 
     public int InDoubtGraceMinutes { get; set; } = 60;
 

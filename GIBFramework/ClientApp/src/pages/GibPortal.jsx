@@ -31,13 +31,24 @@ function ConnectForm({ status, onConnected }) {
     }
   };
 
-  const testUser = async () => {
+  const testUser = async (autoConnect = false) => {
     setError(null);
-    const r = await api.post('/v3/api/gib-portal/test-user');
-    setEnvironment('Test');
-    setUserCode(r.userCode);
-    setPassword(r.password);
-    toast(`e-Arşiv test kullanıcısı alındı: ${r.userCode}`, 'info');
+    try {
+      const r = await api.post('/v3/api/gib-portal/test-user');
+      setEnvironment('Test');
+      setUserCode(r.userCode);
+      setPassword(r.password);
+      if (autoConnect) {
+        await api.post('/v3/api/gib-portal/connect', { environment: 'Test', userCode: r.userCode, password: r.password });
+        setPassword('');
+        toast(`Test kullanıcısı (${r.userCode}) ile GİB e-Arşiv Test Portal'a bağlanıldı.`);
+        await onConnected();
+      } else {
+        toast(`e-Arşiv test kullanıcısı alındı: ${r.userCode}`, 'info');
+      }
+    } catch (err) {
+      setError(err);
+    }
   };
 
   return (
@@ -56,7 +67,10 @@ function ConnectForm({ status, onConnected }) {
         {environment === 'Test' && (
           <div className={`d-flex flex-wrap gap-2 justify-content-between align-items-center border rounded p-2 mb-3 ${params.get('test-user') === '1' ? 'portal-test-highlight' : 'bg-body-tertiary'}`}>
             <span className="small">e-Arşiv test portalından hazır test hesabı</span>
-            <BusyButton className="btn btn-sm btn-outline-primary" onClick={testUser}><i className="bi bi-person-plus me-1" />Test kullanıcısı al</BusyButton>
+            <div className="d-flex flex-wrap gap-1">
+              <BusyButton className="btn btn-sm btn-outline-primary" onClick={() => testUser(false)}><i className="bi bi-person-plus me-1" />Test kullanıcısı al</BusyButton>
+              <BusyButton className="btn btn-sm btn-primary" onClick={() => testUser(true)}><i className="bi bi-lightning me-1" />Al ve bağlan</BusyButton>
+            </div>
           </div>
         )}
         <div className="portal-credentials">
@@ -67,7 +81,7 @@ function ConnectForm({ status, onConnected }) {
           <div className="mb-3">
             <label className="form-label" htmlFor="gib-pass">GİB şifresi</label>
             <input className="form-control" id="gib-pass" type="password" maxLength={100} autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
-            <div className="form-text">Şifre saklanmaz.</div>
+            <div className="form-text">Giriş bilgileri veritabanında şifreli kaydedilir. Yeni giriş yapıldığında eski hesap silinip yeni hesap kaydedilir (firma başına en fazla 1 e-Arşiv hesabı).</div>
           </div>
         </div>
         <BusyButton className="btn btn-primary w-100" onClick={connect}><i className="bi bi-link-45deg" aria-hidden="true" />Bağlan</BusyButton>
@@ -101,14 +115,21 @@ function EFaturaConnectForm({ status, onConnected }) {
     }
   };
 
-  const testUser = async () => {
+  const testUser = async (autoConnect = false) => {
     setError(null);
     try {
       const r = await api.post('/v3/api/efatura-portal/test-user');
       setEnvironment('Test');
       setUserCode(r.userCode);
       setPassword(r.password);
-      toast(`e-Fatura test kullanıcısı alındı: ${r.userCode}`, 'info');
+      if (autoConnect) {
+        await api.post('/v3/api/efatura-portal/connect', { environment: 'Test', userCode: r.userCode, password: r.password });
+        setPassword('');
+        toast(`Test kullanıcısı (${r.userCode}) ile GİB e-Fatura Test Portal'a bağlanıldı.`);
+        await onConnected();
+      } else {
+        toast(`e-Fatura test kullanıcısı alındı: ${r.userCode}`, 'info');
+      }
     } catch (err) {
       setError(err);
     }
@@ -132,7 +153,10 @@ function EFaturaConnectForm({ status, onConnected }) {
           <>
             <div className={`d-flex flex-wrap gap-2 justify-content-between align-items-center border rounded p-2 mb-3 ${params.get('test-user') === '1' ? 'portal-test-highlight' : 'bg-body-tertiary'}`}>
               <span className="small">e-Fatura test portalından hazır test hesabı</span>
-              <BusyButton className="btn btn-sm btn-outline-primary" onClick={testUser}><i className="bi bi-person-plus me-1" />Test kullanıcısı al</BusyButton>
+              <div className="d-flex flex-wrap gap-1">
+                <BusyButton className="btn btn-sm btn-outline-primary" onClick={() => testUser(false)}><i className="bi bi-person-plus me-1" />Test kullanıcısı al</BusyButton>
+                <BusyButton className="btn btn-sm btn-primary" onClick={() => testUser(true)}><i className="bi bi-lightning me-1" />Al ve bağlan</BusyButton>
+              </div>
             </div>
             <div className="portal-credentials">
               <div className="mb-3">
@@ -142,7 +166,7 @@ function EFaturaConnectForm({ status, onConnected }) {
               <div className="mb-3">
                 <label className="form-label" htmlFor="ef-gib-pass">GİB şifresi</label>
                 <input className="form-control" id="ef-gib-pass" type="password" maxLength={100} autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
-                <div className="form-text">Şifre saklanmaz. e-Arşiv oturumundan ayrı tutulur.</div>
+                <div className="form-text">Giriş bilgileri veritabanında şifreli kaydedilir. Yeni giriş yapıldığında eski hesap silinip yeni hesap kaydedilir (firma başına en fazla 1 e-Fatura hesabı).</div>
               </div>
             </div>
             <BusyButton className="btn btn-primary w-100" onClick={connect}><i className="bi bi-link-45deg" aria-hidden="true" />Bağlan</BusyButton>
@@ -152,15 +176,14 @@ function EFaturaConnectForm({ status, onConnected }) {
             <div className="border rounded p-3 bg-body-tertiary small">
               <div className="fw-semibold">{status.company}</div>
               <div className="font-monospace text-body-secondary">{status.identifier}</div>
-              <div className="mt-2 text-body-secondary">Canlı GİB e-Fatura Portalı kullanıcı kodu/şifre yerine mali mühür veya e-imza ile giriş kabul eder.</div>
+              <div className="mt-2 text-body-secondary">Canlı GİB e-Fatura işlemleri Mali Mühür veya E-İmza ile doğrudan sistem içinden yürütülür.</div>
             </div>
-            {status.productionLoginUrl ? (
-              <a className="btn btn-primary w-100" href={status.productionLoginUrl} target="_blank" rel="noopener noreferrer">
-                <i className="bi bi-patch-check me-1" aria-hidden="true" />GİB’de Mali Mühür / e-İmza ile giriş <i className="bi bi-box-arrow-up-right ms-1" aria-hidden="true" />
-              </a>
-            ) : (
+            <Link className="btn btn-success w-100" to="/settings/certificate">
+              <i className="bi bi-usb-symbol me-1" aria-hidden="true" />Sistem İçi E-İmza / Mali Mühür Bağla
+            </Link>
+            {!status.registered && (
               <div className="alert alert-warning small mb-0">
-                {status.registered ? 'Canlı e-Fatura girişi sistem ayarlarından etkinleştirilmemiş.' : 'Firma profilinde e-Fatura mükellefiyeti etkin değil.'}
+                Firma profilinde e-Fatura mükellefiyeti etkin değil.
               </div>
             )}
           </div>
@@ -184,7 +207,7 @@ function RecipientLookup() {
   return (
     <>
       <TaxIdInput id="recipient-tax-id" value={taxId} required={false} onChange={(v) => { setTaxId(v); setResult(null); }}
-        append={<BusyButton className="btn btn-outline-primary" onClick={search}><i className="bi bi-search" /></BusyButton>} />
+        append={<BusyButton className="btn btn-outline-primary" title="Ara" onClick={search}><i className="bi bi-search" /></BusyButton>} />
       {result?.error && <div className="small text-danger mt-2">{result.error}</div>}
       {result && !result.error && (result.found ? (
         <div className="border rounded p-2 mt-2 small">
@@ -207,6 +230,9 @@ function Channels({ invoice = false }) {
       <Link className={`btn btn-sm ${invoice ? 'btn-primary' : 'btn-outline-secondary'}`} aria-current={invoice ? 'page' : undefined} to="/efatura-portal">
         <i className="bi bi-patch-check me-1" aria-hidden="true" />e-Fatura girişi
       </Link>
+      <Link className="btn btn-sm btn-outline-success" to="/settings/certificate">
+        <i className="bi bi-usb-symbol me-1" aria-hidden="true" />E-İmza / Mali Mühür
+      </Link>
     </nav>
   );
 }
@@ -219,6 +245,7 @@ export function EFaturaPortal() {
 function InvoiceLogin() {
   const toast = useToast();
   const { data: status, loading, error, reload } = useLoad(() => api.get('/v3/api/efatura-portal/status'), []);
+  const [switching, setSwitching] = useState(false);
 
   if (loading && !status) return <Spinner />;
 
@@ -228,11 +255,7 @@ function InvoiceLogin() {
         actions={(
           <div className="d-flex flex-wrap gap-2">
             <Link className="btn btn-primary" to="/gib-portal/documents"><i className="bi bi-search me-1" aria-hidden="true" />Belgeleri görüntüle</Link>
-            {status?.testLoginUrl && (
-              <a className="btn btn-outline-secondary" href={status.productionLoginUrl || status.testLoginUrl} target="_blank" rel="noopener noreferrer">
-                <i className="bi bi-box-arrow-up-right me-1" aria-hidden="true" />GİB Portal’ı aç
-              </a>
-            )}
+            <Link className="btn btn-outline-success" to="/settings/certificate"><i className="bi bi-usb-symbol me-1" aria-hidden="true" />E-İmza / Mali Mühür</Link>
           </div>
         )} />
       <Channels invoice />
@@ -240,30 +263,47 @@ function InvoiceLogin() {
       {status && (
         <div className="portal-shell">
           <div>
-            {status.connected ? (
+            {status.connected && !switching ? (
               <Card title="Bağlantı" icon="plug" className="border-success">
                 <h2 className="h5"><span className="badge text-bg-success me-2">Bağlı</span>{status.environment === 'Production' ? 'Canlı ortam' : 'Test ortamı'}</h2>
                 <dl className="row small mb-3">
                   <dt className="col-5">Mükellef</dt><dd className="col-7">{status.portalTitle}</dd>
                   <dt className="col-5">VKN/TCKN</dt><dd className="col-7 mono">{status.portalTaxId}</dd>
                   <dt className="col-5">Kullanıcı kodu</dt><dd className="col-7 mono">{status.portalUserCode}</dd>
+                  <dt className="col-5">Bağlayan kullanıcı</dt><dd className="col-7">{status.connectedByName || status.connectedBy || '—'}</dd>
                   <dt className="col-5">Bağlantı zamanı</dt><dd className="col-7">{fmtDate(status.connectedAt)}</dd>
                 </dl>
-                <BusyButton className="btn btn-outline-danger" onClick={async () => {
-                  await api.post('/v3/api/efatura-portal/disconnect');
-                  toast('e-Fatura bağlantısı kapatıldı.', 'info');
-                  await reload();
-                }}><i className="bi bi-plug me-1" />Bağlantıyı kes</BusyButton>
+                <div className="d-flex flex-wrap gap-2">
+                  <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => setSwitching(true)}>
+                    <i className="bi bi-arrow-left-right me-1" />Hesabı değiştir
+                  </button>
+                  <BusyButton className="btn btn-outline-danger btn-sm" onClick={async () => {
+                    await api.post('/v3/api/efatura-portal/disconnect');
+                    toast('e-Fatura bağlantısı kapatıldı ve kayıt silindi.', 'info');
+                    await reload();
+                  }}><i className="bi bi-plug me-1" />Bağlantıyı kes</BusyButton>
+                </div>
               </Card>
-            ) : <EFaturaConnectForm status={status} onConnected={reload} />}
+            ) : (
+              <div>
+                {switching && (
+                  <div className="mb-2">
+                    <button type="button" className="btn btn-link btn-sm p-0 text-decoration-none" onClick={() => setSwitching(false)}>
+                      &larr; Mevcut bağlantıya dön
+                    </button>
+                  </div>
+                )}
+                <EFaturaConnectForm status={status} onConnected={async () => { setSwitching(false); await reload(); }} />
+              </div>
+            )}
           </div>
           <div>
             <Card title="Akış" icon="diagram-3" className="h-100">
               <ol className="small mb-3">
-                <li>Test ortamında <strong>“Test kullanıcısı al”</strong> ile hazır e-Fatura test hesabı alın ve <strong>“Bağlan”</strong> deyin.</li>
-                <li>Canlı ortamda mali mühür veya e-imzanızla GİB e-Fatura Portal üzerinden oturum açın.</li>
-                <li>Fatura oluştururken alıcı VKN/TCKN girildiğinde e-Fatura mükellefiyeti ve posta kutusu otomatik seçilir.</li>
-                <li>e-Fatura ve e-Arşiv oturumları birbirinden tamamen bağımsızdır.</li>
+                <li>Test ortamında <strong>“Al ve bağlan”</strong> ile e-Fatura hesabınızı sisteme kaydedin (kalıcı olarak saklanır).</li>
+                <li>Fatura ekranında <strong>“GİB e-Fatura’ya Gönder”</strong> ile GİB üzerinde imzasız taslak ve resmî ETTN oluşturun.</li>
+                <li>Son adımda sistem içindeki <strong>“İmzala ve Gönder”</strong> ile Mali Mühür / E-İmza onayını yapıp faturayı GİB’e gönderin.</li>
+                <li>Alıcı VKN/TCKN sorgulamaları ve giden/gelen belgeler tamamen sistem içinden yönetilir.</li>
               </ol>
               <div className="border rounded p-2 px-3 bg-body-tertiary small d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div>
@@ -298,6 +338,7 @@ export function GibPortal() {
 function ArchiveLogin() {
   const toast = useToast();
   const { data: status, loading, error, reload } = useLoad(() => api.get('/v3/api/gib-portal/status'), []);
+  const [switching, setSwitching] = useState(false);
 
   if (loading && !status) return <Spinner />;
 
@@ -309,30 +350,47 @@ function ArchiveLogin() {
       {error && <Card title="Portal durumu alınamadı"><ErrorAlert error={error} /><BusyButton onClick={reload}>Tekrar dene</BusyButton></Card>}
       {status && <div className="portal-shell">
         <div>
-          {status.connected ? (
+          {status.connected && !switching ? (
             <Card title="Bağlantı" icon="plug" className="border-success">
               <h2 className="h5"><span className="badge text-bg-success me-2">Bağlı</span>{status.environment === 'Production' ? 'Canlı ortam' : 'Test ortamı'}</h2>
               <dl className="row small mb-3">
                 <dt className="col-5">Mükellef</dt><dd className="col-7">{status.portalTitle}</dd>
                 <dt className="col-5">VKN/TCKN</dt><dd className="col-7 mono">{status.portalTaxId}</dd>
                 <dt className="col-5">Kullanıcı kodu</dt><dd className="col-7 mono">{status.portalUserCode}</dd>
+                <dt className="col-5">Bağlayan kullanıcı</dt><dd className="col-7">{status.connectedByName || status.connectedBy || '—'}</dd>
                 <dt className="col-5">Bağlantı zamanı</dt><dd className="col-7">{fmtDate(status.connectedAt)}</dd>
               </dl>
-              <BusyButton className="btn btn-outline-danger" onClick={async () => {
-                await api.post('/v3/api/gib-portal/disconnect');
-                toast('e-Arşiv bağlantısı kapatıldı.', 'info');
-                await reload();
-              }}><i className="bi bi-plug me-1" />Bağlantıyı kes</BusyButton>
+              <div className="d-flex flex-wrap gap-2">
+                <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => setSwitching(true)}>
+                  <i className="bi bi-arrow-left-right me-1" />Hesabı değiştir
+                </button>
+                <BusyButton className="btn btn-outline-danger btn-sm" onClick={async () => {
+                  await api.post('/v3/api/gib-portal/disconnect');
+                  toast('e-Arşiv bağlantısı kapatıldı ve kayıt silindi.', 'info');
+                  await reload();
+                }}><i className="bi bi-plug me-1" />Bağlantıyı kes</BusyButton>
+              </div>
             </Card>
-          ) : <ConnectForm status={status} onConnected={reload} />}
+          ) : (
+            <div>
+              {switching && (
+                <div className="mb-2">
+                  <button type="button" className="btn btn-link btn-sm p-0 text-decoration-none" onClick={() => setSwitching(false)}>
+                    &larr; Mevcut bağlantıya dön
+                  </button>
+                </div>
+              )}
+              <ConnectForm status={status} onConnected={async () => { setSwitching(false); await reload(); }} />
+            </div>
+          )}
         </div>
         <div>
           <Card title="Akış" icon="diagram-3" className="h-100">
             <ol className="small mb-3">
-              <li>Faturayı oluşturun, doğrulamaya gönderin ve onaylatın.</li>
-              <li>Fatura ekranında <strong>“GİB e-Arşiv Portal'da düzenle”</strong>.</li>
-              <li>Canlı ortamda <strong>“SMS onay kodu gönder”</strong>, ardından <strong>“GİB ile imzala”</strong>.</li>
-              <li>İmzalı UBL ve GİB görünümü kanıt kasasına alınır.</li>
+              <li>Faturayı oluşturun, doğrulamaya gönderin ve onaylayın.</li>
+              <li>Fatura ekranında <strong>“GİB e-Arşiv’e Gönder”</strong> ile GİB üzerinde imzasız taslak ve resmî ETTN oluşturun.</li>
+              <li>Canlı ortamda <strong>“SMS onay kodu gönder”</strong>, ardından <strong>“GİB ile imzala”</strong> ile işlemi sistem içinden tamamlayın.</li>
+              <li>Resmî GİB PDF, imzalı UBL XML ve kanıt paketi doğrudan sistemde arşivlenir.</li>
             </ol>
             {status.connected && (
               <>

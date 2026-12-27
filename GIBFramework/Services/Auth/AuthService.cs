@@ -34,16 +34,40 @@ public sealed class AuthService(
     ITenantContext context,
     IHostEnvironment environment,
     Middleware.IpAccessPolicy ipAccess,
+    DemoDataSeeder demo,
     IClock clock)
 {
     public const int MaxFailedAttempts = 5;
     public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan VisitorSession = TimeSpan.FromHours(2);
     private static readonly UserAccount Dummy = new() { UserCode = "dummy" };
 
     private static readonly Lazy<string> DummyHash = new(() => new PasswordHasher<UserAccount>().HashPassword(Dummy, Guid.NewGuid().ToString()));
     private readonly IDataProtector _totpProtector = dataProtection.CreateProtector("GIBFramework.Totp.v1");
 
-    public async Task<LoginResult> LoginAsync(string userCode, string password, string? totpCode, IPAddress? address, CancellationToken ct)
+    public Task<LoginResult> LoginAsync(string userCode, string password, string? totpCode, IPAddress? address, CancellationToken ct) =>
+        WithFreshUserAsync(() => TryLoginAsync(userCode, password, totpCode, address, ct), ct);
+
+    /// <summary>
+    /// Aynı kullanıcı web ve masaüstünden aynı anda işlem yapabilir. Kayıt arada değiştiyse işlem güncel kayıtla baştan
+    /// değerlendirilir; böylece hatalı deneme sayacı ve tek kullanımlık kod denetimi atlanmaz.
+    /// </summary>
+    private static async Task<T> WithFreshUserAsync<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await action();
+            }
+            catch (ConflictException e) when (e.Code == "USER_CONCURRENCY" && attempt < 8)
+            {
+                await Task.Delay(Random.Shared.Next(10, 40 * attempt), ct);
+            }
+        }
+    }
+
+    private async Task<LoginResult> TryLoginAsync(string userCode, string password, string? totpCode, IPAddress? address, CancellationToken ct)
     {
         var now = clock.UtcNow;
         var user = await users.FindByCodeAsync(userCode, ct);
@@ -121,8 +145,32 @@ public sealed class AuthService(
         return new LoginResult(LoginOutcome.Success, tokens.IssueForUser(user, user.TotpEnabled, lifetime), UserView.From(user, now), null);
     }
 
+    /// <summary>Tanıtım sitesinde ziyaretçiyi parolasız olarak örnek firmaya alır. Hesap ortaktır; kaydı değiştirilmez.</summary>
+    public async Task<LoginResult> LoginVisitorAsync(IPAddress? address, CancellationToken ct)
+    {
+        var user = await demo.FindVisitorAsync(ct) ?? throw new NotFoundException("Bu sitede tanıtım girişi kapalı.");
+        if (!ipAccess.Allows(address, user.TenantId!.Value))
+        {
+            throw new ForbiddenOperationException("TENANT_IP_ACCESS_DENIED", "Bu IP adresinden firmanızın paneline erişilemez.");
+        }
+
+        await AuditAsync(user, "AUTH_LOGIN_SUCCESS", user.UserCode, "Success", "Tanıtım girişi", ct);
+        return new LoginResult(LoginOutcome.Success, tokens.IssueForUser(user, false, VisitorSession), UserView.From(user, clock.UtcNow), null);
+    }
+
+    public async Task<bool> VisitorLoginAvailableAsync(CancellationToken ct) => await demo.FindVisitorAsync(ct) is not null;
+
+    private async Task RejectVisitorAsync(CancellationToken ct)
+    {
+        if (await demo.FindVisitorAsync(ct) is { } visitor && visitor.UserCode == UserRepository.Normalize(context.RequireUser()))
+        {
+            throw new ForbiddenOperationException("ACCESS_DENIED", "Tanıtım hesabının güvenlik ayarları değiştirilemez.");
+        }
+    }
+
     public async Task ChangePasswordAsync(string currentPassword, string newPassword, CancellationToken ct)
     {
+        await RejectVisitorAsync(ct);
         var user = await CurrentUserAsync(ct);
         if (hasher.VerifyHashedPassword(user, user.PasswordHash, currentPassword) == PasswordVerificationResult.Failed)
         {
@@ -134,17 +182,26 @@ public sealed class AuthService(
         await AuditAsync(user, "AUTH_PASSWORD_CHANGED", user.UserCode, "Success", null, ct);
     }
 
-    public async Task LogoutEverywhereAsync(CancellationToken ct)
+    public Task LogoutEverywhereAsync(CancellationToken ct) => WithFreshUserAsync(async () =>
     {
         var user = await CurrentUserAsync(ct);
+        if (await demo.FindVisitorAsync(ct) is { } visitor && visitor.Id == user.Id)
+        {
+            // Hesap ortaktır: bir ziyaretçinin çıkışı ötekilerin oturumunu kapatmaz.
+            await AuditAsync(user, "AUTH_LOGOUT", user.UserCode, "Success", "Tanıtım girişi", ct);
+            return true;
+        }
+
         user.SecurityStamp = Guid.NewGuid();
         user.UpdatedAt = clock.UtcNow;
         await users.UpdateAsync(user, ct);
         await AuditAsync(user, "AUTH_LOGOUT", user.UserCode, "Success", null, ct);
-    }
+        return true;
+    }, ct);
 
     public async Task<TotpSetup> BeginTotpSetupAsync(CancellationToken ct)
     {
+        await RejectVisitorAsync(ct);
         var user = await CurrentUserAsync(ct);
         if (user.TotpEnabled)
         {
@@ -161,6 +218,7 @@ public sealed class AuthService(
 
     public async Task EnableTotpAsync(string code, CancellationToken ct)
     {
+        await RejectVisitorAsync(ct);
         var user = await CurrentUserAsync(ct);
         if (user.TotpSecretProtected is null)
         {

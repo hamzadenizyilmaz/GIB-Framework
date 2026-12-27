@@ -15,6 +15,9 @@ public sealed record SignatureVerification(bool IsPresent, bool IsValid, string?
 
 public interface IXmlSigner
 {
+    /// <summary>Etkin imza sertifikasının belgeyi düzenleyen firmaya ait olduğunu denetler; değilse imza ve numara üretilmeden reddeder.</summary>
+    void EnsureCertificateBelongsTo(string supplierTaxId);
+
     XmlDocument Sign(XmlDocument document, string signatureId);
 
     SignatureVerification Verify(XmlDocument document, bool requireTrustedCertificate = false);

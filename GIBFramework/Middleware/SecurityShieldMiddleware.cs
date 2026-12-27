@@ -135,7 +135,7 @@ public sealed class SecurityShieldMiddleware(
         context.Response.Headers.CacheControl = "no-store";
         if (!context.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
         {
-            return context.Response.WriteAsJsonAsync(new { code, title });
+            return ApiProblem.WriteAsync(context, statusCode, code, title);
         }
 
         context.Response.ContentType = "text/html; charset=utf-8";

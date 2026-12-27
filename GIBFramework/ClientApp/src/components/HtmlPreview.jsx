@@ -26,9 +26,10 @@ const PREVIEW_STYLE = `<style data-gib-preview="1">
 html,body{box-sizing:border-box!important;max-width:100%!important;margin:0!important;padding:14px!important;background:#fff!important;overflow-x:auto!important;}
 body>table,body>div,body>center>table{margin-left:auto!important;margin-right:auto!important;}
 img{max-width:100%!important;height:auto!important;}
+@media print{html,body{padding:0!important;background:#fff!important;overflow:visible!important;}}
 </style>`;
 
-function preparePreviewHtml(raw) {
+export function preparePreviewHtml(raw) {
   if (!raw) return '';
   let out = String(raw)
     // Decode Cloudflare Email Obfuscation (<a class="__cf_email__" data-cfemail="...">) inside sandboxed iframe
@@ -42,6 +43,32 @@ function preparePreviewHtml(raw) {
     out = `${PREVIEW_STYLE}${out}`;
   }
   return out;
+}
+
+export function printHtmlDocument(rawHtml, title = 'GİB Fatura') {
+  const prepared = preparePreviewHtml(rawHtml);
+  const blob = new Blob([prepared], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const frame = document.createElement('iframe');
+  frame.title = title;
+  // Betik izni yok: belge içeriği panel oturumuna erişemez. Yazdırma üst pencereden başlatılır.
+  frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+  frame.style.position = 'fixed';
+  frame.style.right = '0';
+  frame.style.bottom = '0';
+  frame.style.width = '0';
+  frame.style.height = '0';
+  frame.style.border = '0';
+  frame.src = url;
+  document.body.appendChild(frame);
+  frame.onload = () => {
+    frame.contentWindow?.focus();
+    frame.contentWindow?.print();
+    setTimeout(() => {
+      frame.remove();
+      URL.revokeObjectURL(url);
+    }, 60_000);
+  };
 }
 
 export function HtmlPreview({ html, title, ...props }) {

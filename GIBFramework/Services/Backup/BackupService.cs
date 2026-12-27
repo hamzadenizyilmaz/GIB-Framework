@@ -183,7 +183,7 @@ public sealed class BackupService(
                     await using var mw = new StreamWriter(metaEntry.Open(), Encoding.UTF8);
                     await mw.WriteAsync(JsonSerializer.Serialize(new
                     {
-                        version = "7.0.0",
+                        version = typeof(BackupService).Assembly.GetName().Version?.ToString(3),
                         createdAt = started,
                         createdBy = actor,
                         scope,
@@ -214,7 +214,7 @@ public sealed class BackupService(
             await ApplyRetentionAsync(cfg, secrets.SecretKeyOrPassword, ct);
             return await GetRunAsync(runId, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(ex, "Yedekleme başarısız oldu.");
             await RecordRunAsync(runId, cfg.Id == Guid.Empty ? null : cfg.Id, cfg.Name, cfg.Provider.ToString(), kind, scope,
@@ -290,7 +290,7 @@ public sealed class BackupService(
                 throw new ValidationFailedException("RESTORE_SCOPE", "Geçersiz geri yükleme kapsamı.", []);
             if (scope is "Full" or "Database" && !req.ConfirmMerge)
                 throw new ValidationFailedException("RESTORE_MERGE_CONFIRMATION",
-                    "Mevcut kayıtlar korunur ve yalnızca eksik kayıtlar eklenir. Dosyalar seçildiyse üzerine yazılır. Birleştirmeyi onaylayın.", []);
+                    "Mevcut kayıtlar korunur ve yalnızca eksik kayıtlar eklenir. Dosyalar seçildiyse ayar dosyalarının üzerine yazılır, belge arşivindeki dosyalar korunur. Birleştirmeyi onaylayın.", []);
 
             if (!string.IsNullOrWhiteSpace(dbOptions.ConnectionString) && scope is "Full" or "Database")
             {
@@ -316,7 +316,7 @@ public sealed class BackupService(
         {
             throw new ValidationFailedException("BACKUP_DECRYPT_FAILED", "Yedek şifresi çözülemedi; şifreleme parolasını kontrol edin.", []);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             await RecordRunAsync(runId, null, "Geri Yükleme", "Restore", "Restore", scope, "Failed", fileName, null,
                 rawBytes.LongLength, null, IsEncrypted(rawBytes), 0, 0, null, ex.Message, actor, started, clock.UtcNow, CancellationToken.None);
@@ -327,17 +327,10 @@ public sealed class BackupService(
     private async Task<(int Tables, long Rows)> ExportDatabaseAsync(ZipArchive zip, DateTimeOffset? sinceUtc, CancellationToken ct)
     {
         await using var conn = await connections.OpenSystemAsync(ct);
-        var tables = new List<string>();
-        await using (var listCmd = conn.Command("""
-            SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
-            WHERE TABLE_SCHEMA = N'dbo' AND TABLE_TYPE = N'BASE TABLE'
-              AND TABLE_NAME NOT IN (N'BackupRuns')
-            ORDER BY TABLE_NAME
-            """))
-        await using (var r = await listCmd.ExecuteReaderAsync(ct))
-        {
-            while (await r.ReadAsync(ct)) tables.Add(r.GetString(0));
-        }
+        // Başvuran tablolar önce okunur; okuma sürerken eklenen kayıtların üst kaydı yedekte eksik kalmaz.
+        var tables = await ListTablesParentsFirstAsync(conn, ct);
+        tables.Remove("BackupRuns");
+        tables.Reverse();
 
         long totalRows = 0;
         foreach (var table in tables)
@@ -380,119 +373,135 @@ public sealed class BackupService(
 
     private async Task<(int Tables, long Rows)> RestoreDatabaseAsync(ZipArchive zip, bool restoreAudit, CancellationToken ct)
     {
-
         await using var conn = await connections.OpenSystemAsync(ct);
-
-        int tableCount = 0;
+        var order = await ListTablesParentsFirstAsync(conn, ct);
+        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
+        var tableCount = 0;
         long totalRows = 0;
-        var preferredOrder = new[]
+        foreach (var table in order)
         {
-            "Tenants", "TenantSettings", "Roles", "Users", "TaxOffices", "Customers", "Products",
-            "Sequences", "Integrations", "Invoices", "IncomingInvoices", "Orders",
-            "CargoCarriers", "CargoShipments", "CargoReturnCodes", "CustomerLedgerEntries", "CatalogExtensions",
-            "IntegrationOrders", "IntegrationDeliveries", "OutboxEvents", "DeliveryMessages",
-            "SecurityIpBans", "BackupConfigs", "Announcements", "AuditEvents",
-        };
-        var entries = zip.Entries
-            .Where(e => e.FullName.StartsWith("db/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(e =>
-            {
-                var idx = Array.FindIndex(preferredOrder, n => string.Equals(n, Path.GetFileNameWithoutExtension(e.Name), StringComparison.OrdinalIgnoreCase));
-                return idx < 0 ? int.MaxValue : idx;
-            })
-            .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        foreach (var entry in entries)
-        {
-            var tableName = Path.GetFileNameWithoutExtension(entry.Name);
-            if (!restoreAudit && string.Equals(tableName, "AuditEvents", StringComparison.OrdinalIgnoreCase)) continue;
-            if (tableName is "BackupRuns" or "SchemaInfo" or "TaxOffices" or "Locations") continue;
+            if (table is "BackupRuns" or "SchemaInfo" or "TaxOffices" or "Locations" || (table == "AuditEvents" && !restoreAudit)) continue;
+            if (zip.GetEntry($"db/{table}.json") is not { } entry) continue;
 
             await using var stream = entry.Open();
             var rows = await JsonSerializer.DeserializeAsync<List<Dictionary<string, JsonElement>>>(stream, cancellationToken: ct);
             if (rows is not { Count: > 0 }) continue;
 
-            var cols = await GetWritableColumnsAsync(conn, tableName, ct);
-            if (cols.Count == 0) continue;
-
-            var pkCols = await GetPrimaryKeysAsync(conn, tableName, ct);
+            var cols = await GetWritableColumnsAsync(conn, tx, table, ct);
+            var pkCols = await GetPrimaryKeysAsync(conn, tx, table, ct);
             if (pkCols.Count == 0) continue;
 
             tableCount++;
-            foreach (var row in rows)
+            // Sıra numaralı birincil anahtarlar aynen geri yazılır; yoksa geçmiş kayıtları her geri yüklemede çoğalır.
+            var keepIdentity = cols.Any(c => c.IsIdentity && pkCols.Contains(c.Name));
+            var qTable = $"[dbo].{Quote(table)}";
+            try
             {
-                var insertCols = cols.Where(c => row.ContainsKey(c.Name) && !c.IsIdentity).ToList();
-                var keyCols = pkCols.Where(k => row.ContainsKey(k)).ToList();
-                if (insertCols.Count == 0 || keyCols.Count == 0) continue;
-
-                var qTable = $"[dbo].[{tableName.Replace("]", "]]", StringComparison.Ordinal)}]";
-                var whereKey = string.Join(" AND ", keyCols.Select((k, idx) => $"[{k}] = @pk{idx}"));
-                var colList = string.Join(", ", insertCols.Select(c => $"[{c.Name}]"));
-                var paramList = string.Join(", ", insertCols.Select((_, idx) => $"@p{idx}"));
-
-                await using var cmd = new SqlCommand($"""
-                    IF NOT EXISTS (SELECT 1 FROM {qTable} WHERE {whereKey})
-                    BEGIN
-                        INSERT INTO {qTable} ({colList}) VALUES ({paramList});
-                        SELECT 1;
-                    END
-                    ELSE SELECT 0;
-                    """, conn);
-
-                for (var idx = 0; idx < keyCols.Count; idx++)
-                    cmd.Parameters.AddWithValue($"@pk{idx}", ToDbParam(row[keyCols[idx]]));
-                for (var idx = 0; idx < insertCols.Count; idx++)
-                    cmd.Parameters.AddWithValue($"@p{idx}", ToDbParam(row[insertCols[idx].Name]));
-
-                totalRows += Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+                foreach (var row in rows)
+                {
+                    if (!pkCols.All(row.ContainsKey)) continue;
+                    var insertCols = cols.Where(c => row.ContainsKey(c.Name) && (!c.IsIdentity || keepIdentity)).ToList();
+                    await using var cmd = new SqlCommand($"""
+                        IF NOT EXISTS (SELECT 1 FROM {qTable} WHERE {string.Join(" AND ", pkCols.Select((k, n) => $"{Quote(k)} = @k{n}"))})
+                        BEGIN
+                            {(keepIdentity ? $"SET IDENTITY_INSERT {qTable} ON;" : string.Empty)}
+                            INSERT INTO {qTable} ({string.Join(", ", insertCols.Select(c => Quote(c.Name)))}) VALUES ({string.Join(", ", insertCols.Select((_, n) => $"@p{n}"))});
+                            {(keepIdentity ? $"SET IDENTITY_INSERT {qTable} OFF;" : string.Empty)}
+                            SELECT 1;
+                        END
+                        ELSE SELECT 0;
+                        """, conn, tx) { CommandTimeout = dbOptions.CommandTimeoutSeconds };
+                    for (var n = 0; n < pkCols.Count; n++) AddValue(cmd, $"@k{n}", row[pkCols[n]], cols.First(c => c.Name == pkCols[n]));
+                    for (var n = 0; n < insertCols.Count; n++) AddValue(cmd, $"@p{n}", row[insertCols[n].Name], insertCols[n]);
+                    totalRows += Convert.ToInt32(await cmd.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+            catch (SqlException ex) when (ex.Number is 547 or 2601 or 2627 or 515 or 33504)
+            {
+                logger.LogWarning(ex, "Geri yükleme {Table} tablosunda durdu ve geri alındı.", table);
+                throw new ConflictException("BACKUP_RESTORE_CONFLICT",
+                    $"Yedekteki '{table}' kaydı mevcut verilerle çelişiyor (ilişkili kayıt eksik veya aynı benzersiz değer başka kayıtta). Hiçbir veritabanı kaydı değiştirilmedi.");
             }
         }
 
+        await tx.CommitAsync(ct);
         return (tableCount, totalRows);
     }
 
-    private static object ToDbParam(JsonElement el) => el.ValueKind switch
-    {
-        JsonValueKind.Null or JsonValueKind.Undefined => DBNull.Value,
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        JsonValueKind.Number => el.TryGetInt64(out var l) ? l : el.GetDecimal(),
-        JsonValueKind.String => ParseStringVal(el.GetString()),
-        _ => el.GetRawText(),
-    };
+    private static string Quote(string name) => $"[{name.Replace("]", "]]", StringComparison.Ordinal)}]";
 
-    private static object ParseStringVal(string? s)
+    /// <summary>Değer metin olarak verilir, dönüşümü sütunun kendi türüyle SQL Server yapar; GUID'e benzeyen metinler değişmez.</summary>
+    private static void AddValue(SqlCommand cmd, string name, JsonElement value, ColMeta column)
     {
-        if (s is null) return DBNull.Value;
-        if (s.StartsWith("b64:", StringComparison.Ordinal)) return Convert.FromBase64String(s[4..]);
-        if (Guid.TryParse(s, out var g)) return g;
-        if (s.Length >= 10 && s.Contains('-') && (s.Contains('T') || s.Contains(':'))
-            && DateTimeOffset.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var dto))
-            return dto;
-        return s;
+        if (column.Type is "varbinary" or "binary")
+        {
+            var text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            cmd.Parameters.Add(name, System.Data.SqlDbType.VarBinary, -1).Value =
+                text is null ? DBNull.Value : Convert.FromBase64String(text.StartsWith("b64:", StringComparison.Ordinal) ? text[4..] : text);
+            return;
+        }
+
+        cmd.Parameters.Add(name, System.Data.SqlDbType.NVarChar, -1).Value = value.ValueKind switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => DBNull.Value,
+            JsonValueKind.String => value.GetString()!,
+            JsonValueKind.True => "1",
+            JsonValueKind.False => "0",
+            _ => value.GetRawText(),
+        };
     }
 
-    private sealed record ColMeta(string Name, bool IsIdentity);
+    /// <summary>Tabloları yabancı anahtar sırasına dizer: önce başvurulan, sonra başvuran.</summary>
+    private static async Task<List<string>> ListTablesParentsFirstAsync(SqlConnection conn, CancellationToken ct)
+    {
+        var parents = new SortedDictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        await using (var cmd = conn.Command("""
+            SELECT t.name, OBJECT_NAME(f.referenced_object_id) AS Parent
+            FROM sys.tables t LEFT JOIN sys.foreign_keys f ON f.parent_object_id = t.object_id AND f.referenced_object_id <> t.object_id
+            WHERE t.schema_id = SCHEMA_ID('dbo')
+            """))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+        {
+            while (await r.ReadAsync(ct))
+            {
+                if (!parents.TryGetValue(r.GetString(0), out var set)) parents[r.GetString(0)] = set = [];
+                if (!r.IsDBNull(1)) set.Add(r.GetString(1));
+            }
+        }
 
-    private static async Task<List<ColMeta>> GetWritableColumnsAsync(SqlConnection conn, string table, CancellationToken ct)
+        var ordered = new List<string>();
+        while (parents.Count > 0)
+        {
+            var ready = parents.Where(p => p.Value.All(x => !parents.ContainsKey(x))).Select(p => p.Key).ToList();
+            if (ready.Count == 0) ready = [.. parents.Keys]; // Döngüsel ilişki: kalanlar ada göre
+            ordered.AddRange(ready);
+            ready.ForEach(name => parents.Remove(name));
+        }
+
+        return ordered;
+    }
+
+    private sealed record ColMeta(string Name, bool IsIdentity, string Type);
+
+    private static async Task<List<ColMeta>> GetWritableColumnsAsync(SqlConnection conn, SqlTransaction tx, string table, CancellationToken ct)
     {
         var list = new List<ColMeta>();
         await using var cmd = conn.Command("""
-            SELECT c.name, c.is_identity, c.is_computed
+            SELECT c.name, c.is_identity, TYPE_NAME(c.system_type_id)
             FROM sys.columns c
             JOIN sys.tables t ON c.object_id = t.object_id
             WHERE t.schema_id = SCHEMA_ID('dbo') AND t.name = @t AND c.is_computed = 0
               AND TYPE_NAME(c.user_type_id) <> 'timestamp'
             ORDER BY c.column_id
             """);
+        cmd.Transaction = tx;
         cmd.With("@t", table);
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) list.Add(new ColMeta(r.GetString(0), r.GetBoolean(1)));
+        while (await r.ReadAsync(ct)) list.Add(new ColMeta(r.GetString(0), r.GetBoolean(1), r.GetString(2)));
         return list;
     }
 
-    private static async Task<List<string>> GetPrimaryKeysAsync(SqlConnection conn, string table, CancellationToken ct)
+    private static async Task<List<string>> GetPrimaryKeysAsync(SqlConnection conn, SqlTransaction tx, string table, CancellationToken ct)
     {
         var list = new List<string>();
         await using var cmd = conn.Command("""
@@ -504,6 +513,7 @@ public sealed class BackupService(
             WHERE i.is_primary_key = 1 AND t.schema_id = SCHEMA_ID('dbo') AND t.name = @t
             ORDER BY ic.key_ordinal
             """);
+        cmd.Transaction = tx;
         cmd.With("@t", table);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct)) list.Add(r.GetString(0));
@@ -576,10 +586,17 @@ public sealed class BackupService(
             }
 
             if (target is null) continue;
+            // Belge arşivi değişmezdir: var olan dosya korunur, yalnız eksik olan geri gelir.
+            var archived = target.StartsWith(vaultRoot, StringComparison.OrdinalIgnoreCase);
+            if (archived && File.Exists(target)) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             await using var src = entry.Open();
-            await using var dst = File.Create(target);
-            await src.CopyToAsync(dst, ct);
+            await using (var dst = File.Create(target))
+            {
+                await src.CopyToAsync(dst, ct);
+            }
+
+            if (archived) File.SetAttributes(target, FileAttributes.ReadOnly);
         }
     }
 

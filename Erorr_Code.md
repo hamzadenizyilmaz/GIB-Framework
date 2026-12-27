@@ -1,25 +1,6 @@
-# GIB Framework Merkezi Hata Kodu Kataloğu (`Erorr_Code.md`)
+# GIB Framework hata kodu kataloğu
 
-> - **Sürüm:** 7.5.0
-> - **Güncelleme Tarihi:** 2026-12-25
-> - **Kaynak Kodu Eşitleme:** `GIBFramework/Models/Common/ErrorCatalog.cs`
-
-> **Not:** Bu dosya adı proje talimatı gereği `Erorr_Code.md` olarak korunmuştur. Tüm çalışma zamanı kodları lokalizasyondan bağımsızdır; mevcut istemci kodları kırılmadan kanonik `GIBF-ALAN-NNN` kodlarına eşlenir.
-
-## İçindekiler
-
-| Elinizde ne var? | Nereye bakmalı? |
-|---|---|
-| API yanıtındaki alanın anlamı | [1. ProblemDetails Yanıt Sözleşmesi](#bolum-1) |
-| `GIBF-…` ile başlayan kanonik kod | [2. Kanonik Hata Kodları](#bolum-2) |
-| GİB, İZİBİZ veya SQL Server hatası | [3. Dış Sistem Eşlemesi](#bolum-3) |
-| Çalışma zamanı kodu (ör. `INVOICE_STATE`) ve kaynak konumu | [4. Çalışma Zamanı Kodları](#bolum-4) |
-
-> **İpucu:** Kodu `Ctrl+F` ile aratın. Bölüm 2 çözümü, Bölüm 4 koddaki yerini gösterir.
-
----
-
-<a id="bolum-1"></a>
+Uygulamanın hata kodları için tek yetkili kaynak bu dosyadır. 2. ve 3. bölümler `GIBFramework/Models/Common/ErrorCatalog.cs` ile kaynak kodundan üretilir; elle değiştirmeyin. Yenilemek için `GIBF_UPDATE_ERROR_CATALOG=1` ortam değişkeniyle `TC_ERR_SYNC` testini çalıştırın. Test, eşlenmemiş veya belgelenmemiş kod bulursa başarısız olur.
 
 ## 1. ProblemDetails Yanıt Sözleşmesi
 
@@ -33,17 +14,13 @@ API hata yanıtları `application/problem+json` biçiminde şu alanları taşır
 | `title` | Kullanıcıya gösterilebilir maskeli Türkçe açıklama |
 | `correlationId` ve `operationId` | İstek/izleme korelasyon kimlikleri |
 | `retryable` | Yalnızca salt okunur (`GET`) ve kanıtlanmış geçici ağ/limit hatalarında `true`; yan etkili mali komutlarda her zaman `false` |
+| `errors` | Yalnız alan doğrulamasında: alan adı ve iletileri |
 | `details` | Alan/kural doğrulama ayrıntıları (gizli veri veya ham dış istisna içermez) |
 
----
+Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham dış yanıt kullanıcıya gösterilmez, istek kimliğiyle sunucu günlüğünden izlenir.
 
-<a id="bolum-2"></a>
-
-## 2. Kanonik Hata Kodları (`GIBF-ALAN-NNN`)
-
-### Hızlı Bakış
-
-Ayrıntı ve çözüm için koda tıklayın.
+<!-- katalog:basla -->
+## 2. Kanonik kodlar
 
 | Kod | Başlık | HTTP | Önem |
 |---|---|---:|---|
@@ -53,16 +30,17 @@ Ayrıntı ve çözüm için koda tıklayın.
 | [`GIBF-CFG-001`](#gibf-cfg-001) | Zorunlu bağlantı veya hesap ayarı eksik | 422 | Medium |
 | [`GIBF-CFG-002`](#gibf-cfg-002) | Endpoint güvenlik veya doğrulama koşullarını karşılamıyor | 422 | High |
 | [`GIBF-CFG-003`](#gibf-cfg-003) | Test/canlı ortamı veya hesap kimliği uyuşmuyor | 403 | High |
-| [`GIBF-PRV-001`](#gibf-prv-001) | Sağlayıcı bu operasyonu desteklemiyor | 422 | Medium |
-| [`GIBF-PRV-002`](#gibf-prv-002) | Sağlayıcı yanıtı beklenen sözleşmeyle uyuşmuyor | 502 | High |
+| [`GIBF-PRV-001`](#gibf-prv-001) | Seçilen GİB bağlantı yöntemi bu operasyonu desteklemiyor | 422 | Medium |
+| [`GIBF-PRV-002`](#gibf-prv-002) | GİB yanıtı beklenen sözleşmeyle uyuşmuyor veya oturum geçersiz | 502 | High |
 | [`GIBF-PRV-003`](#gibf-prv-003) | Gönderim sonucu henüz doğrulanamıyor (mutabakat gerekli) | 409 | High |
 | [`GIBF-NET-001`](#gibf-net-001) | Dış servis bağlantısı kurulamadı veya zaman aşımına uğradı | 503 | Medium |
+| [`GIBF-NET-002`](#gibf-net-002) | Kısa sürede çok fazla istek gönderildi | 429 | Medium |
 | [`GIBF-DIR-001`](#gibf-dir-001) | Mükellef bilgisi doğrulanamadı | 422 | High |
-| [`GIBF-DIR-002`](#gibf-dir-002) | Mükellef listesi veya PK etiketi güncelliği yetersiz | 503 | High |
-| [`GIBF-INV-001`](#gibf-inv-001) | Mükerrer belge veya işlem tespit edildi | 409 | High |
+| [`GIBF-DIR-002`](#gibf-dir-002) | Mükellef listesi veya PK etiketi güncelliği yetersiz | 422 | Medium |
+| [`GIBF-INV-001`](#gibf-inv-001) | Mükerrer belge, işlem veya kayıt tespit edildi | 409 | High |
 | [`GIBF-INV-002`](#gibf-inv-002) | Aynı idempotency anahtarı farklı içerikle kullanıldı | 409 | High |
-| [`GIBF-INV-003`](#gibf-inv-003) | Belge için istenen durum geçişi geçersiz | 422 | Medium |
-| [`GIBF-INV-004`](#gibf-inv-004) | Belge başka bir işlem tarafından güncellendi | 409 | Medium |
+| [`GIBF-INV-003`](#gibf-inv-003) | Kayıt için istenen durum geçişi geçersiz | 422 | Medium |
+| [`GIBF-INV-004`](#gibf-inv-004) | Kayıt başka bir işlem tarafından güncellendi veya kullanılıyor | 409 | Medium |
 | [`GIBF-VAL-001`](#gibf-val-001) | Alan veya alanlar arası doğrulama başarısız | 422 | Low |
 | [`GIBF-CALC-001`](#gibf-calc-001) | Parasal toplamlar veya vergi hesapları tutarsız | 422 | High |
 | [`GIBF-CALC-002`](#gibf-calc-002) | İşlem tarihi için doğrulanmış mali kural yok | 422 | High |
@@ -71,405 +49,983 @@ Ayrıntı ve çözüm için koda tıklayın.
 | [`GIBF-SIGN-001`](#gibf-sign-001) | Gerekli imzalama aracı veya sertifika kullanılamıyor | 422 | High |
 | [`GIBF-SIGN-002`](#gibf-sign-002) | İmzalama işlemi tamamlanamadı | 422 | High |
 | [`GIBF-SIGN-003`](#gibf-sign-003) | Sertifika veya hesap düzenleyici firma ile uyuşmuyor | 403 | High |
-| [`GIBF-EFAT-001`](#gibf-efat-001) | e-Fatura işlemi dış sistem tarafından reddedildi | 422 | High |
+| [`GIBF-SIGN-004`](#gibf-sign-004) | e-Arşiv raporunun uzun dönemli imzası oluşturulamadı | 422 | High |
+| [`GIBF-EFAT-001`](#gibf-efat-001) | e-Fatura işlemi GİB tarafından reddedildi | 422 | High |
 | [`GIBF-EARS-001`](#gibf-ears-001) | e-Arşiv işlemi, iptali veya raporu hatalı | 422 | High |
-| [`GIBF-ARCH-001`](#gibf-arch-001) | Arşiv içeriği bulunamadı veya erişilemiyor | 404 | Medium |
-| [`GIBF-ARCH-002`](#gibf-arch-002) | Arşiv veya yedek içeriğinin bütünlüğü doğrulanamadı | 409 | Critical |
+| [`GIBF-EARS-002`](#gibf-ears-002) | e-Arşiv raporu veya raporun istediği bilgi hazır değil | 422 | High |
+| [`GIBF-ARCH-001`](#gibf-arch-001) | Kayıt veya arşiv içeriği bulunamadı | 404 | Medium |
+| [`GIBF-ARCH-002`](#gibf-arch-002) | Arşiv, yedek veya yüklenen belgenin bütünlüğü doğrulanamadı | 409 | Critical |
 | [`GIBF-DB-001`](#gibf-db-001) | Veri işlemi eşzamanlılık veya bütünlük nedeniyle tamamlanamadı | 409 | High |
-| [`GIBF-JOB-001`](#gibf-job-001) | Arka plan işi müdahale gerektiren duruma düştü | 422 | High |
+| [`GIBF-JOB-001`](#gibf-job-001) | Yedekleme veya geri yükleme işi başlatılamadı | 422 | High |
 | [`GIBF-IMPORT-001`](#gibf-import-001) | İçe veya dışa aktarılan kayıt sözleşmeye uymuyor | 422 | Low |
 | [`GIBF-NOTIFY-001`](#gibf-notify-001) | Bildirim (e-posta / SMS) teslimi başarısız | 422 | Medium |
-| [`GIBF-UPD-001`](#gibf-upd-001) | Güncelleme paketi veya şema sürümü doğrulanamadı | 422 | High |
+| [`GIBF-CARGO-001`](#gibf-cargo-001) | Kargo işlemi tamamlanamadı | 422 | Medium |
+| [`GIBF-UPD-001`](#gibf-upd-001) | Veri paketi doğrulanamadı | 422 | High |
+| [`GIBF-SETUP-001`](#gibf-setup-001) | Bu bilgisayar kurulum için uygun değil | - | Medium |
+| [`GIBF-SETUP-002`](#gibf-setup-002) | Bilgisayarda daha yeni bir sürüm kurulu | - | Medium |
+| [`GIBF-SETUP-003`](#gibf-setup-003) | Uygulama açık olduğu için kurulum sürdürülemedi | - | Medium |
+| [`GIBF-SETUP-004`](#gibf-setup-004) | Dosyalar kopyalanamadı | - | High |
 | [`GIBF-SYS-001`](#gibf-sys-001) | Beklenmeyen uygulama hatası | 500 | Critical |
 
-### Erişim ve Firma
-
-#### GIBF-AUTH-001
+### GIBF-AUTH-001
 
 **Oturum geçersiz veya süresi dolmuş**
 
-- **Çözüm:** Yeniden giriş yapın; MFA veya parola değişikliği gerekiyorsa ilgili adımı tamamlayın.
 - **Kategori:** Kimlik Doğrulama
-- **HTTP:** 401 · **Önem:** Warning · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `UNAUTHORIZED`, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `AUTH_LOGIN_FAILED`, `AUTH_LOGIN_LOCKED`, `AUTH_NO_SUBJECT`, `TOTP_REQUIRED`, `PASSWORD_CHANGE_REQUIRED` (+1)
-- **Test kimliği:** `TC-ERR-AUTH`
+- **Teknik anlam:** İstek geçerli bir kullanıcı oturumu veya API anahtarı taşımıyor ya da oturum ek adım bekliyor.
+- **Tetikleyen koşul:** Belirteç eksik, süresi dolmuş veya geçersiz kılınmış; parola ya da doğrulama kodu hatalı; hesap kilitli; parola değişikliği veya iki adımlı doğrulama zorunlu.
+- **HTTP:** 401 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Yeniden giriş yapın; MFA veya parola değişikliği gerekiyorsa ilgili adımı tamamlayın.
+- **Yönetici/geliştirici çözümü:** Denetim izinde AUTH_LOGIN_* kayıtlarını, hesabın etkinliğini, kilit süresini ve firma güvenlik politikasını inceleyin.
+- **Önem ve günlük düzeyi:** Warning / Information
+- **Bileşen:** AuthService, PasswordChangeMiddleware, DesktopApiClient
+- **Test kimliği:** `QA01_LoginLogoutAndRevokedToken`, `UI_06_ExpiredSessionIsRenewedWithoutLosingTheForm`
+- **Çalışma zamanı kodları:** `UNAUTHORIZED`, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `AUTH_LOGIN_FAILED`, `AUTH_LOGIN_LOCKED`, `AUTH_NO_SUBJECT`, `TOTP_REQUIRED`, `PASSWORD_CHANGE_REQUIRED`, `MFA_REQUIRED`, `PASSWORD_WRONG`, `PASSWORD_POLICY`, `PASSWORD_MISMATCH`, `TOTP_INVALID`, `TOTP_NOT_STARTED`, `TOTP_ALREADY_ENABLED`, `SESSION_CLOSED`, `SESSION_USER_MISMATCH`, `USER_REQUIRED`, `WEBHOOK_INVALID_SECRET`
 
-#### GIBF-AUTHZ-001
+### GIBF-AUTHZ-001
 
 **İşlem için gerekli yetki yok**
 
-- **Çözüm:** Yetkili rol/politika ve IP erişim kurallarını yönetici ile doğrulayın.
 - **Kategori:** Yetkilendirme
-- **HTTP:** 403 · **Önem:** Warning · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `ACCESS_DENIED`, `MAKER_CHECKER`, `IP_ACCESS_DENIED`, `TENANT_IP_ACCESS_DENIED`, `IP_ACCESS_ADMIN_REQUIRED`, `SELF_BAN_FORBIDDEN`, `ONLY_LOCAL_LOCKOUT`, `AUDIT_PLATFORM_SCOPE` (+2)
-- **Test kimliği:** `TC-ERR-AUTHZ`
+- **Teknik anlam:** Kimlik doğrulandı, ancak kullanıcının rolü, ağ adresi veya görev ayrılığı kuralı işleme izin vermiyor.
+- **Tetikleyen koşul:** Uç noktanın politikası rol tarafından karşılanmıyor; IP kuralı engelliyor; belgeyi hazırlayan kişi onaylamaya çalışıyor.
+- **HTTP:** 403 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Yetkili rol/politika ve IP erişim kurallarını yönetici ile doğrulayın.
+- **Yönetici/geliştirici çözümü:** Kullanıcının rollerini Ekip ve yetki ekranından, IP kurallarını Güvenlik ekranından denetleyin; politikayı gevşetmeden doğru rolü verin.
+- **Önem ve günlük düzeyi:** Warning / Information
+- **Bileşen:** Yetki politikaları, SecurityShieldMiddleware, IpAccessPolicy
+- **Test kimliği:** `QA02_PlatformEndpointsRejectEveryTenantRole`
+- **Çalışma zamanı kodları:** `ACCESS_DENIED`, `MAKER_CHECKER`, `IP_ACCESS_DENIED`, `TENANT_IP_ACCESS_DENIED`, `IP_ACCESS_ADMIN_REQUIRED`, `SELF_BAN_FORBIDDEN`, `ONLY_LOCAL_LOCKOUT`, `AUDIT_PLATFORM_SCOPE`, `RULE_FOUR_EYES`, `SNAPSHOT_FOUR_EYES`, `FORBIDDEN`, `METHOD_NOT_ALLOWED`, `SCANNER_BLOCKED`, `SCRAPER_BLOCKED`, `WEBCOPY_BLOCKED`, `USER_RANK`, `USER_ROLE_ESCALATION`, `USER_TENANT_SCOPE`, `USER_SELF_DEACTIVATE`, `TOKEN_ROLE`, `API_KEY_ROLES`, `SECURITY_POLICY_MFA_FIRST`, `SNAPSHOT_STATUS`
 
-#### GIBF-TENANT-001
+### GIBF-TENANT-001
 
 **Firma veya profil bağlamı uyuşmuyor**
 
-- **Çözüm:** Aktif firma seçimini ve ilgili sağlayıcı profilinin firma VKN/TCKN eşleşmesini kontrol edin.
 - **Kategori:** Firma İzolasyonu
-- **HTTP:** 403 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Teknik anlam:** İstekteki firma bağlamı eksik, pasif veya kaydın ait olduğu firmadan farklı.
+- **Tetikleyen koşul:** Firma seçilmeden firma işlemi istendi; X-Tenant-Id yetkisiz kullanıldı; profil başka firmaya ait.
+- **HTTP:** 403 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Etkin firma seçimini ve ilgili GİB bağlantısının firma VKN/TCKN bilgisini kontrol edin.
+- **Yönetici/geliştirici çözümü:** Kullanıcının firma atamasını ve profilin VKN/TCKN bilgisini karşılaştırın; satır düzeyi güvenlik politikasını devre dışı bırakmayın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** TenantContextMiddleware, ProviderProfileService, SQL TenantIsolation
+- **Test kimliği:** `QA03_TenantsCannotReachEachOthersRecords`, `UI_05_TenantSwitchClearsEveryScreen`
 - **Çalışma zamanı kodları:** `TENANT_REQUIRED`, `TENANT_INACTIVE`, `TENANT_OVERRIDE`, `GIB_PORTAL_TAXID_MISMATCH`, `PROFILE_SCOPE_MISMATCH`
-- **Test kimliği:** `TC-ERR-TENANT`
 
-[↑ Hızlı Bakış](#bolum-2)
-
-### Yapılandırma
-
-#### GIBF-CFG-001
+### GIBF-CFG-001
 
 **Zorunlu bağlantı veya hesap ayarı eksik**
 
-- **Çözüm:** API Profili veya ilgili sistem ayarları ekranından zorunlu alanları tamamlayın.
 - **Kategori:** Yapılandırma
-- **HTTP:** 422 · **Önem:** Medium · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `SETTINGS_INVALID`, `SYSTEM_SETTINGS_INVALID`, `GIB_PORTAL_CREDENTIALS`, `EFATURA_PORTAL_CREDENTIALS`, `CARGO_CREDENTIALS_MISSING`, `KARGONOMI_NOT_CONFIGURED`, `KARGONOMI_TOKEN_MISSING`, `NETGSM_NOT_CONFIGURED` (+1)
-- **Test kimliği:** `TC-ERR-CFG`
+- **Teknik anlam:** İşlemin gerektirdiği bağlantı, hesap veya sistem ayarı kaydedilmemiş ya da geçersiz.
+- **Tetikleyen koşul:** GİB bağlantısı, kargo, SMS, e-posta veya sistem ayarının zorunlu alanı boş.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** GİB Bağlantıları veya ilgili ayar ekranındaki zorunlu alanları tamamlayın.
+- **Yönetici/geliştirici çözümü:** İlgili ayar ekranındaki alanları tamamlayın; sunucu ayarları appsettings/ortam değişkenlerinden geliyorsa sistem durumunu denetleyin.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** Ayar servisleri, DesktopApiClient
+- **Test kimliği:** `QA05_ProfileCrud_MaskedSecret_Concurrency_And_PortalTypesRejected`
+- **Çalışma zamanı kodları:** `SETTINGS_INVALID`, `SYSTEM_SETTINGS_INVALID`, `GIB_PORTAL_CREDENTIALS`, `EFATURA_PORTAL_CREDENTIALS`, `GIB_DIRECT_ENDPOINT_REQUIRED`, `CARGO_CREDENTIALS_MISSING`, `KARGONOMI_NOT_CONFIGURED`, `KARGONOMI_TOKEN_MISSING`, `NETGSM_NOT_CONFIGURED`, `PROFILE_SECRET_REQUIRED`, `CARGO_DISABLED`, `SECURITY_POLICY_INVALID`, `BACKUP_CONFIG_INVALID`, `BACKUP_SCHEDULE`, `INTEGRATION_NO_WEBHOOK`
 
-#### GIBF-CFG-002
+### GIBF-CFG-002
 
 **Endpoint güvenlik veya doğrulama koşullarını karşılamıyor**
 
-- **Çözüm:** Yalnızca HTTPS üzerinden doğrulanmış resmî sağlayıcı adreslerini kullanın; adres değişikliğinde parolayı yeniden girin.
 - **Kategori:** Yapılandırma Güvenliği
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `INVALID_URL`, `BACKUP_SSRF_BLOCKED`, `BACKUP_ENDPOINT`, `PROVIDER_ENDPOINT_DISALLOWED`, `PROFILE_HOST_SECRET_RESET_REQUIRED`
-- **Test kimliği:** `TC-ERR-CFG`
+- **Teknik anlam:** Yapılandırılan adres izin listesinde değil, HTTPS kullanmıyor veya beklenmeyen bir hedefe yönlendiriyor.
+- **Tetikleyen koşul:** GİB alan adı dışındaki uç nokta; iç ağ veya bulut metadata adresi; masaüstünde geçersiz sunucu adresi; HTTP yönlendirmesi.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Yalnızca HTTPS üzerinden doğrulanmış resmî GİB veya sunucu adresini kullanın; adres değiştiyse parolayı yeniden girin.
+- **Yönetici/geliştirici çözümü:** Adresi resmî GİB belgesindeki uç noktayla karşılaştırın; izin listesini genişletmeden önce adresin sahibini doğrulayın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** GibDirectSoapClient, BackupStorageAdapters, DesktopApiClient
+- **Test kimliği:** `TC_GIB_CONN_02_OfficialGibEndpointAllowlistEnforcesEnvironmentAndBlocksSsrf`, `TC_DESK_02_SwitchingHostClearsTokenAndBlocksRedirectTokenLeak`
+- **Çalışma zamanı kodları:** `BACKUP_SSRF_BLOCKED`, `BACKUP_ENDPOINT`, `PROVIDER_ENDPOINT_DISALLOWED`, `PROFILE_HOST_SECRET_RESET_REQUIRED`, `INVALID_URL`, `SERVER_ADDRESS_INVALID`
 
-#### GIBF-CFG-003
+### GIBF-CFG-003
 
 **Test/canlı ortamı veya hesap kimliği uyuşmuyor**
 
-- **Çözüm:** Profil ortamı (Test/Canlı) ile belge/oturum ortamının birebir aynı olduğundan emin olun.
 - **Kategori:** Ortam Ayrımı
-- **HTTP:** 403 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `GIB_PORTAL_ENVIRONMENT`, `GIB_PORTAL_PRODUCTION_DISABLED`, `GIB_PORTAL_TEST_ISSUANCE_DISABLED`, `EFATURA_PORTAL_TEST_ISSUANCE_DISABLED`, `EFATURA_PROD_REQUIRES_CERT`, `PROFILE_ENVIRONMENT_MISMATCH`
-- **Test kimliği:** `TC-ERR-CFG`
+- **Teknik anlam:** Bağlantının Test/Canlı ortamı, sunucunun çalışma ortamı veya gereken GİB izni birbiriyle uyuşmuyor.
+- **Tetikleyen koşul:** Test profiliyle canlı işlem; canlı kanal kapalı; doğrudan entegrasyon etkinleştirilmemiş.
+- **HTTP:** 403 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Profil ortamı (Test/Canlı) ile belge/oturum ortamının birebir aynı olduğundan ve gerekli GİB izinlerinin etkinleştirildiğinden emin olun.
+- **Yönetici/geliştirici çözümü:** Sunucu ortamını, profil ortamını ve GİB başvuru durumunu eşleştirin; canlı anahtarını yalnız GİB kabulünden sonra açın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** ProviderProfileService, SandboxEDocumentProvider, PortalAutomationPolicy
+- **Test kimliği:** `TC_GIB_DIRECT_09_Provider_FailsClosed_And_UsesProfileConnection`
+- **Çalışma zamanı kodları:** `GIB_PORTAL_ENVIRONMENT`, `GIB_PORTAL_PRODUCTION_DISABLED`, `GIB_PORTAL_TEST_ISSUANCE_DISABLED`, `EFATURA_PORTAL_TEST_ISSUANCE_DISABLED`, `EFATURA_PROD_REQUIRES_CERT`, `GIB_DIRECT_NOT_ENABLED`, `PROFILE_ENVIRONMENT_MISMATCH`
 
-[↑ Hızlı Bakış](#bolum-2)
+### GIBF-PRV-001
 
-### Sağlayıcı ve Ağ
+**Seçilen GİB bağlantı yöntemi bu operasyonu desteklemiyor**
 
-#### GIBF-PRV-001
+- **Kategori:** GİB Bağlantı Yeteneği
+- **Teknik anlam:** Seçilen kanalın yayımlanmış resmî sözleşmesi bu işlemi kapsamıyor.
+- **Tetikleyen koşul:** Yayımlanmamış portal otomasyonu; bağlantı türünün yetenek matrisinde olmayan işlem; e-Fatura için sistem üzerinden iptal.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** GİB Bağlantıları yetenek matrisini inceleyin ve bu işlem için yetkili resmî GİB kanalını kullanın.
+- **Yönetici/geliştirici çözümü:** docs/GIB_OFFICIAL_API_INVENTORY.md içindeki servis matrisini inceleyin; portal işlemlerini kullanıcı resmî ekranda yapar.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** ProviderProfileService, PortalAutomationPolicy, InvoiceService
+- **Test kimliği:** `TC_PORTAL_GATE_01_PortalAutomation_IsBlockedOutsideExplicitDevelopmentLab`, `QA05_PortalAutomationIsBlocked_ButStatusAndOfficialLinksWork`
+- **Çalışma zamanı kodları:** `PROVIDER_OPERATION_UNSUPPORTED`, `GIB_PORTAL_UNSUPPORTED`, `CARGO_CONFIRM_UNSUPPORTED`, `EFATURA_PORTAL_SIGN_EXTERNAL`, `CANCEL_VIA_GIB_PORTAL`, `CANCEL_NOT_SUPPORTED`, `GIB_PORTAL_AUTOMATION_UNSUPPORTED`, `INVOICE_CHANNEL`
 
-**Sağlayıcı bu operasyonu desteklemiyor**
+### GIBF-PRV-002
 
-- **Çözüm:** Sağlayıcı yetenek matrisini inceleyin ve bu işlem için yetkili kanalı kullanın.
-- **Kategori:** Sağlayıcı Yeteneği
-- **HTTP:** 422 · **Önem:** Medium · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `PROVIDER_OPERATION_UNSUPPORTED`, `GIB_PORTAL_UNSUPPORTED`, `CARGO_CONFIRM_UNSUPPORTED`, `EFATURA_PORTAL_SIGN_EXTERNAL`, `CANCEL_VIA_GIB_PORTAL`, `SEND_CHANNEL`
-- **Test kimliği:** `TC-ERR-PRV`
+**GİB yanıtı beklenen sözleşmeyle uyuşmuyor veya oturum geçersiz**
 
-#### GIBF-PRV-002
+- **Kategori:** GİB Sözleşmesi
+- **Teknik anlam:** GİB veya başka bir uzak servis beklenen biçimde yanıt vermedi ya da oturumu geçersiz saydı.
+- **Tetikleyen koşul:** SOAP Fault, şemaya uymayan yanıt, süresi dolmuş portal oturumu, okunamayan sunucu yanıtı.
+- **HTTP:** 502 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** GİB oturumunu yenileyin, yanıt kaydını inceleyin ve belge durumunu sorgulamadan yeniden göndermeyin.
+- **Yönetici/geliştirici çözümü:** Kanıt kasasındaki istek/yanıt kaydını ve GİB duyurularını inceleyin; ham yanıtı kullanıcıya iletmeyin.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** GibDirectSoapClient, GibPortalService, DesktopApiClient
+- **Test kimliği:** `TC_GIB_DIRECT_02_SendFaults_NeverTurnAnUncertainResultIntoRejection`
+- **Çalışma zamanı kodları:** `GIB_PORTAL_ERROR`, `GIB_PORTAL_SESSION_EXPIRED`, `GIB_PORTAL_NOT_CONNECTED`, `EFATURA_PORTAL_NOT_CONNECTED`, `GIB_PORTAL_EVIDENCE_INVALID`, `GIB_DIRECT_SOAP_FAULT`, `GIB_DIRECT_CONTRACT_ERROR`, `INVALID_RESPONSE`, `GIB_USERLIST_FORMAT`
 
-**Sağlayıcı yanıtı beklenen sözleşmeyle uyuşmuyor**
-
-- **Çözüm:** Oturumu yenileyin, sağlayıcı yanıt kaydını inceleyin ve belge durumunu sorgulamadan yeniden göndermeyin.
-- **Kategori:** Sağlayıcı Sözleşmesi
-- **HTTP:** 502 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `GIB_PORTAL_ERROR`, `GIB_PORTAL_SESSION_EXPIRED`, `GIB_PORTAL_NOT_CONNECTED`, `EFATURA_PORTAL_NOT_CONNECTED`, `GIB_PORTAL_EVIDENCE_INVALID`, `IZIBIZ_SOAP_FAULT`, `IZIBIZ_CONTRACT_ERROR`
-- **Test kimliği:** `TC-ERR-PRV`
-
-#### GIBF-PRV-003
+### GIBF-PRV-003
 
 **Gönderim sonucu henüz doğrulanamıyor (mutabakat gerekli)**
 
-- **Çözüm:** Yeni belge veya ETTN üretmeyin; mevcut ETTN ile durum sorgulayıp mutabakatı tamamlayın.
 - **Kategori:** Mutabakat
-- **HTTP:** 409 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `GIB_PORTAL_DRAFT_RECONCILIATION`, `GIB_PORTAL_RECONCILIATION`, `EFATURA_PORTAL_DRAFT_RECONCILIATION`, `PROVIDER_RESULT_AMBIGUOUS`
-- **Test kimliği:** `TC-ERR-PRV`
+- **Teknik anlam:** Uzak sistem isteği almış olabilir, ancak sonucu doğrulanamadı.
+- **Tetikleyen koşul:** Gönderimden sonra yanıt kayboldu veya zaman aşımı oluştu; portalda taslak var; masaüstü yazma işleminin yanıtını alamadı.
+- **HTTP:** 409 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Yeni belge üretmeyin. Listeyi yenileyip kaydın durumunu kontrol edin; belge GİB'e gönderildiyse mutabakatın tamamlanmasını bekleyin.
+- **Yönetici/geliştirici çözümü:** Kaydı elle yeniden göndermeyin. Mutabakat işçisinin durum sorgusunu bekleyin veya resmî ekrandan ETTN ile doğrulayın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** GibDirectSoapClient, ReconciliationWorker, DesktopApiClient
+- **Test kimliği:** `TC_GIB_DIRECT_07_Timeout_And_LostResponse_AreAmbiguous_But_ConnectFailureIsNot`, `UI_07_NetworkOutageShowsRetryAndLostResponseNeverCreatesASecondDraft`
+- **Çalışma zamanı kodları:** `GIB_PORTAL_DRAFT_RECONCILIATION`, `GIB_PORTAL_RECONCILIATION`, `EFATURA_PORTAL_DRAFT_RECONCILIATION`, `PROVIDER_RESULT_AMBIGUOUS`, `RESULT_UNKNOWN`
 
-#### GIBF-NET-001
+### GIBF-NET-001
 
 **Dış servis bağlantısı kurulamadı veya zaman aşımına uğradı**
 
-- **Çözüm:** Ağ erişimini ve servis durumunu kontrol edin; salt okunur sorgular güvenle tekrarlanabilir.
 - **Kategori:** Ağ ve Erişim
-- **HTTP:** 503 · **Önem:** Medium · **Geçici:** Evet · **Güvenli otomatik tekrar:** Yalnız GET
-- **Çalışma zamanı kodları:** `PROVIDER_UNAVAILABLE`, `NETWORK`, `TIMEOUT`, `CRAWL_RATE_LIMITED`
-- **Test kimliği:** `TC-ERR-NET`
+- **Teknik anlam:** Sunucuya veya uzak servise bağlantı kurulamadı ya da salt okunur istek zamanında yanıtlanmadı.
+- **Tetikleyen koşul:** Ağ kesintisi, DNS/TLS hatası, uzak servis bakımı, zaman aşımı.
+- **HTTP:** 503 · **Geçici:** Evet · **Güvenli otomatik tekrar:** Evet
+- **Kullanıcı çözümü:** Ağ erişimini ve servis durumunu kontrol edin; salt okunur sorgular güvenle tekrarlanabilir.
+- **Yönetici/geliştirici çözümü:** Sunucunun /health/ready yanıtını, ağ kurallarını ve uzak servis duyurularını denetleyin. TLS doğrulamasını kapatmayın.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** DesktopApiClient, sağlayıcı istemcileri
+- **Test kimliği:** `UI_07_NetworkOutageShowsRetryAndLostResponseNeverCreatesASecondDraft`
+- **Çalışma zamanı kodları:** `PROVIDER_UNAVAILABLE`, `NETWORK`, `TIMEOUT`, `SERVICE_UNAVAILABLE`
 
-[↑ Hızlı Bakış](#bolum-2)
+### GIBF-NET-002
 
-### Mükellef Dizini
+**Kısa sürede çok fazla istek gönderildi**
 
-#### GIBF-DIR-001
+- **Kategori:** Ağ ve Erişim
+- **Teknik anlam:** İstemci, uç nokta için tanımlı istek sınırını aştı.
+- **Tetikleyen koşul:** Art arda hatalı giriş, yoğun otomasyon veya tarama davranışı.
+- **HTTP:** 429 · **Geçici:** Evet · **Güvenli otomatik tekrar:** Evet
+- **Kullanıcı çözümü:** Kısa bir süre bekleyip yeniden deneyin.
+- **Yönetici/geliştirici çözümü:** Sınırı yükseltmeden önce isteği gönderen adresi ve amacı günlükten belirleyin.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** Hız sınırlayıcı, SecurityShieldMiddleware
+- **Test kimliği:** `ERR_UniformBodyForFrameworkResponses`
+- **Çalışma zamanı kodları:** `RATE_LIMITED`, `CRAWL_RATE_LIMITED`
+
+### GIBF-DIR-001
 
 **Mükellef bilgisi doğrulanamadı**
 
-- **Çözüm:** Alıcının e-Fatura mükellefiyetini güncel GİB PK dizininden yeniden sorgulayın.
 - **Kategori:** Mükellef Dizini
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Teknik anlam:** Alıcının kayıt durumu ile seçilen belge türü birbiriyle uyuşmuyor veya kayıt durumu doğrulanamadı.
+- **Tetikleyen koşul:** Alıcı e-Fatura mükellefi değilken e-Fatura istendi; kayıt durumu onaydan sonra değişti.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Alıcının e-Fatura mükellefiyetini güncel GİB PK dizininden yeniden sorgulayın.
+- **Yönetici/geliştirici çözümü:** GİB kullanıcı listesinin tarihini denetleyin; belirsiz sonuçta belge türünü elle e-Arşiv'e çevirmeyin.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** EFaturaDirectory, InvoiceService
+- **Test kimliği:** `ProductionRoutingUsesCurrentInvoiceMailboxes`
 - **Çalışma zamanı kodları:** `EFATURA_BUYER_NOT_REGISTERED`, `EFATURA_ONLY`, `INVOICE_ROUTE_CHANGED`
-- **Test kimliği:** `TC-ERR-DIR`
 
-#### GIBF-DIR-002
+### GIBF-DIR-002
 
 **Mükellef listesi veya PK etiketi güncelliği yetersiz**
 
-- **Çözüm:** GİB PK listesini eşitleyip güncel ve tekil alıcı posta kutusu etiketini seçin.
 - **Kategori:** Mükellef Dizini
-- **HTTP:** 503 · **Önem:** High · **Geçici:** Evet · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `EFATURA_ALIAS`, `EFATURA_DIRECTORY_STALE`, `EFATURA_DIRECTORY_MISSING`
-- **Test kimliği:** `TC-ERR-DIR`
+- **Teknik anlam:** Alıcı için kullanılabilecek tek ve güncel posta kutusu etiketi belirlenemedi.
+- **Tetikleyen koşul:** Alıcının birden fazla etiketi var veya seçilen etiket artık listede değil.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** GİB PK listesini eşitleyip güncel ve tekil alıcı posta kutusu etiketini seçin.
+- **Yönetici/geliştirici çözümü:** Sistem ayarlarındaki GİB kullanıcı listesinin yolunu ve güncellenme zamanını denetleyin.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** EFaturaDirectory
+- **Test kimliği:** `ProductionRoutingUsesCurrentInvoiceMailboxes`
+- **Çalışma zamanı kodları:** `EFATURA_ALIAS`
 
-[↑ Hızlı Bakış](#bolum-2)
+### GIBF-INV-001
 
-### Belge ve Doğrulama
+**Mükerrer belge, işlem veya kayıt tespit edildi**
 
-#### GIBF-INV-001
-
-**Mükerrer belge veya işlem tespit edildi**
-
-- **Çözüm:** Mevcut belgeyi kontrol edin; aynı işlem için ikinci bir belge oluşturmayın.
 - **Kategori:** Belge Bütünlüğü
-- **HTTP:** 409 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `INVOICE_DUPLICATE`, `INVOICE_NUMBER_DUPLICATE`, `INCOMING_DUPLICATE`, `ORDER_ALREADY_INVOICED`, `ORDER_DUPLICATE`, `ORDER_CARGO_EXISTS`
-- **Test kimliği:** `TC-ERR-INV`
+- **Teknik anlam:** Aynı belge, sipariş veya kayıt daha önce oluşturulmuş.
+- **Tetikleyen koşul:** Aynı ETTN, belge numarası, sipariş veya kullanıcı kodu ikinci kez kaydedilmek istendi.
+- **HTTP:** 409 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Mevcut kaydı kontrol edin; aynı işlem için ikincisini oluşturmayın.
+- **Yönetici/geliştirici çözümü:** Benzersizlik kısıtını kaldırmayın; mevcut kaydı bulup işlemi onun üzerinden sürdürün.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** InvoiceRepository, OrderService, TenantRepository
+- **Test kimliği:** `QA08_QA14_InvoiceLifecycle_Idempotency_And_DoubleSend`
+- **Çalışma zamanı kodları:** `INVOICE_DUPLICATE`, `INVOICE_NUMBER_DUPLICATE`, `INCOMING_DUPLICATE`, `ORDER_ALREADY_INVOICED`, `ORDER_DUPLICATE`, `ORDER_CARGO_EXISTS`, `USER_EXISTS`, `TENANT_EXISTS`, `CARGO_ALREADY_CONFIRMED`, `INTEGRATION_ORDER_LINK`, `INTEGRATION_LEGACY_ORDER`, `TAX_OFFICE_DUPLICATE`
 
-#### GIBF-INV-002
+### GIBF-INV-002
 
 **Aynı idempotency anahtarı farklı içerikle kullanıldı**
 
-- **Çözüm:** Yeni bir belge düzenliyorsanız yeni bir benzersiz Idempotency-Key üretin.
 - **Kategori:** Idempotency
-- **HTTP:** 409 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Teknik anlam:** Tekilleştirme anahtarı eksik veya daha önce başka içerikle kullanılmış.
+- **Tetikleyen koşul:** Aynı Idempotency-Key farklı fatura içeriğiyle gönderildi ya da anahtar hiç gönderilmedi.
+- **HTTP:** 409 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Yeni bir belge düzenliyorsanız yeni bir benzersiz Idempotency-Key üretin.
+- **Yönetici/geliştirici çözümü:** Entegrasyonun her yeni belge için yeni, her tekrar için aynı anahtarı kullandığını doğrulayın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** InvoiceService
+- **Test kimliği:** `TC_IDEM_01_IdempotentPayloadComparisonDetectsDifferences`, `QA08_QA14_InvoiceLifecycle_Idempotency_And_DoubleSend`
 - **Çalışma zamanı kodları:** `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_KEY_REQUIRED`
-- **Test kimliği:** `TC-ERR-INV`
 
-#### GIBF-INV-003
+### GIBF-INV-003
 
-**Belge için istenen durum geçişi geçersiz**
+**Kayıt için istenen durum geçişi geçersiz**
 
-- **Çözüm:** Belgenin güncel durumunu yenileyin ve bu duruma izin verilen iş akışını kullanın.
 - **Kategori:** Durum Makinesi
-- **HTTP:** 422 · **Önem:** Medium · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `INVOICE_STATE`, `INVOICE_EDIT_LOCKED`, `INVOICE_NOT_ISSUED`, `DOC_STATUS_TRANSITION`, `INCOMING_STATE`, `INCOMING_ALREADY_DECIDED`, `EFATURA_PORTAL_STATE`, `GIB_PORTAL_ALREADY_SIGNED` (+1)
-- **Test kimliği:** `TC-ERR-INV`
+- **Teknik anlam:** İstenen işlem kaydın bulunduğu durumda yapılamaz.
+- **Tetikleyen koşul:** Gönderilmiş belge düzenlenmek istendi; onaylanmamış belge imzalanmak istendi; iptal edilmiş sipariş faturalanmak istendi.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Belgenin güncel durumunu yenileyin ve bu duruma izin verilen iş akışını kullanın.
+- **Yönetici/geliştirici çözümü:** Durum geçmişini inceleyin; durumu veritabanından elle değiştirmeyin.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** DocumentLifecycle, InvoiceService, CargoService
+- **Test kimliği:** `QA08_QA14_InvoiceLifecycle_Idempotency_And_DoubleSend`
+- **Çalışma zamanı kodları:** `INVOICE_STATE`, `INVOICE_EDIT_LOCKED`, `INVOICE_NOT_ISSUED`, `DOC_STATUS_TRANSITION`, `INCOMING_STATE`, `INCOMING_ALREADY_DECIDED`, `EFATURA_PORTAL_STATE`, `GIB_PORTAL_ALREADY_SIGNED`, `CARGO_STATE_CHANGED`, `ORDER_CANCELLED_INVOICE`, `ORDER_REFUNDED`, `CARGO_CANCEL_FORBIDDEN`, `CARGO_QUOTE_CHANGED`, `KARGONOMI_INVALID_STATE`, `SNAPSHOT_STATE`, `SNAPSHOT_ORDER`, `RULE_ALREADY_APPROVED`, `RULE_NO_PANEL_REVIEW`, `RULE_PACKAGE_APPROVED`, `TENANT_TAX_ID_LOCKED`, `TAX_OFFICE_BACKDATED`
 
-#### GIBF-INV-004
+### GIBF-INV-004
 
-**Belge başka bir işlem tarafından güncellendi**
+**Kayıt başka bir işlem tarafından güncellendi veya kullanılıyor**
 
-- **Çözüm:** Belgeyi sunucudan yeniden yükleyip değişikliklerinizi güncel sürüm üzerinde tekrar uygulayın.
 - **Kategori:** Eşzamanlılık
-- **HTTP:** 409 · **Önem:** Medium · **Geçici:** Evet · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `INVOICE_CONCURRENCY`, `OPERATION_IN_PROGRESS`
-- **Test kimliği:** `TC-ERR-INV`
+- **Teknik anlam:** Kayıt, siz açtıktan sonra başka bir işlem tarafından değiştirildi veya şu anda kullanılıyor.
+- **Tetikleyen koşul:** İki kullanıcı aynı kaydı düzenledi; kayıt kilitliyken ikinci işlem geldi; kullanımda olan bağlantı değiştirilmek istendi.
+- **HTTP:** 409 · **Geçici:** Evet · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Kaydı yeniden yükleyip değişikliklerinizi güncel sürüm üzerinde tekrar uygulayın.
+- **Yönetici/geliştirici çözümü:** Eşzamanlı düzenleyen kullanıcıları ve açık işleri denetim izinden belirleyin.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** InvoiceRepository, CatalogRepositories, ProviderProfileService
+- **Test kimliği:** `QA07_StaleInvoiceEditIsRejected`, `QA07_CustomerAndProductConcurrency_And_Validation`, `UI_03_CustomerIsCreatedValidatedAndProtectedFromLostUpdates`
+- **Çalışma zamanı kodları:** `INVOICE_CONCURRENCY`, `OPERATION_IN_PROGRESS`, `CATALOG_CONCURRENCY`, `PROFILE_CONCURRENCY`, `PROFILE_IN_USE`, `USER_CONCURRENCY`
 
-#### GIBF-VAL-001
+### GIBF-VAL-001
 
 **Alan veya alanlar arası doğrulama başarısız**
 
-- **Çözüm:** İşaretli alan hatalarını düzeltip işlemi yeniden gönderin.
 - **Kategori:** Doğrulama
-- **HTTP:** 422 · **Önem:** Low · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `INVOICE_VALIDATION`, `CUSTOMER_TAX_ID`, `CUSTOMER_TAX_ID_CHANGE`, `VKN_CHECKSUM`, `TCKN_CHECKSUM`, `VUK-230-001`, `VUK-230-002`, `VUK-230-003` (+13)
-- **Test kimliği:** `TC-ERR-VAL`
+- **Teknik anlam:** Gönderilen alanlardan biri eksik, biçimsiz veya başka bir alanla tutarsız.
+- **Tetikleyen koşul:** Zorunlu alan boş; VKN/TCKN denetim hanesi hatalı; tarih aralığı ters; JSON gövdesi okunamadı.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** İşaretli alan hatalarını düzeltip işlemi yeniden gönderin.
+- **Yönetici/geliştirici çözümü:** Yanıttaki details ve errors alanları kusurlu alanı gösterir; entegrasyonun gönderdiği gövdeyi API belgesiyle karşılaştırın.
+- **Önem ve günlük düzeyi:** Low / Information
+- **Bileşen:** Denetleyiciler, InvoiceService, ComplianceEngine
+- **Test kimliği:** `QA07_CustomerAndProductConcurrency_And_Validation`, `QA20_ErrorsCarryCatalogCodeAndCorrelation_WithoutInternals`
+- **Çalışma zamanı kodları:** `INVOICE_VALIDATION`, `CUSTOMER_TAX_ID`, `CUSTOMER_TAX_ID_CHANGE`, `VKN_CHECKSUM`, `TCKN_CHECKSUM`, `VUK-230-001`, `VUK-230-002`, `VUK-230-003`, `VUK-230-004`, `VUK-231-001`, `DATE_RANGE`, `GIB_PORTAL_RANGE`, `DOCNO_FORMAT`, `DOCNO_PREFIX`, `INVOICE_PREFIX_RESERVED`, `ETTN_FORMAT`, `GIB_PORTAL_ETTN`, `EFATURA_UUID`, `INVOICE_STATUS_INVALID`, `INVALID_HTTP_REQUEST`, `IP_INVALID`, `REQUEST_INVALID`, `UNSUPPORTED_MEDIA_TYPE`, `ANNOUNCEMENT_INVALID`, `API_KEY_EXPIRY`, `CATALOG_EXT_KIND`, `CATALOG_EXT_NAME`, `CUSTOMER_ANONYMOUS`, `DOCNO_SEQUENCE`, `DOCNO_YEAR`, `INCOMING_UUID`, `INTEGRATION_INVALID`, `INTEGRATION_KIND`, `INTEGRATION_NOT_MARKETPLACE`, `LEDGER_FIELDS`, `ORDER_CUSTOMER`, `ORDER_ITEMS`, `ORDER_LINE`, `ORDER_RANGE`, `TAXID_EMPTY`, `TAXID_LENGTH`, `TAXID_NOT_NUMERIC`, `TCKN_LEADING_ZERO`, `TEMPLATE_CHANNEL`, `TEMPLATE_LIMIT`, `TENANT_KIND`, `TENANT_PERSON_NAME`, `TENANT_PREFIX`, `TENANT_TAX_ID`, `OBJECTION_METHOD`, `OBJECTION_REFERENCE`, `OBJECTION_DATE`, `USER_CODE`, `USER_EMAIL`, `USER_PHONE`, `USER_ROLES`, `USER_ROLE_SCOPE`, `USER_TENANT`, `SEND_CHANNEL`, `TAX_OFFICE_UNKNOWN`, `BACKUP_NAME`, `BACKUP_SCOPE`
 
-#### GIBF-CALC-001
+### GIBF-CALC-001
 
 **Parasal toplamlar veya vergi hesapları tutarsız**
 
-- **Çözüm:** Satır miktar, birim fiyat, iskonto, KDV/tevkifat oranları ve döviz kuru bilgilerini kontrol edin.
 - **Kategori:** Finansal Doğruluk
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `INVOICE_TAX`, `INVOICE_EXCHANGE_RATE`, `INTEGRATION_TOTAL_MISMATCH`, `LEDGER_AMOUNT`, `LEDGER_SCALE`, `ORDER_DISCOUNT`, `PRODUCT_EXEMPTION`
-- **Test kimliği:** `TC-ERR-CALC`
+- **Teknik anlam:** Satır, matrah, vergi, iskonto veya kur değerleri kurallara uymuyor ya da toplamlar birbirini tutmuyor.
+- **Tetikleyen koşul:** Negatif miktar, matrahı aşan iskonto, tanımsız vergi oranı, eksik istisna kodu, geçersiz kur.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Satır miktar, birim fiyat, iskonto, KDV/tevkifat oranları ve döviz kuru bilgilerini kontrol edin.
+- **Yönetici/geliştirici çözümü:** TaxEngine bulgusundaki kodu ve satır numarasını inceleyin; hesabı istemcide düzeltmeyin.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** TaxEngine, InvoiceService
+- **Test kimliği:** `OrdersRoundHalfCentsPerLine`, `QA08_PreviewTotalsMatchTheStoredInvoiceAndWriteNothing`, `OversizedAmountIsRejectedBeforeStorage`
+- **Çalışma zamanı kodları:** `INVOICE_TAX`, `INVOICE_EXCHANGE_RATE`, `INTEGRATION_TOTAL_MISMATCH`, `LEDGER_AMOUNT`, `LEDGER_SCALE`, `ORDER_DISCOUNT`, `PRODUCT_EXEMPTION`, `TAX-AMOUNT-RANGE`, `TAX-DISCOUNT`, `TAX-EXCHANGE-RATE`, `TAX-EXEMPTION-REQUIRED`, `TAX-EXEMPTION-UNEXPECTED`, `TAX-EXEMPTION-UNKNOWN`, `TAX-LINE-RANGE`, `TAX-NO-LINES`, `TAX-QUANTITY`, `TAX-UNIT-PRICE`, `TAX-VAT-RATE`, `TAX-WITHHOLDING-NO-VAT`, `TAX-WITHHOLDING-UNKNOWN`
 
-#### GIBF-CALC-002
+### GIBF-CALC-002
 
 **İşlem tarihi için doğrulanmış mali kural yok**
 
-- **Çözüm:** Mevzuat & Uyum ekranından yürürlük tarihli kuralların onaylandığını doğrulayın.
 - **Kategori:** Mevzuat Kuralları
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `RULE_NOT_REVIEWED`, `RULE_RETIRED`, `EFFECTIVE_PERIOD_INVALID`, `INVOICE_PAPER`
-- **Test kimliği:** `TC-ERR-CALC`
+- **Teknik anlam:** Belge tarihi için onaylanmış yürürlük kuralı bulunmuyor.
+- **Tetikleyen koşul:** Mevzuat kuralı incelenmemiş, süresi dolmuş veya tarih aralığı çakışıyor.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Mevzuat & Uyum ekranından yürürlük tarihli kuralların onaylandığını doğrulayın.
+- **Yönetici/geliştirici çözümü:** Mevzuat ekranında kuralı resmî kaynağıyla karşılaştırıp iki farklı yetkiliye onaylatın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** ComplianceEngine, RuleReviewStore
+- **Test kimliği:** `RegisteredBuyerRequiresRegisteredSellerWithOrWithoutRuleApproval`
+- **Çalışma zamanı kodları:** `RULE_NOT_REVIEWED`, `RULE_RETIRED`, `EFFECTIVE_PERIOD_INVALID`, `INVOICE_PAPER`, `ACCOUNT-TYPE-ROUTING`, `COMPLIANCE-ACCOUNT-ROUTING`, `COMPLIANCE-NO-ROUTING-RULE`
 
-[↑ Hızlı Bakış](#bolum-2)
-
-### UBL ve İmzalama
-
-#### GIBF-UBL-001
+### GIBF-UBL-001
 
 **UBL-TR XSD şema doğrulaması başarısız**
 
-- **Çözüm:** Üretilen UBL-TR XML belgesindeki şema ihlallerini ayrıntı listesinden giderin.
 - **Kategori:** UBL Doğrulama
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `UBL_INVALID`, `XML_EMPTY`, `XML_INVALID`, `XML_EMPTY_ROOT`, `XML_INVOICE_INCOMPLETE`, `INCOMING_XML`
-- **Test kimliği:** `TC-ERR-UBL`
+- **Teknik anlam:** Belge UBL-TR 1.2.1 XSD şemasına uymuyor ya da XML okunamıyor.
+- **Tetikleyen koşul:** Eksik zorunlu eleman, yanlış sıra, bozuk XML, sunucuda eksik veya bozuk şema paketi.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Üretilen UBL-TR XML belgesindeki şema ihlallerini ayrıntı listesinden giderin.
+- **Yönetici/geliştirici çözümü:** Şema dosyaları eksikse tools/Install-GibOfficialSchemas.ps1 betiğini çalıştırın; doğrulamayı kapatmayın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** UblValidator, UblInvoiceReader
+- **Test kimliği:** `TC_UBL_XSD_01_OfficialGibUblTr121SchemasValidateSignedInvoiceAndRejectTamperedXml`
+- **Çalışma zamanı kodları:** `UBL_INVALID`, `UBL-XSD`, `UBL-XSD-NOT-CONFIGURED`, `UBL-XSD-LOAD-FAILED`, `XML_EMPTY`, `XML_INVALID`, `XML_EMPTY_ROOT`, `XML_INVOICE_INCOMPLETE`, `INCOMING_XML`, `UBL_DECIMAL`, `UBL_EMPTY`, `UBL_NOT_INVOICE`, `UBL_NO_NUMBER`, `GIB_EARSIV_PACKAGE_INVALID`
 
-#### GIBF-UBL-002
+### GIBF-UBL-002
 
 **Schematron veya UBL iş kuralı doğrulaması başarısız**
 
-- **Çözüm:** GİB Schematron iş kuralı uyarılarını giderin ve şema paketinin güncel olduğundan emin olun.
 - **Kategori:** UBL Doğrulama
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `UBL_SCHEMATRON_FAILED`, `QR_NO_NUMBER`
-- **Test kimliği:** `TC-ERR-UBL`
+- **Teknik anlam:** Belge şemaya uyuyor, ancak GİB Schematron iş kurallarından en az birini ihlal ediyor.
+- **Tetikleyen koşul:** GİB kuralı ihlali; Schematron paketinin eksik olması; dönüşümün çalıştırılamaması.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** GİB Schematron iş kuralı uyarılarını giderin ve şema paketinin güncel olduğundan emin olun.
+- **Yönetici/geliştirici çözümü:** details alanındaki GİB kural metnini izleyin; paket eksikse tools/Compile-GibSchematron.ps1 ile yeniden üretin.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** UblValidator
+- **Test kimliği:** `TC_UBL_SCHEMATRON_02_XsdValid_BusinessRuleViolations_Rejected_With_RuleId_And_CatalogCode`, `TC_SCHEMATRON_EQ_01_CompiledRulesMatchIndependentXPath2Engine`
+- **Çalışma zamanı kodları:** `UBL_SCHEMATRON_FAILED`, `UBL-SCHEMATRON`, `UBL-SCHEMATRON-NOT-CONFIGURED`, `UBL-SCHEMATRON-LOAD-FAILED`, `QR_NO_NUMBER`, `UBL-SCHEMATRON-ERROR`
 
-#### GIBF-SIGN-001
+### GIBF-SIGN-001
 
 **Gerekli imzalama aracı veya sertifika kullanılamıyor**
 
-- **Çözüm:** Mali Mühür / e-İmza sertifikasının kurulu, erişilebilir ve geçerli olduğunu doğrulayın.
 - **Kategori:** İmzalama
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `CERTIFICATE_NOT_CONFIGURED`, `SIGN_CERT_NOT_CONFIGURED`, `SIGN_CERT_NOT_FOUND`, `SIGN_NO_KEY`, `SIGN_NO_PRIVATE_KEY`, `SIGN_PKCS11_UNSUPPORTED`
-- **Test kimliği:** `TC-ERR-SIGN`
+- **Teknik anlam:** İmza sertifikasına veya özel anahtarına erişilemiyor.
+- **Tetikleyen koşul:** Parmak izi tanımlı değil; sertifika depoda yok; mali mühür takılı değil; hizmet hesabının anahtar izni yok.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Mali Mühür / e-İmza sertifikasının kurulu, erişilebilir ve geçerli olduğunu doğrulayın.
+- **Yönetici/geliştirici çözümü:** Sertifikayı hizmet hesabının deposunda ve sürücüsüyle birlikte doğrulayın; özel anahtarı dışa aktarmayın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** WindowsStoreCertificateProvider, XadesSigner, WsSecurity
+- **Test kimliği:** `DynamicSigningProviderReturnsDomainErrorAndRecoversOnModeChange`
+- **Çalışma zamanı kodları:** `CERTIFICATE_NOT_CONFIGURED`, `SIGN_CERT_NOT_CONFIGURED`, `SIGN_CERT_NOT_FOUND`, `SIGN_NO_KEY`, `SIGN_NO_PRIVATE_KEY`, `SIGN_PKCS11_UNSUPPORTED`, `SIGN_STORE_INVALID`
 
-#### GIBF-SIGN-002
+### GIBF-SIGN-002
 
 **İmzalama işlemi tamamlanamadı**
 
-- **Çözüm:** İmzalama veya SMS onay adımını hata açıklamasına göre yeniden deneyin.
 - **Kategori:** İmzalama
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Teknik anlam:** İmza işlemi başladı, ancak tamamlanamadı veya onay kodu geçersiz.
+- **Tetikleyen koşul:** Belge zaten imzalı; UBL imza alanı yok; SMS kodu hatalı ya da süresi geçmiş.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** İmzalama veya SMS onay adımını hata açıklamasına göre yeniden deneyin.
+- **Yönetici/geliştirici çözümü:** Denetim izindeki INVOICE_SIGN_FAILED kaydını inceleyin.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** XadesSigner, GibPortalService
+- **Test kimliği:** `TC_OTP_LIFECYCLE_01_PendingSms_Scoped_SingleUse_And_TenantIsolated`
 - **Çalışma zamanı kodları:** `INVOICE_SIGN_FAILED`, `SIGN_ALREADY_SIGNED`, `SIGN_NO_EXTENSION`, `GIB_PORTAL_SMS_CODE`, `GIB_PORTAL_SMS_EXPIRED`, `GIB_PORTAL_SMS_INVALID`, `GIB_PORTAL_TEST_NO_SMS`
-- **Test kimliği:** `TC-ERR-SIGN`
 
-#### GIBF-SIGN-003
+### GIBF-SIGN-003
 
 **Sertifika veya hesap düzenleyici firma ile uyuşmuyor**
 
-- **Çözüm:** Yalnızca belgeyi düzenleyen firmanın kendi Mali Mühür / sertifikasını kullanın.
 - **Kategori:** İmza Güvenliği
-- **HTTP:** 403 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Teknik anlam:** İmza sertifikasındaki VKN/TCKN belgeyi düzenleyen firmanınkiyle aynı değil.
+- **Tetikleyen koşul:** Sunucuda tanımlı mali mühür başka bir firmaya ait veya sertifikada kimlik numarası yok.
+- **HTTP:** 403 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Yalnızca belgeyi düzenleyen firmanın kendi Mali Mühür / sertifikasını kullanın.
+- **Yönetici/geliştirici çözümü:** Her firmanın belgesini kendi mali mührüyle imzalayan kurulum kullanın; denetimi devre dışı bırakmayın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** XadesSigner, InvoiceService
+- **Test kimliği:** `SIGN_CertificateOwnerMustBeTheSupplier`
 - **Çalışma zamanı kodları:** `SIGN_CERT_TAXID_MISMATCH`, `GIB_PORTAL_IDENTITY`
-- **Test kimliği:** `TC-ERR-SIGN`
 
-[↑ Hızlı Bakış](#bolum-2)
+### GIBF-SIGN-004
 
-### e-Fatura ve e-Arşiv
+**e-Arşiv raporunun uzun dönemli imzası oluşturulamadı**
 
-#### GIBF-EFAT-001
+- **Kategori:** İmzalama
+- **Teknik anlam:** Raporun GİB'in istediği XAdES-A imzası için gereken zaman damgası, sertifika zinciri veya iptal listesi alınamadı ya da doğrulanamadı.
+- **Tetikleyen koşul:** Zaman damgası hizmeti tanımlı değil veya kontörü bitmiş; kök sertifika güvenilenler arasında değil; iptal listesine ulaşılamıyor; sertifika iptal edilmiş.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Platform yöneticinizden zaman damgası ayarını ve mali mührün geçerliliğini denetlemesini isteyin; rapor gönderilmedi ve yeniden denenebilir.
+- **Yönetici/geliştirici çözümü:** Sistem ayarlarında zaman damgasını “Dene” ile sınayın, Signing:TrustedRootSha256 değerini Kamu SM kök sertifikasıyla karşılaştırın, sunucudan iptal listesi adresine erişimi denetleyin.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** TimestampService, CertificateEvidenceSource, ArchiveSigner
+- **Test kimliği:** `TC_EARSIV_03`, `TC_EARSIV_04`
+- **Çalışma zamanı kodları:** `EARSIV_TIMESTAMP_REQUIRED`, `EARSIV_TIMESTAMP_FAILED`, `EARSIV_CERTIFICATE_CHAIN`, `EARSIV_REVOCATION_UNAVAILABLE`, `EARSIV_CERTIFICATE_REVOKED`, `EARSIV_SIGNATURE_INVALID`
 
-**e-Fatura işlemi dış sistem tarafından reddedildi**
+### GIBF-EFAT-001
 
-- **Çözüm:** GİB/sağlayıcı ret gerekçesini inceleyip gerekli düzeltme veya yeni fatura akışını yürütün.
+**e-Fatura işlemi GİB tarafından reddedildi**
+
 - **Kategori:** e-Fatura
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `EFATURA_PORTAL_LOGIN_FAILED`, `EFATURA_REJECTED`
-- **Test kimliği:** `TC-ERR-EFAT`
+- **Teknik anlam:** GİB e-Fatura oturumu veya işlemi reddetti.
+- **Tetikleyen koşul:** Portal girişi reddedildi veya hesap yetkili değil.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Ret gerekçesini inceleyip gerekli düzeltmeyi yapın veya yeni fatura düzenleyin.
+- **Yönetici/geliştirici çözümü:** GİB hesabının e-Fatura yetkisini ve ortamını resmî portalda doğrulayın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** EFaturaPortalService
+- **Test kimliği:** `TC_ERR_CONTRACT_EveryCatalogCodeFollowsTheSharedResponseContract`
+- **Çalışma zamanı kodları:** `EFATURA_PORTAL_LOGIN_FAILED`
 
-#### GIBF-EARS-001
+### GIBF-EARS-001
 
 **e-Arşiv işlemi, iptali veya raporu hatalı**
 
-- **Çözüm:** e-Arşiv süre (8 gün) ve portal/rapor kurallarını kontrol edin.
 - **Kategori:** e-Arşiv
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Teknik anlam:** e-Arşiv iptali veya portal girişi GİB kurallarına takıldı.
+- **Tetikleyen koşul:** İptal gerekçesi yok; iptal süresi geçmiş; GİB girişi reddetti.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** İptal gerekçesini ve belge tarihini kontrol edin; süre geçtiyse GİB kılavuzundaki itiraz yolunu izleyin.
+- **Yönetici/geliştirici çözümü:** Süre ve yöntem için güncel GİB e-Arşiv İptal/İtiraz kılavuzunu esas alın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** InvoiceService, GibPortalService
+- **Test kimliği:** `QA08_QA14_InvoiceLifecycle_Idempotency_And_DoubleSend`
 - **Çalışma zamanı kodları:** `GIB_PORTAL_LOGIN_FAILED`, `GIB_PORTAL_CANCEL_WINDOW`, `CANCEL_WINDOW_EXCEEDED`, `CANCEL_FAILED`, `CANCEL_REASON`
-- **Test kimliği:** `TC-ERR-EARS`
 
-[↑ Hızlı Bakış](#bolum-2)
+### GIBF-EARS-002
 
-### Arşiv, Veritabanı ve İşler
+**e-Arşiv raporu veya raporun istediği bilgi hazır değil**
 
-#### GIBF-ARCH-001
+- **Kategori:** e-Arşiv
+- **Teknik anlam:** e-Arşiv belgesi veya günlük rapor, GİB'in rapor kurallarının istediği bir bilgi ya da ayar olmadan hazırlanamaz.
+- **Tetikleyen koşul:** GİB doğrudan e-Arşiv bağlantısı yok; internet satışı bilgileri veya ayrı seri eksik; gün henüz bitmedi; rapor GİB'in şema/Schematron kurallarına uymuyor.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Hata açıklamasındaki eksik bilgiyi tamamlayın; rapor ekranını yenileyip günün durumunu denetleyin.
+- **Yönetici/geliştirici çözümü:** Varsayılan e-Arşiv bağlantısını, genel HTTPS adresini (App:PublicUrl) ve DAL/Gib/earsiv paketini denetleyin; paket eksikse tools/Install-GibOfficialSchemas.ps1 betiğini çalıştırın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** EArchiveReportService, EArchiveReportValidator, InvoiceService
+- **Test kimliği:** `TC_EARSIV_01`, `EARSIV_10_FromInvoiceToAcceptedReport_WithLostResponse_Rejection_And_LateRecords`
+- **Çalışma zamanı kodları:** `EARSIV_CONNECTION_REQUIRED`, `EARSIV_PUBLIC_URL_REQUIRED`, `EARSIV_INTERNET_PREFIX_REQUIRED`, `EARSIV_INTERNET_SALE_INCOMPLETE`, `EARSIV_REPORT_DAY_OPEN`, `EARSIV_REPORT_EMPTY`, `EARSIV_REPORT_STATE`, `EARSIV_REPORT_INVALID`, `EARSIV_PACKAGE_MISSING`
 
-**Arşiv içeriği bulunamadı veya erişilemiyor**
+### GIBF-ARCH-001
 
-- **Çözüm:** Belgenin imzalandığını/üretildiğini ve kanıt kasası erişimini kontrol edin.
-- **Kategori:** Belge Arşivi
-- **HTTP:** 404 · **Önem:** Medium · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `NOT_FOUND`, `GIB_DOCUMENT_NOT_AVAILABLE`, `GIB_PDF_UNAVAILABLE`, `CARGO_LABEL_UNAVAILABLE`, `CARGO_LABEL_DRAFT`
-- **Test kimliği:** `TC-ERR-ARCH`
+**Kayıt veya arşiv içeriği bulunamadı**
 
-#### GIBF-ARCH-002
+- **Kategori:** Kayıt ve Belge Arşivi
+- **Teknik anlam:** İstenen kayıt, belge veya dosya bulunamadı ya da bu kullanıcıya görünmüyor.
+- **Tetikleyen koşul:** Kayıt silinmiş veya başka firmaya ait; belge henüz imzalanmamış; resmî belge alınmamış.
+- **HTTP:** 404 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Listeyi yenileyin ve doğru firmayı seçtiğinizden emin olun; belge ise imzalandığını kontrol edin.
+- **Yönetici/geliştirici çözümü:** Kaydın firmasını ve kanıt kasası klasörünün erişimini denetleyin.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** Denetleyiciler, EvidenceVault
+- **Test kimliği:** `QA03_TenantsCannotReachEachOthersRecords`
+- **Çalışma zamanı kodları:** `NOT_FOUND`, `GIB_DOCUMENT_NOT_AVAILABLE`, `GIB_PDF_UNAVAILABLE`, `CARGO_LABEL_UNAVAILABLE`, `CARGO_LABEL_DRAFT`, `CARGO_EXTERNAL_ID_MISSING`
 
-**Arşiv veya yedek içeriğinin bütünlüğü doğrulanamadı**
+### GIBF-ARCH-002
 
-- **Çözüm:** Dosya/arşiv bütünlüğünü denetleyin; bozuk veya değiştirilmiş arşivi geri yüklemeyin.
+**Arşiv, yedek veya yüklenen belgenin bütünlüğü doğrulanamadı**
+
 - **Kategori:** Bütünlük
-- **HTTP:** 409 · **Önem:** Critical · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `GIB_PORTAL_EVIDENCE`, `BACKUP_INTEGRITY_FAILED`, `BACKUP_DECRYPT_FAILED`, `BACKUP_MANIFEST_INVALID`, `BACKUP_MANIFEST_MISSING`, `BACKUP_PATH_TRAVERSAL`, `BACKUP_ZIP_BOMB_LIMIT`, `BACKUP_ARCHIVE_TOO_MANY_ENTRIES`
-- **Test kimliği:** `TC-ERR-ARCH`
+- **Teknik anlam:** Saklanan veya yüklenen dosyanın içeriği beklenen özetle ya da biçimle uyuşmuyor.
+- **Tetikleyen koşul:** Yedek arşivi bozuk, değiştirilmiş veya güvenli sınırları aşıyor; parola yanlış; portal belgesi faturayla uyuşmuyor.
+- **HTTP:** 409 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Dosya/arşiv bütünlüğünü denetleyin; bozuk veya değiştirilmiş arşivi geri yüklemeyin.
+- **Yönetici/geliştirici çözümü:** Dosyayı kaynağından yeniden alın. Bütünlük hatası veren kaydı düzeltmeye çalışmayın, olay olarak inceleyin.
+- **Önem ve günlük düzeyi:** Critical / Error
+- **Bileşen:** BackupService, PortalDocumentImportService, EvidenceVault
+- **Test kimliği:** `QA25_FailedRestoreLeavesDatabaseUnchanged`, `QA18_ManualPortalDocumentIsLinkedOnlyWhenItMatches`
+- **Çalışma zamanı kodları:** `GIB_PORTAL_EVIDENCE`, `BACKUP_INTEGRITY_FAILED`, `BACKUP_DECRYPT_FAILED`, `BACKUP_MANIFEST_INVALID`, `BACKUP_MANIFEST_MISSING`, `BACKUP_PATH_TRAVERSAL`, `BACKUP_ZIP_BOMB_LIMIT`, `BACKUP_ARCHIVE_TOO_MANY_ENTRIES`, `PORTAL_DOCUMENT_MISMATCH`, `BACKUP_CRLF_REJECTED`, `BACKUP_KEY_INVALID`, `EARSIV_PACKAGE_CORRUPT`
 
-#### GIBF-DB-001
+### GIBF-DB-001
 
 **Veri işlemi eşzamanlılık veya bütünlük nedeniyle tamamlanamadı**
 
-- **Çözüm:** Veritabanı hazırlık durumunu (`/health/ready`) ve şema sürümünü doğrulayın.
 - **Kategori:** Veritabanı
-- **HTTP:** 409 · **Önem:** High · **Geçici:** Evet · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `DATABASE_NOT_READY`, `DB_INTEGRITY_51000`, `DB_INTEGRITY_51050`, `SNAPSHOT_STALE`
-- **Test kimliği:** `TC-ERR-DB`
+- **Teknik anlam:** Veritabanı hazır değil veya veri bütünlüğü kuralı işlemi durdurdu.
+- **Tetikleyen koşul:** Şema güncellenmemiş; değişmez belge güncellenmek istendi; geri yükleme mevcut kayıtlarla çakıştı.
+- **HTTP:** 409 · **Geçici:** Evet · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** İşlemi yinelemeyin; istek kimliğini yöneticinize iletin.
+- **Yönetici/geliştirici çözümü:** database/ altındaki güncelleme betiğini yedek aldıktan sonra uygulayın; tetikleyici ve kısıtları kapatmayın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** SQL Server tetikleyicileri, BackupService, Program
+- **Test kimliği:** `QA25_InstallScriptIsRepeatable`, `QA25_FailedRestoreLeavesDatabaseUnchanged`
+- **Çalışma zamanı kodları:** `DATABASE_NOT_READY`, `SNAPSHOT_STALE`, `BACKUP_RESTORE_CONFLICT`
 
-#### GIBF-JOB-001
+### GIBF-JOB-001
 
-**Arka plan işi müdahale gerektiren duruma düştü**
+**Yedekleme veya geri yükleme işi başlatılamadı**
 
-- **Çözüm:** Kuyruk / İşler ekranından başarısız kaydın nedenini inceleyip güvenli yeniden işleme uygulayın.
 - **Kategori:** Arka Plan İşleri
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `JOB_DEAD_LETTER`, `RESTORE_MERGE_CONFIRMATION`, `RESTORE_SCOPE`, `BACKUP_EMPTY`, `BACKUP_NO_TABLES`
-- **Test kimliği:** `TC-ERR-JOB`
+- **Teknik anlam:** Yedekleme veya geri yükleme işi güvenli biçimde sürdürülemiyor.
+- **Tetikleyen koşul:** Birleştirme onayı verilmedi; kapsam geçersiz; yedekte tablo yok.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Kapsamı ve onay kutusunu kontrol edip işlemi yeniden başlatın.
+- **Yönetici/geliştirici çözümü:** İş kaydındaki son hatayı inceleyin; geri yüklemeyi önce ayrı bir kopyada deneyin.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** BackupService
+- **Test kimliği:** `QA25_BackupRestoresDeletedRecordsExactly_And_KeepsArchiveFiles`
+- **Çalışma zamanı kodları:** `RESTORE_MERGE_CONFIRMATION`, `RESTORE_SCOPE`, `BACKUP_EMPTY`, `BACKUP_NO_TABLES`
 
-[↑ Hızlı Bakış](#bolum-2)
-
-### Aktarım, Bildirim, Güncelleme ve Sistem
-
-#### GIBF-IMPORT-001
+### GIBF-IMPORT-001
 
 **İçe veya dışa aktarılan kayıt sözleşmeye uymuyor**
 
-- **Çözüm:** Filtreyi daraltın veya dosya biçimi ve satır sınırlarını kontrol edin.
 - **Kategori:** Aktarım
-- **HTTP:** 422 · **Önem:** Low · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Teknik anlam:** İçe veya dışa aktarılan dosya sınırları aşıyor ya da desteklenmeyen türde.
+- **Tetikleyen koşul:** Satır veya dosya boyutu sınırı aşıldı; görsel türü desteklenmiyor; liste aktarım sırasında değişti.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Filtreyi daraltın veya dosya biçimi ve satır sınırlarını kontrol edin.
+- **Yönetici/geliştirici çözümü:** Sınırları yükseltmeden önce sunucu belleğini ve istek boyutu ayarını değerlendirin.
+- **Önem ve günlük düzeyi:** Low / Information
+- **Bileşen:** ExportService, DocumentsArchiveController
+- **Test kimliği:** `ExportKeepsSupplementaryCharactersAndReportsOversize`
 - **Çalışma zamanı kodları:** `EXPORT_LIMIT`, `EXPORT_CHANGED`, `ZIP_LIMIT`, `INCOMING_SIZE`, `LOGO_EMPTY`, `LOGO_SIZE`, `LOGO_TYPE`
-- **Test kimliği:** `TC-ERR-IMPORT`
 
-#### GIBF-NOTIFY-001
+### GIBF-NOTIFY-001
 
 **Bildirim (e-posta / SMS) teslimi başarısız**
 
-- **Çözüm:** SMTP/Netgsm ayarlarını ve alıcı iletişim bilgisini doğrulayıp yalnızca bildirimi yeniden deneyin.
 - **Kategori:** İletişim
-- **HTTP:** 422 · **Önem:** Medium · **Geçici:** Evet · **Güvenli otomatik tekrar:** Hayır
+- **Teknik anlam:** E-posta veya SMS gönderilemedi ya da müşteri bağlantı kodu doğrulanamadı.
+- **Tetikleyen koşul:** SMTP/Netgsm hatası; ayarlar eksik; müşteri kodu art arda yanlış girdi.
+- **HTTP:** 422 · **Geçici:** Evet · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** SMTP/Netgsm ayarlarını ve alıcı iletişim bilgisini doğrulayıp yalnızca bildirimi yeniden deneyin.
+- **Yönetici/geliştirici çözümü:** Gönderim kayıtlarındaki son hatayı ve sağlayıcı bakiyesini inceleyin. Faturanın durumu bildirimden etkilenmez.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** MessagingWorker, PublicInvoiceController
+- **Test kimliği:** `TC_ERR_CONTRACT_EveryCatalogCodeFollowsTheSharedResponseContract`
 - **Çalışma zamanı kodları:** `MESSAGING_INVALID`, `MESSAGING_TEST`, `INVOICE_LINK_CODE_FAILED`, `INVOICE_LINK_CODE_LOCKED`
-- **Test kimliği:** `TC-ERR-NOTIFY`
 
-#### GIBF-UPD-001
+### GIBF-CARGO-001
 
-**Güncelleme paketi veya şema sürümü doğrulanamadı**
+**Kargo işlemi tamamlanamadı**
 
-- **Çözüm:** Paket SHA-256 özetini ve hedef şema uyumluluğunu doğrulayın.
-- **Kategori:** Dağıtım ve Güncelleme
-- **HTTP:** 422 · **Önem:** High · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `UPDATE_CHECKSUM_INVALID`, `SNAPSHOT_DIFF`, `SNAPSHOT_NOT_APPROVED`
-- **Test kimliği:** `TC-ERR-UPD`
+- **Kategori:** Kargo
+- **Teknik anlam:** Kargo taşıyıcısı veya gönderi verisi işlemi engelledi.
+- **Tetikleyen koşul:** Taşıyıcı hariç tutulmuş; paket bilgisi eksik; alıcı adı, adresi veya telefonu taşıyıcının kuralına uymuyor.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Gönderi, paket ve alıcı bilgilerini kontrol edip yeniden deneyin.
+- **Yönetici/geliştirici çözümü:** Taşıyıcı hesabını ve yanıt kaydını inceleyin; belge gönderiminden bağımsız bir işlemdir.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** CargoService, KargonomiClient
+- **Test kimliği:** `TC_ERR_CONTRACT_EveryCatalogCodeFollowsTheSharedResponseContract`
+- **Çalışma zamanı kodları:** `CARGO_CARRIER_EXCLUDED`, `CARGO_PACKAGES`, `CARGO_INVALID_EXT_ID`, `KARGONOMI_BUYER_ADDRESS`, `KARGONOMI_BUYER_NAME`, `KARGONOMI_BUYER_PHONE`
 
-#### GIBF-SYS-001
+### GIBF-UPD-001
+
+**Veri paketi doğrulanamadı**
+
+- **Kategori:** Veri Güncelleme
+- **Teknik anlam:** Vergi dairesi veya mevzuat veri paketi onaylanmış sürümle eşleşmiyor.
+- **Tetikleyen koşul:** Veri paketi incelenmeden uygulanmak istendi veya içerik karşılaştırması değişti.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Paketi yeniden içe aktarıp farkları inceleyin.
+- **Yönetici/geliştirici çözümü:** Paketi resmî kaynaktan yeniden alıp fark ekranında inceleyin.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** TaxOfficeImportService
+- **Test kimliği:** `TC_ERR_CONTRACT_EveryCatalogCodeFollowsTheSharedResponseContract`
+- **Çalışma zamanı kodları:** `SNAPSHOT_DIFF`, `SNAPSHOT_NOT_APPROVED`
+
+### GIBF-SETUP-001
+
+**Bu bilgisayar kurulum için uygun değil**
+
+- **Kategori:** Masaüstü Kurulumu
+- **Teknik anlam:** Windows sürümü veya işlemci mimarisi uygulamanın çalışma zamanı tarafından desteklenmiyor.
+- **Tetikleyen koşul:** Kurulum sihirbazının başlangıç denetimi.
+- **HTTP:** - · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** 64 bit Windows 10 22H2, Windows 11 veya Windows Server 2016 ve üzeri bir bilgisayar kullanın.
+- **Yönetici/geliştirici çözümü:** Desteklenen sürümler docs/DESKTOP_SETUP_GUIDE.md içindedir. Sessiz kurulum çıkış kodu 1 döner.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** installer/GIBFrameworkDeskop.iss
+- **Test kimliği:** `SET-19`
+- **Çalışma zamanı kodları:** `SETUP_UNSUPPORTED_WINDOWS`
+
+### GIBF-SETUP-002
+
+**Bilgisayarda daha yeni bir sürüm kurulu**
+
+- **Kategori:** Masaüstü Kurulumu
+- **Teknik anlam:** Eski sürüm yeni sürümün ayar dosyalarını okuyamayabileceği için üzerine kurulmaz.
+- **Tetikleyen koşul:** Kurulu sürüm, kurulum paketinin sürümünden büyük.
+- **HTTP:** - · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Kurulu sürümü kullanın. Eski sürüm gerçekten gerekiyorsa önce uygulamayı kaldırın.
+- **Yönetici/geliştirici çözümü:** Kaldırma kullanıcı verilerini korur. Sessiz kurulum çıkış kodu 1 döner.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** installer/GIBFrameworkDeskop.iss
+- **Test kimliği:** `SET-09`
+- **Çalışma zamanı kodları:** `SETUP_DOWNGRADE_BLOCKED`
+
+### GIBF-SETUP-003
+
+**Uygulama açık olduğu için kurulum sürdürülemedi**
+
+- **Kategori:** Masaüstü Kurulumu
+- **Teknik anlam:** Çalışan uygulamanın dosyaları değiştirilemez; kurulum uygulamayı zorla kapatmaz.
+- **Tetikleyen koşul:** Uygulamanın kilidi kurulum veya kaldırma sırasında bulunuyor.
+- **HTTP:** - · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Kaydedilmemiş işinizi kaydedip GIB Framework Desktop uygulamasını kapatın ve kurulumu yeniden başlatın.
+- **Yönetici/geliştirici çözümü:** Sessiz kurulum bu durumda çıkış kodu 1 döner; uygulamayı süreç sonlandırarak kapatmayın.
+- **Önem ve günlük düzeyi:** Medium / Information
+- **Bileşen:** installer/GIBFrameworkDeskop.iss, Program
+- **Test kimliği:** `SET-10`
+- **Çalışma zamanı kodları:** `SETUP_APP_RUNNING`
+
+### GIBF-SETUP-004
+
+**Dosyalar kopyalanamadı**
+
+- **Kategori:** Masaüstü Kurulumu
+- **Teknik anlam:** Disk alanı yetersiz, hedef klasöre yazılamıyor veya kurulum yarıda kesildi.
+- **Tetikleyen koşul:** Kurulum motorunun hazırlık ya da kopyalama aşaması hata verdi (çıkış kodu 4, 5 veya 8).
+- **HTTP:** - · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Boş disk alanını ve seçtiğiniz klasöre yazma izninizi kontrol edip kurulumu yeniden başlatın.
+- **Yönetici/geliştirici çözümü:** /LOG ile üretilen günlükte ilk hata satırını bulun. Aynı kurulum yeniden çalıştırılarak onarılır.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** installer/GIBFrameworkDeskop.iss
+- **Test kimliği:** `SET-11`
+- **Çalışma zamanı kodları:** `SETUP_COPY_FAILED`
+
+### GIBF-SYS-001
 
 **Beklenmeyen uygulama hatası**
 
-- **Çözüm:** CorrelationId ile sunucu günlüklerini inceleyin; destek paketi oluştururken sırların maskelendiğini doğrulayın.
 - **Kategori:** Sistem
-- **HTTP:** 500 · **Önem:** Critical · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
-- **Çalışma zamanı kodları:** `INTERNAL_ERROR`, `PDF_ENCODING`, `PDF_GLYPH`
-- **Test kimliği:** `TC-ERR-SYS`
+- **Teknik anlam:** Uygulama öngörülmeyen bir durumla karşılaştı; ayrıntı kullanıcıya gösterilmez.
+- **Tetikleyen koşul:** İşlenmemiş istisna; PDF üretiminde yazı tipi hatası.
+- **HTTP:** 500 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** İşlemi bir kez daha deneyin; sürerse istek kimliğini yöneticinize iletin.
+- **Yönetici/geliştirici çözümü:** İstek kimliğiyle sunucu günlüğündeki tam istisnayı bulun; destek paketinde sırların maskelendiğini doğrulayın.
+- **Önem ve günlük düzeyi:** Critical / Error
+- **Bileşen:** ExceptionHandlingMiddleware, UiHelpers
+- **Test kimliği:** `QA20_ErrorsCarryCatalogCodeAndCorrelation_WithoutInternals`
+- **Çalışma zamanı kodları:** `INTERNAL_ERROR`, `PDF_ENCODING`, `PDF_GLYPH`, `CERTIFICATE_READ_FAILED`
 
-[↑ Hızlı Bakış](#bolum-2)
+## 3. Çalışma zamanı kodları (313)
 
----
+| Kod | Kanonik kod | Kaynak |
+|---|---|---|
+| `ACCESS_DENIED` | `GIBF-AUTHZ-001` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs` |
+| `ACCOUNT_LOCKED` | `GIBF-AUTH-001` | `GIBFramework/Controllers/AuthController.cs` |
+| `ANNOUNCEMENT_INVALID` | `GIBF-VAL-001` | `GIBFramework/Controllers/AnnouncementsController.cs` |
+| `API_KEY_EXPIRY` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/ApiKeys.cs` |
+| `API_KEY_ROLES` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/ApiKeys.cs` |
+| `AUDIT_PLATFORM_SCOPE` | `GIBF-AUTHZ-001` | `GIBFramework/Controllers/PlatformControllers.cs` |
+| `AUTH_NO_SUBJECT` | `GIBF-AUTH-001` | `GIBFramework/Base/Extensions/ClaimsPrincipalExtensions.cs` |
+| `BACKUP_ARCHIVE_TOO_MANY_ENTRIES` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_CONFIG_INVALID` | `GIBF-CFG-001` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs` |
+| `BACKUP_CRLF_REJECTED` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs` |
+| `BACKUP_DECRYPT_FAILED` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_EMPTY` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_ENDPOINT` | `GIBF-CFG-002` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs` |
+| `BACKUP_INTEGRITY_FAILED` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_KEY_INVALID` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs` |
+| `BACKUP_MANIFEST_INVALID` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_MANIFEST_MISSING` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_NAME` | `GIBF-VAL-001` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_NO_TABLES` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_PATH_TRAVERSAL` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_RESTORE_CONFLICT` | `GIBF-DB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_SCHEDULE` | `GIBF-CFG-001` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_SCOPE` | `GIBF-VAL-001` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_SSRF_BLOCKED` | `GIBF-CFG-002` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs` |
+| `BACKUP_ZIP_BOMB_LIMIT` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `CANCEL_FAILED` | `GIBF-EARS-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `CANCEL_NOT_SUPPORTED` | `GIBF-PRV-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `CANCEL_REASON` | `GIBF-EARS-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `CANCEL_VIA_GIB_PORTAL` | `GIBF-PRV-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `CANCEL_WINDOW_EXCEEDED` | `GIBF-EARS-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `CARGO_ALREADY_CONFIRMED` | `GIBF-INV-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_CANCEL_FORBIDDEN` | `GIBF-INV-003` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_CARRIER_EXCLUDED` | `GIBF-CARGO-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_CONFIRM_UNSUPPORTED` | `GIBF-PRV-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_CREDENTIALS_MISSING` | `GIBF-CFG-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_DISABLED` | `GIBF-CFG-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_EXTERNAL_ID_MISSING` | `GIBF-ARCH-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_INVALID_EXT_ID` | `GIBF-CARGO-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_LABEL_DRAFT` | `GIBF-ARCH-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_LABEL_UNAVAILABLE` | `GIBF-ARCH-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_PACKAGES` | `GIBF-CARGO-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_QUOTE_CHANGED` | `GIBF-INV-003` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CARGO_STATE_CHANGED` | `GIBF-INV-003` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `CATALOG_CONCURRENCY` | `GIBF-INV-004` | `GIBFramework/DAL/Catalog/CatalogRepositories.cs` |
+| `CATALOG_EXT_KIND` | `GIBF-VAL-001` | `GIBFramework/Controllers/CatalogExtController.cs` |
+| `CATALOG_EXT_NAME` | `GIBF-VAL-001` | `GIBFramework/Controllers/CatalogExtController.cs` |
+| `CERTIFICATE_NOT_CONFIGURED` | `GIBF-SIGN-001` | `GIBFramework/Controllers/PlatformControllers.cs` |
+| `CRAWL_RATE_LIMITED` | `GIBF-NET-002` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs` |
+| `CUSTOMER_ANONYMOUS` | `GIBF-VAL-001` | `GIBFramework/Controllers/CatalogControllers.cs` |
+| `CUSTOMER_TAX_ID` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `CUSTOMER_TAX_ID_CHANGE` | `GIBF-VAL-001` | `GIBFramework/Controllers/CatalogControllers.cs` |
+| `DATABASE_NOT_READY` | `GIBF-DB-001` | `GIBFramework/Program.cs` |
+| `DATE_RANGE` | `GIBF-VAL-001` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `DOCNO_FORMAT` | `GIBF-VAL-001` | `GIBFramework/Models/Documents/DocumentNumber.cs` |
+| `DOCNO_PREFIX` | `GIBF-VAL-001` | `GIBFramework/Models/Documents/DocumentNumber.cs` |
+| `DOCNO_SEQUENCE` | `GIBF-VAL-001` | `GIBFramework/Models/Documents/DocumentNumber.cs` |
+| `DOCNO_YEAR` | `GIBF-VAL-001` | `GIBFramework/Models/Documents/DocumentNumber.cs` |
+| `DOC_STATUS_TRANSITION` | `GIBF-INV-003` | `GIBFramework/Models/Documents/DocumentLifecycle.cs` |
+| `EARSIV_CERTIFICATE_CHAIN` | `GIBF-SIGN-004` | `GIBFramework/Services/Signing/CertificateEvidence.cs` |
+| `EARSIV_CERTIFICATE_REVOKED` | `GIBF-SIGN-004` | `GIBFramework/Services/Signing/CertificateEvidence.cs` |
+| `EARSIV_CONNECTION_REQUIRED` | `GIBF-EARS-002` | `GIBFramework/Services/EArchive/EArchiveReportService.cs` |
+| `EARSIV_INTERNET_PREFIX_REQUIRED` | `GIBF-EARS-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `EARSIV_INTERNET_SALE_INCOMPLETE` | `GIBF-EARS-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `EARSIV_PACKAGE_CORRUPT` | `GIBF-ARCH-002` | `GIBFramework/Services/EArchive/EArchiveReportService.cs` |
+| `EARSIV_PACKAGE_MISSING` | `GIBF-EARS-002` | `GIBFramework/Services/EArchive/EArchiveReportValidator.cs` |
+| `EARSIV_PUBLIC_URL_REQUIRED` | `GIBF-EARS-002` | `GIBFramework/Services/EArchive/EArchiveLinkPolicy.cs` |
+| `EARSIV_REPORT_DAY_OPEN` | `GIBF-EARS-002` | `GIBFramework/Services/EArchive/EArchiveReportService.cs` |
+| `EARSIV_REPORT_EMPTY` | `GIBF-EARS-002` | `GIBFramework/Services/EArchive/EArchiveReportService.cs` |
+| `EARSIV_REPORT_INVALID` | `GIBF-EARS-002` | `GIBFramework/Services/EArchive/EArchiveReportService.cs` |
+| `EARSIV_REPORT_STATE` | `GIBF-EARS-002` | `GIBFramework/Services/EArchive/EArchiveReportService.cs` |
+| `EARSIV_REVOCATION_UNAVAILABLE` | `GIBF-SIGN-004` | `GIBFramework/Services/Signing/CertificateEvidence.cs` |
+| `EARSIV_SIGNATURE_INVALID` | `GIBF-SIGN-004` | `GIBFramework/Services/Signing/ArchiveSigner.cs` |
+| `EARSIV_TIMESTAMP_FAILED` | `GIBF-SIGN-004` | `GIBFramework/Services/Signing/ArchiveSigner.cs` |
+| `EARSIV_TIMESTAMP_REQUIRED` | `GIBF-SIGN-004` | `GIBFramework/Services/Signing/TimestampService.cs` |
+| `EFATURA_ALIAS` | `GIBF-DIR-002` | `GIBFramework/Services/Compliance/EFaturaDirectory.cs` |
+| `EFATURA_BUYER_NOT_REGISTERED` | `GIBF-DIR-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `EFATURA_ONLY` | `GIBF-DIR-001` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `EFATURA_PORTAL_CREDENTIALS` | `GIBF-CFG-001` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `EFATURA_PORTAL_DRAFT_RECONCILIATION` | `GIBF-PRV-003` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `EFATURA_PORTAL_LOGIN_FAILED` | `GIBF-EFAT-001` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `EFATURA_PORTAL_NOT_CONNECTED` | `GIBF-PRV-002` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `EFATURA_PORTAL_SIGN_EXTERNAL` | `GIBF-PRV-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `EFATURA_PORTAL_STATE` | `GIBF-INV-003` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `EFATURA_PORTAL_TEST_ISSUANCE_DISABLED` | `GIBF-CFG-003` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `EFATURA_PROD_REQUIRES_CERT` | `GIBF-CFG-003` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `EFATURA_UUID` | `GIBF-VAL-001` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `EFFECTIVE_PERIOD_INVALID` | `GIBF-CALC-002` | `GIBFramework/Base/EffectivePeriod.cs` |
+| `ETTN_FORMAT` | `GIBF-VAL-001` | `GIBFramework/Models/Documents/Ettn.cs` |
+| `EXPORT_CHANGED` | `GIBF-IMPORT-001` | `GIBFramework/Controllers/InvoicesController.cs` |
+| `EXPORT_LIMIT` | `GIBF-IMPORT-001` | `GIBFramework/Services/Documents/ExportService.cs` |
+| `GIB_DIRECT_CONTRACT_ERROR` | `GIBF-PRV-002` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
+| `GIB_DIRECT_ENDPOINT_REQUIRED` | `GIBF-CFG-001` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
+| `GIB_DIRECT_NOT_ENABLED` | `GIBF-CFG-003` | `GIBFramework/Infrastructure/Providers/SandboxEDocumentProvider.cs` |
+| `GIB_DOCUMENT_NOT_AVAILABLE` | `GIBF-ARCH-001` | `GIBFramework/Controllers/IntegrationControllers.cs` |
+| `GIB_EARSIV_PACKAGE_INVALID` | `GIBF-UBL-001` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
+| `GIB_PDF_UNAVAILABLE` | `GIBF-ARCH-001` | `GIBFramework/Controllers/EFaturaPortalController.cs` |
+| `GIB_PORTAL_ALREADY_SIGNED` | `GIBF-INV-003` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_AUTOMATION_UNSUPPORTED` | `GIBF-PRV-001` | `GIBFramework/Infrastructure/GibPortal/PortalAutomationPolicy.cs` |
+| `GIB_PORTAL_CANCEL_WINDOW` | `GIBF-EARS-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_CREDENTIALS` | `GIBF-CFG-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_DRAFT_RECONCILIATION` | `GIBF-PRV-003` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_ENVIRONMENT` | `GIBF-CFG-003` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_ERROR` | `GIBF-PRV-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_ETTN` | `GIBF-VAL-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_EVIDENCE_INVALID` | `GIBF-PRV-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_LOGIN_FAILED` | `GIBF-EARS-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_NOT_CONNECTED` | `GIBF-PRV-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_PRODUCTION_DISABLED` | `GIBF-CFG-003` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_RANGE` | `GIBF-VAL-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_RECONCILIATION` | `GIBF-PRV-003` | `GIBFramework/Controllers/InvoicesController.cs` |
+| `GIB_PORTAL_SESSION_EXPIRED` | `GIBF-PRV-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_SMS_CODE` | `GIBF-SIGN-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_SMS_EXPIRED` | `GIBF-SIGN-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_SMS_INVALID` | `GIBF-SIGN-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_TAXID_MISMATCH` | `GIBF-TENANT-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_TEST_ISSUANCE_DISABLED` | `GIBF-CFG-003` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_TEST_NO_SMS` | `GIBF-SIGN-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_UNSUPPORTED` | `GIBF-PRV-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_USERLIST_FORMAT` | `GIBF-PRV-002` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
+| `IDEMPOTENCY_CONFLICT` | `GIBF-INV-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `IDEMPOTENCY_KEY_REQUIRED` | `GIBF-INV-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `INCOMING_ALREADY_DECIDED` | `GIBF-INV-003` | `GIBFramework/DAL/Incoming/IncomingInvoiceRepository.cs` |
+| `INCOMING_DUPLICATE` | `GIBF-INV-001` | `GIBFramework/DAL/Incoming/IncomingInvoiceRepository.cs` |
+| `INCOMING_SIZE` | `GIBF-IMPORT-001` | `GIBFramework/Controllers/InvoicesController.cs` |
+| `INCOMING_STATE` | `GIBF-INV-003` | `GIBFramework/Services/Incoming/IncomingInvoiceService.cs` |
+| `INCOMING_UUID` | `GIBF-VAL-001` | `GIBFramework/Services/Incoming/IncomingInvoiceService.cs` |
+| `INCOMING_XML` | `GIBF-UBL-001` | `GIBFramework/Services/Incoming/IncomingInvoiceService.cs` |
+| `INTEGRATION_INVALID` | `GIBF-VAL-001` | `GIBFramework/Services/Integrations/IntegrationService.cs` |
+| `INTEGRATION_KIND` | `GIBF-VAL-001` | `GIBFramework/Services/Integrations/IntegrationService.cs` |
+| `INTEGRATION_LEGACY_ORDER` | `GIBF-INV-001` | `GIBFramework/Services/Integrations/IntegrationService.cs` |
+| `INTEGRATION_NOT_MARKETPLACE` | `GIBF-VAL-001` | `GIBFramework/Services/Integrations/IntegrationService.cs` |
+| `INTEGRATION_NO_WEBHOOK` | `GIBF-CFG-001` | `GIBFramework/Services/Integrations/IntegrationService.cs` |
+| `INTEGRATION_ORDER_LINK` | `GIBF-INV-001` | `GIBFramework/DAL/Messaging/MessagingRepositories.cs` |
+| `INTEGRATION_TOTAL_MISMATCH` | `GIBF-CALC-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `INVALID_CREDENTIALS` | `GIBF-AUTH-001` | `GIBFramework/Controllers/AuthController.cs` |
+| `INVALID_RESPONSE` | `GIBF-PRV-002` | `GIBFrameworkDeskop/Core/ApiClient.cs` |
+| `INVALID_URL` | `GIBF-CFG-002` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `INVOICE_CHANNEL` | `GIBF-PRV-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `INVOICE_CONCURRENCY` | `GIBF-INV-004` | `GIBFramework/DAL/Invoices/InvoiceRepository.cs` |
+| `INVOICE_DUPLICATE` | `GIBF-INV-001` | `GIBFramework/DAL/Invoices/InvoiceRepository.cs` |
+| `INVOICE_EDIT_LOCKED` | `GIBF-INV-003` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `INVOICE_EXCHANGE_RATE` | `GIBF-CALC-001` | `GIBFramework/Models/Invoices/Invoice.cs` |
+| `INVOICE_NOT_ISSUED` | `GIBF-INV-003` | `GIBFramework/Controllers/IntegrationControllers.cs` |
+| `INVOICE_NUMBER_DUPLICATE` | `GIBF-INV-001` | `GIBFramework/DAL/Invoices/InvoiceRepository.cs` |
+| `INVOICE_PAPER` | `GIBF-CALC-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `INVOICE_PREFIX_RESERVED` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `INVOICE_ROUTE_CHANGED` | `GIBF-DIR-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `INVOICE_STATE` | `GIBF-INV-003` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `INVOICE_STATUS_INVALID` | `GIBF-VAL-001` | `GIBFramework/Controllers/InvoicesController.cs` |
+| `INVOICE_TAX` | `GIBF-CALC-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `INVOICE_VALIDATION` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `IP_ACCESS_DENIED` | `GIBF-AUTHZ-001` | `GIBFramework/Program.cs` |
+| `IP_INVALID` | `GIBF-VAL-001` | `GIBFramework/Services/Security/SecurityShieldService.cs` |
+| `KARGONOMI_BUYER_ADDRESS` | `GIBF-CARGO-001` | `GIBFramework/Services/Cargo/KargonomiClient.cs` |
+| `KARGONOMI_BUYER_NAME` | `GIBF-CARGO-001` | `GIBFramework/Services/Cargo/KargonomiClient.cs` |
+| `KARGONOMI_BUYER_PHONE` | `GIBF-CARGO-001` | `GIBFramework/Services/Cargo/KargonomiClient.cs` |
+| `KARGONOMI_INVALID_STATE` | `GIBF-INV-003` | `GIBFramework/Services/Cargo/KargonomiClient.cs` |
+| `KARGONOMI_NOT_CONFIGURED` | `GIBF-CFG-001` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `KARGONOMI_TOKEN_MISSING` | `GIBF-CFG-001` | `GIBFramework/Services/Cargo/KargonomiClient.cs` |
+| `LEDGER_AMOUNT` | `GIBF-CALC-001` | `GIBFramework/Controllers/CatalogExtController.cs` |
+| `LEDGER_FIELDS` | `GIBF-VAL-001` | `GIBFramework/Controllers/CatalogExtController.cs` |
+| `LEDGER_SCALE` | `GIBF-CALC-001` | `GIBFramework/Controllers/CatalogExtController.cs` |
+| `LOGO_EMPTY` | `GIBF-IMPORT-001` | `GIBFramework/Controllers/MessagingControllers.cs` |
+| `LOGO_SIZE` | `GIBF-IMPORT-001` | `GIBFramework/Controllers/MessagingControllers.cs` |
+| `LOGO_TYPE` | `GIBF-IMPORT-001` | `GIBFramework/Controllers/MessagingControllers.cs` |
+| `MAKER_CHECKER` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `MESSAGING_INVALID` | `GIBF-NOTIFY-001` | `GIBFramework/Services/Messaging/MessagingSettingsService.cs` |
+| `MESSAGING_TEST` | `GIBF-NOTIFY-001` | `GIBFramework/Controllers/MessagingControllers.cs` |
+| `METHOD_NOT_ALLOWED` | `GIBF-AUTHZ-001` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs` |
+| `MFA_REQUIRED` | `GIBF-AUTH-001` | `GIBFramework/Middleware/PasswordChangeMiddleware.cs` |
+| `NETGSM_NOT_CONFIGURED` | `GIBF-CFG-001` | `GIBFramework/Controllers/MessagingControllers.cs` |
+| `NOT_FOUND` | `GIBF-ARCH-001` | `GIBFrameworkDeskop/Modules/ModuleCatalog.Settings.cs` |
+| `OBJECTION_DATE` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `OBJECTION_METHOD` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `OBJECTION_REFERENCE` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `ONLY_LOCAL_LOCKOUT` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Security/SecurityShieldService.cs` |
+| `OPERATION_IN_PROGRESS` | `GIBF-INV-004` | `GIBFramework/DAL/SqlConnectionFactory.cs` |
+| `ORDER_ALREADY_INVOICED` | `GIBF-INV-001` | `GIBFramework/Controllers/InvoicesController.cs` |
+| `ORDER_CANCELLED_INVOICE` | `GIBF-INV-003` | `GIBFramework/Controllers/InvoicesController.cs` |
+| `ORDER_CARGO_EXISTS` | `GIBF-INV-001` | `GIBFramework/Services/Orders/OrderService.cs` |
+| `ORDER_CUSTOMER` | `GIBF-VAL-001` | `GIBFramework/Services/Orders/OrderService.cs` |
+| `ORDER_DISCOUNT` | `GIBF-CALC-001` | `GIBFramework/Services/Orders/OrderService.cs` |
+| `ORDER_DUPLICATE` | `GIBF-INV-001` | `GIBFramework/Services/Orders/OrderService.cs` |
+| `ORDER_ITEMS` | `GIBF-VAL-001` | `GIBFramework/Services/Orders/OrderService.cs` |
+| `ORDER_LINE` | `GIBF-VAL-001` | `GIBFramework/Services/Orders/OrderService.cs` |
+| `ORDER_RANGE` | `GIBF-VAL-001` | `GIBFramework/Services/Orders/OrderService.cs` |
+| `ORDER_REFUNDED` | `GIBF-INV-003` | `GIBFramework/Services/Orders/OrderService.cs` |
+| `PASSWORD_CHANGE_REQUIRED` | `GIBF-AUTH-001` | `GIBFramework/Middleware/PasswordChangeMiddleware.cs` |
+| `PASSWORD_MISMATCH` | `GIBF-AUTH-001` | `GIBFrameworkDeskop/Forms/AccountDialogs.cs` |
+| `PASSWORD_POLICY` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
+| `PASSWORD_WRONG` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
+| `PDF_ENCODING` | `GIBF-SYS-001` | `GIBFramework/Services/Documents/Pdf/PdfBuilder.cs` |
+| `PDF_GLYPH` | `GIBF-SYS-001` | `GIBFramework/Services/Documents/Pdf/PdfFallback.cs` |
+| `PORTAL_DOCUMENT_MISMATCH` | `GIBF-ARCH-002` | `GIBFramework/Services/Invoices/PortalDocumentImportService.cs` |
+| `PRODUCT_EXEMPTION` | `GIBF-CALC-001` | `GIBFramework/Controllers/CatalogControllers.cs` |
+| `PROFILE_CONCURRENCY` | `GIBF-INV-004` | `GIBFramework/Services/Providers/ProviderProfileService.cs` |
+| `PROFILE_ENVIRONMENT_MISMATCH` | `GIBF-CFG-003` | `GIBFramework/Services/Providers/ProviderProfileService.cs` |
+| `PROFILE_HOST_SECRET_RESET_REQUIRED` | `GIBF-CFG-002` | `GIBFramework/Services/Cargo/CargoService.cs` |
+| `PROFILE_IN_USE` | `GIBF-INV-004` | `GIBFramework/Services/Providers/ProviderProfileService.cs` |
+| `PROFILE_SCOPE_MISMATCH` | `GIBF-TENANT-001` | `GIBFramework/Services/Providers/ProviderProfileService.cs` |
+| `PROFILE_SECRET_REQUIRED` | `GIBF-CFG-001` | `GIBFramework/Services/Providers/ProviderProfileService.cs` |
+| `PROVIDER_ENDPOINT_DISALLOWED` | `GIBF-CFG-002` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
+| `PROVIDER_OPERATION_UNSUPPORTED` | `GIBF-PRV-001` | `GIBFramework/Infrastructure/Providers/SandboxEDocumentProvider.cs` |
+| `PROVIDER_RESULT_AMBIGUOUS` | `GIBF-PRV-003` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
+| `PROVIDER_UNAVAILABLE` | `GIBF-NET-001` | `GIBFramework/Services/Providers/ProviderProfileService.cs` |
+| `QR_NO_NUMBER` | `GIBF-UBL-002` | `GIBFramework/Services/Qr/QrCodeService.cs` |
+| `RESTORE_MERGE_CONFIRMATION` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `RESTORE_SCOPE` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `RESULT_UNKNOWN` | `GIBF-PRV-003` | `GIBFrameworkDeskop/Core/ApiClient.cs` |
+| `RULE_ALREADY_APPROVED` | `GIBF-INV-003` | `GIBFramework/Services/Compliance/RuleReviewStore.cs` |
+| `RULE_FOUR_EYES` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Compliance/RuleReviewStore.cs` |
+| `RULE_NOT_REVIEWED` | `GIBF-CALC-002` | `GIBFramework/Services/Compliance/RuleReviewStore.cs` |
+| `RULE_NO_PANEL_REVIEW` | `GIBF-INV-003` | `GIBFramework/Services/Compliance/RuleReviewStore.cs` |
+| `RULE_PACKAGE_APPROVED` | `GIBF-INV-003` | `GIBFramework/Services/Compliance/RuleReviewStore.cs` |
+| `RULE_RETIRED` | `GIBF-CALC-002` | `GIBFramework/Services/Compliance/RuleReviewStore.cs` |
+| `SCANNER_BLOCKED` | `GIBF-AUTHZ-001` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs` |
+| `SCRAPER_BLOCKED` | `GIBF-AUTHZ-001` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs` |
+| `SECURITY_POLICY_INVALID` | `GIBF-CFG-001` | `GIBFramework/Services/Auth/SecurityPolicyService.cs` |
+| `SECURITY_POLICY_MFA_FIRST` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/SecurityPolicyService.cs` |
+| `SELF_BAN_FORBIDDEN` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Security/SecurityShieldService.cs` |
+| `SEND_CHANNEL` | `GIBF-VAL-001` | `GIBFramework/Controllers/IntegrationControllers.cs` |
+| `SERVER_ADDRESS_INVALID` | `GIBF-CFG-002` | `GIBFrameworkDeskop/Forms/LoginForm.cs` |
+| `SESSION_CLOSED` | `GIBF-AUTH-001` | `GIBFrameworkDeskop/Core/ApiClient.cs` |
+| `SESSION_USER_MISMATCH` | `GIBF-AUTH-001` | `GIBFrameworkDeskop/Core/ApiClient.cs` |
+| `SETTINGS_INVALID` | `GIBF-CFG-001` | `GIBFramework/Controllers/CatalogControllers.cs` |
+| `SIGN_ALREADY_SIGNED` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/XadesSigner.cs` |
+| `SIGN_CERT_NOT_CONFIGURED` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
+| `SIGN_CERT_NOT_FOUND` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/CertificateProviders.cs` |
+| `SIGN_CERT_TAXID_MISMATCH` | `GIBF-SIGN-003` | `GIBFramework/Services/Signing/XadesSigner.cs` |
+| `SIGN_NO_EXTENSION` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/XadesSigner.cs` |
+| `SIGN_NO_KEY` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Providers/WsSecurity.cs` |
+| `SIGN_NO_PRIVATE_KEY` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/CertificateProviders.cs` |
+| `SIGN_PKCS11_UNSUPPORTED` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/CertificateProviders.cs` |
+| `SIGN_STORE_INVALID` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/CertificateProviders.cs` |
+| `SNAPSHOT_DIFF` | `GIBF-UPD-001` | `GIBFramework/Services/TaxOffices/TaxOfficeImportService.cs` |
+| `SNAPSHOT_FOUR_EYES` | `GIBF-AUTHZ-001` | `GIBFramework/Models/TaxOffices/TaxOfficeSourceSnapshot.cs` |
+| `SNAPSHOT_NOT_APPROVED` | `GIBF-UPD-001` | `GIBFramework/Models/TaxOffices/TaxOfficeCatalog.cs` |
+| `SNAPSHOT_ORDER` | `GIBF-INV-003` | `GIBFramework/DAL/TaxOffices/TaxOfficeRepository.cs` |
+| `SNAPSHOT_STALE` | `GIBF-DB-001` | `GIBFramework/Services/TaxOffices/TaxOfficeImportService.cs` |
+| `SNAPSHOT_STATE` | `GIBF-INV-003` | `GIBFramework/DAL/TaxOffices/TaxOfficeRepository.cs` |
+| `SNAPSHOT_STATUS` | `GIBF-AUTHZ-001` | `GIBFramework/Models/TaxOffices/TaxOfficeSourceSnapshot.cs` |
+| `SYSTEM_SETTINGS_INVALID` | `GIBF-CFG-001` | `GIBFramework/Infrastructure/AppSettingsSync.cs` |
+| `TAX-AMOUNT-RANGE` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-DISCOUNT` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-EXCHANGE-RATE` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-EXEMPTION-REQUIRED` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-EXEMPTION-UNEXPECTED` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-EXEMPTION-UNKNOWN` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-LINE-RANGE` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-NO-LINES` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-QUANTITY` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-UNIT-PRICE` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-VAT-RATE` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-WITHHOLDING-NO-VAT` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAX-WITHHOLDING-UNKNOWN` | `GIBF-CALC-001` | `GIBFramework/Services/Tax/TaxEngine.cs` |
+| `TAXID_EMPTY` | `GIBF-VAL-001` | `GIBFramework/Models/Taxpayers/TaxIdentifier.cs` |
+| `TAXID_LENGTH` | `GIBF-VAL-001` | `GIBFramework/Models/Taxpayers/TaxIdentifier.cs` |
+| `TAXID_NOT_NUMERIC` | `GIBF-VAL-001` | `GIBFramework/Models/Taxpayers/TaxIdentifier.cs` |
+| `TAX_OFFICE_BACKDATED` | `GIBF-INV-003` | `GIBFramework/Models/TaxOffices/TaxOfficeCatalog.cs` |
+| `TAX_OFFICE_DUPLICATE` | `GIBF-INV-001` | `GIBFramework/Models/TaxOffices/TaxOfficeCatalog.cs` |
+| `TAX_OFFICE_UNKNOWN` | `GIBF-VAL-001` | `GIBFramework/Models/TaxOffices/TaxOfficeCatalog.cs` |
+| `TCKN_CHECKSUM` | `GIBF-VAL-001` | `GIBFramework/Models/Taxpayers/TaxIdentifier.cs` |
+| `TCKN_LEADING_ZERO` | `GIBF-VAL-001` | `GIBFramework/Models/Taxpayers/TaxIdentifier.cs` |
+| `TEMPLATE_CHANNEL` | `GIBF-VAL-001` | `GIBFramework/Services/Messaging/MessagingSettingsService.cs` |
+| `TEMPLATE_LIMIT` | `GIBF-VAL-001` | `GIBFramework/Services/Messaging/MessagingSettingsService.cs` |
+| `TENANT_EXISTS` | `GIBF-INV-001` | `GIBFramework/DAL/Tenants/TenantRepository.cs` |
+| `TENANT_INACTIVE` | `GIBF-TENANT-001` | `GIBFramework/Controllers/EFaturaPortalController.cs` |
+| `TENANT_IP_ACCESS_DENIED` | `GIBF-AUTHZ-001` | `GIBFramework/Middleware/TenantContextMiddleware.cs` |
+| `TENANT_KIND` | `GIBF-VAL-001` | `GIBFramework/Controllers/PlatformControllers.cs` |
+| `TENANT_OVERRIDE` | `GIBF-TENANT-001` | `GIBFramework/Middleware/TenantContextMiddleware.cs` |
+| `TENANT_PERSON_NAME` | `GIBF-VAL-001` | `GIBFramework/Controllers/PlatformControllers.cs` |
+| `TENANT_PREFIX` | `GIBF-VAL-001` | `GIBFramework/Controllers/PlatformControllers.cs` |
+| `TENANT_REQUIRED` | `GIBF-TENANT-001` | `GIBFramework/Contracts/ITenantContext.cs` |
+| `TENANT_TAX_ID` | `GIBF-VAL-001` | `GIBFramework/Controllers/PlatformControllers.cs` |
+| `TENANT_TAX_ID_LOCKED` | `GIBF-INV-003` | `GIBFramework/Controllers/PlatformControllers.cs` |
+| `TOKEN_ROLE` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/TokenService.cs` |
+| `TOTP_ALREADY_ENABLED` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
+| `TOTP_INVALID` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
+| `TOTP_NOT_STARTED` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
+| `TOTP_REQUIRED` | `GIBF-AUTH-001` | `GIBFramework/Controllers/AuthController.cs` |
+| `UBL-SCHEMATRON` | `GIBF-UBL-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `UBL-SCHEMATRON-ERROR` | `GIBF-UBL-002` | `GIBFramework/Services/Ubl/UblValidator.cs` |
+| `UBL-SCHEMATRON-LOAD-FAILED` | `GIBF-UBL-002` | `GIBFramework/Services/Ubl/UblValidator.cs` |
+| `UBL-SCHEMATRON-NOT-CONFIGURED` | `GIBF-UBL-002` | `GIBFramework/Services/Ubl/UblValidator.cs` |
+| `UBL-XSD` | `GIBF-UBL-001` | `GIBFramework/Services/Ubl/UblValidator.cs` |
+| `UBL-XSD-LOAD-FAILED` | `GIBF-UBL-001` | `GIBFramework/Services/Ubl/UblValidator.cs` |
+| `UBL-XSD-NOT-CONFIGURED` | `GIBF-UBL-001` | `GIBFramework/Services/Ubl/UblValidator.cs` |
+| `UBL_DECIMAL` | `GIBF-UBL-001` | `GIBFramework/Services/Ubl/UblInvoiceReader.cs` |
+| `UBL_EMPTY` | `GIBF-UBL-001` | `GIBFramework/Services/Ubl/UblInvoiceReader.cs` |
+| `UBL_NOT_INVOICE` | `GIBF-UBL-001` | `GIBFramework/Services/Ubl/UblInvoiceReader.cs` |
+| `UBL_NO_NUMBER` | `GIBF-UBL-001` | `GIBFramework/Services/Ubl/UblInvoiceWriter.cs` |
+| `UBL_SCHEMATRON_FAILED` | `GIBF-UBL-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `USER_CODE` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `USER_CONCURRENCY` | `GIBF-INV-004` | `GIBFramework/DAL/Identity/UserRepository.cs` |
+| `USER_EMAIL` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `USER_EXISTS` | `GIBF-INV-001` | `GIBFramework/DAL/Identity/UserRepository.cs` |
+| `USER_PHONE` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `USER_RANK` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `USER_REQUIRED` | `GIBF-AUTH-001` | `GIBFramework/Contracts/ITenantContext.cs` |
+| `USER_ROLES` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `USER_ROLE_ESCALATION` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `USER_ROLE_SCOPE` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `USER_SELF_DEACTIVATE` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `USER_TENANT` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `USER_TENANT_SCOPE` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `VKN_CHECKSUM` | `GIBF-VAL-001` | `GIBFramework/Models/Taxpayers/TaxIdentifier.cs` |
+| `WEBCOPY_BLOCKED` | `GIBF-AUTHZ-001` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs` |
+| `WEBHOOK_INVALID_SECRET` | `GIBF-AUTH-001` | `GIBFramework/Controllers/CargoController.cs` |
+| `XML_EMPTY` | `GIBF-UBL-001` | `GIBFramework/Controllers/DocumentsArchiveController.cs` |
+| `XML_EMPTY_ROOT` | `GIBF-UBL-001` | `GIBFramework/Controllers/DocumentsArchiveController.cs` |
+| `XML_INVALID` | `GIBF-UBL-001` | `GIBFramework/Controllers/DocumentsArchiveController.cs` |
+| `XML_INVOICE_INCOMPLETE` | `GIBF-UBL-001` | `GIBFramework/Controllers/DocumentsArchiveController.cs` |
+| `ZIP_LIMIT` | `GIBF-IMPORT-001` | `GIBFramework/Controllers/DocumentsArchiveController.cs` |
+<!-- katalog:bitti -->
 
-<a id="bolum-3"></a>
+## 4. Dış sistem kodları
 
-## 3. Dış Sistem ve GİB / İZİBİZ Hata Kodu Eşlemesi
+GİB ve SQL Server kodları uygulama kodundan ayrı saklanır.
 
 ### GİB e-Fatura (Ek-2)
 
 | Dış Kod / Durum | Proje Kodu | Kanonik Kod | Açıklama ve Aksiyon |
 |---|---|---|---|
-| `1163` (Mükerrer Fatura) | `INVOICE_DUPLICATE` | `GIBF-INV-001` | Aynı ETTN veya belge numarası GİB'de zaten kayıtlı; tekrar göndermeyin, durum sorgulayın. |
-| `1110`–`1199` (Şema/Schematron/İmza Ret) | `UBL_INVALID` / `EFATURA_REJECTED` | `GIBF-UBL-001` / `GIBF-EFAT-001` | Zarf/UBL/XAdES doğrulaması GİB tarafından reddedildi; yeni taslakla düzeltin. |
+| `1163` (Mükerrer Fatura) | Durum: `Unknown` (mutabakat) | `GIBF-PRV-003` | Aynı ETTN veya belge numarası GİB'de zaten kayıtlı; tekrar göndermeyin, durum sorgulayın. |
+| `1110`–`1199` (Şema/Schematron/İmza Ret) | Durum: `Rejected` | `GIBF-EFAT-001` | Zarf/UBL/XAdES doğrulaması GİB tarafından reddedildi; yeni taslakla düzeltin. |
 | `1200`–`1220` (İşleniyor / Kuyrukta) | Durum: `Sent` (Hata değil) | - | Başarısızlık değildir; `getApplicationResponse` / durum sorgusuyla takip edilir. |
 | `1300` (Başarıyla Tamamlandı) | Durum: `Delivered` | - | Zarf alıcı PK'ya teslim edildi; ticari kabul/ret ayrı izlenir. |
 
@@ -486,12 +1042,6 @@ Ayrıntı ve çözüm için koda tıklayın.
 |---|---|---|---|
 | Şifre ile canlı giriş denemesi | `EFATURA_PROD_REQUIRES_CERT` | `GIBF-CFG-003` | Canlı `portal.efatura.gov.tr` Mali Mühür / e-İmza gerektirir. |
 
-### İZİBİZ SOAP (`AuthenticationWS`/`EInvoiceWS`/`EFaturaArchive`)
-
-| Dış Kod / Durum | Proje Kodu | Kanonik Kod | Açıklama ve Aksiyon |
-|---|---|---|---|
-| SOAP Fault / `ERROR_SHORT_DES` | `IZIBIZ_SOAP_FAULT` | `GIBF-PRV-002` | Hata kodu ve maskeli açıklama gösterilir; zaman aşımında mutabakat yapılır. |
-
 ### SQL Server Tetikleyici
 
 | Dış Kod / Durum | Proje Kodu | Kanonik Kod | Açıklama ve Aksiyon |
@@ -503,420 +1053,3 @@ Ayrıntı ve çözüm için koda tıklayın.
 | Dış Kod / Durum | Proje Kodu | Kanonik Kod | Açıklama ve Aksiyon |
 |---|---|---|---|
 | `51050` / `51053` / `51054` | `DB_INTEGRITY_51050` | `GIBF-DB-001` | Satır düzeyi güvenlik politikası (`TenantIsolation`) yetki veya şema doğrulama hatası. |
-
----
-
-<a id="bolum-4"></a>
-
-## 4. Kaynak Kodundan Çıkarılan Tüm Çalışma Zamanı Kodları (256 Benzersiz Kod)
-
-Kodlar konuya göre gruplanmış, grup içinde alfabetik sıralanmıştır.
-
-| Grup | Kod Sayısı | Kod Önekleri |
-|---|---:|---|
-| [Kimlik, Oturum ve Kullanıcı](#kod-kimlik) | 35 | ACCOUNT_…, API_…, AUTH_…, INVALID_…, PASSWORD_…, TOKEN_…, TOTP_…, USER_… |
-| [Güvenlik ve Erişim](#kod-guvenlik) | 15 | ACCESS_…, AUDIT_…, CRAWL_…, IP_…, MAKER_…, METHOD_…, ONLY_…, SCANNER_…, SCRAPER_…, SECURITY_…, SELF_…, WEBCOPY_…, WEBHOOK_… |
-| [Firma (Kiracı)](#kod-firma) | 10 | TENANT_… |
-| [GİB e-Arşiv Portal ve GİB Belgeleri](#kod-gib) | 26 | GIB_… |
-| [GİB e-Fatura](#kod-efatura) | 10 | EFATURA_… |
-| [Fatura ve İptal](#kod-fatura) | 22 | CANCEL_…, IDEMPOTENCY_…, INVOICE_… |
-| [Gelen Fatura](#kod-gelen) | 6 | INCOMING_… |
-| [Belge No, UBL/XML, İmza ve PDF](#kod-belge) | 22 | CERTIFICATE_…, DOCNO_…, DOC_…, ETTN_…, PDF_…, QR_…, SIGN_…, UBL_…, XML_… |
-| [Sipariş, Cari ve Ürün](#kod-siparis) | 19 | CATALOG_…, CUSTOMER_…, LEDGER_…, ORDER_…, PRODUCT_… |
-| [Kargo](#kod-kargo) | 22 | CARGO_…, KARGONOMI_… |
-| [Entegrasyon](#kod-entegrasyon) | 7 | INTEGRATION_… |
-| [Mevzuat Kuralları ve Vergi Daireleri](#kod-mevzuat) | 20 | EFFECTIVE_…, RULE_…, SNAPSHOT_…, TAX_… |
-| [Mesajlaşma, Şablon ve Duyuru](#kod-mesaj) | 8 | ANNOUNCEMENT_…, INVALID_…, MESSAGING_…, NETGSM_…, SEND_…, TEMPLATE_… |
-| [Yedekleme ve Geri Yükleme](#kod-yedek) | 19 | BACKUP_…, RESTORE_… |
-| [Sistem, Ayarlar ve Dışa Aktarım](#kod-sistem) | 15 | DATABASE_…, DATE_…, EXPORT_…, INTERNAL_…, INVALID_…, LOGO_…, NOT_…, OPERATION_…, PROVIDER_…, SETTINGS_…, SYSTEM_…, ZIP_… |
-
-<a id="kod-kimlik"></a>
-
-### Kimlik, Oturum ve Kullanıcı (35)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `ACCOUNT_LOCKED` | `GIBFramework/Controllers/AuthController.cs:L27` | 1 | `LoginOutcome.LockedOut => Problem(StatusCodes.Status423Locked, "ACCOUNT_LOCKED", "Hesap geçici olarak kilitlen` |
-| `API_KEY_EXPIRY` | `GIBFramework/Services/Auth/ApiKeys.cs:L129` | 1 | `throw new ValidationFailedException("API_KEY_EXPIRY", $"Güvenlik politikası gereği API anahtarı en fazla {maxD` |
-| `API_KEY_ROLES` | `GIBFramework/Services/Auth/ApiKeys.cs:L123` | 1 | `throw new ValidationFailedException("API_KEY_ROLES", "API anahtarına bu roller verilemez.", invalid);` |
-| `AUTH_LOGIN_FAILED` | `GIBFramework/Services/Auth/AuthService.cs:L53` | 3 | `await AuditAsync(user, "AUTH_LOGIN_FAILED", userCode, "Failure", "Kullanıcı yok veya pasif", ct);` |
-| `AUTH_LOGIN_IP_DENIED` | `GIBFramework/Services/Auth/AuthService.cs:L100` | 1 | `await AuditAsync(user, "AUTH_LOGIN_IP_DENIED", user.UserCode, "Failure", "Firma IP kuralı erişimi engelledi.",` |
-| `AUTH_LOGIN_LOCKED` | `GIBFramework/Services/Auth/AuthService.cs:L71` | 1 | `await AuditAsync(user, "AUTH_LOGIN_LOCKED", user.UserCode, "Failure", "Hesap kilitli", ct);` |
-| `AUTH_LOGIN_SUCCESS` | `GIBFramework/Services/Auth/AuthService.cs:L114` | 1 | `await AuditAsync(user, "AUTH_LOGIN_SUCCESS", user.UserCode, "Success", null, ct);` |
-| `AUTH_LOGOUT` | `GIBFramework/Services/Auth/AuthService.cs:L143` | 1 | `await AuditAsync(user, "AUTH_LOGOUT", user.UserCode, "Success", null, ct);` |
-| `AUTH_NO_SUBJECT` | `GIBFramework/Base/Extensions/ClaimsPrincipalExtensions.cs:L13` | 1 | `?? throw new ForbiddenOperationException("AUTH_NO_SUBJECT", "Kullanıcı kimliği (sub) bulunamadı.");` |
-| `AUTH_PASSWORD_CHANGED` | `GIBFramework/Services/Auth/AuthService.cs:L134` | 1 | `await AuditAsync(user, "AUTH_PASSWORD_CHANGED", user.UserCode, "Success", null, ct);` |
-| `AUTH_TOTP_ENABLED` | `GIBFramework/Services/Auth/AuthService.cs:L177` | 1 | `await AuditAsync(user, "AUTH_TOTP_ENABLED", user.UserCode, "Success", null, ct);` |
-| `INVALID_CREDENTIALS` | `GIBFramework/Controllers/AuthController.cs:L28` | 1 | `_ => Problem(StatusCodes.Status401Unauthorized, "INVALID_CREDENTIALS", "Kullanıcı kodu veya şifre hatalı."),` |
-| `PASSWORD_CHANGE_REQUIRED` | `GIBFramework/Middleware/PasswordChangeMiddleware.cs:L18` | 1 | `await RejectAsync(context, "PASSWORD_CHANGE_REQUIRED", "Devam etmeden önce şifrenizi değiştirmelisiniz.");` |
-| `PASSWORD_POLICY` | `GIBFramework/Services/Auth/AuthService.cs:L188` | 1 | `throw new ValidationFailedException("PASSWORD_POLICY", "Şifre politikaya uymuyor.", errors);` |
-| `PASSWORD_RESET_REQUESTED` | `GIBFramework/Services/Auth/PasswordResetRequests.cs:L99` | 1 | `new AuditEntry("PASSWORD_RESET_REQUESTED", "User", user.UserCode, "Success", new { ip = request.Ip }), null, c` |
-| `PASSWORD_WRONG` | `GIBFramework/Services/Auth/AuthService.cs:L129` | 1 | `throw new ForbiddenOperationException("PASSWORD_WRONG", "Mevcut şifre hatalı.");` |
-| `TOKEN_ROLE` | `GIBFramework/Services/Auth/TokenService.cs:L47` | 1 | `throw new ValidationFailedException("TOKEN_ROLE", "Tanımsız rol.", unknown);` |
-| `TOTP_ALREADY_ENABLED` | `GIBFramework/Services/Auth/AuthService.cs:L151` | 1 | `throw new DomainException("TOTP_ALREADY_ENABLED", "İki adımlı doğrulama zaten etkin.");` |
-| `TOTP_INVALID` | `GIBFramework/Services/Auth/AuthService.cs:L171` | 1 | `?? throw new ValidationFailedException("TOTP_INVALID", "Doğrulama kodu hatalı.", []);` |
-| `TOTP_NOT_STARTED` | `GIBFramework/Services/Auth/AuthService.cs:L167` | 1 | `throw new DomainException("TOTP_NOT_STARTED", "Önce iki adımlı doğrulama kurulumunu başlatın.");` |
-| `TOTP_REQUIRED` | `GIBFramework/Controllers/AuthController.cs:L26` | 1 | `LoginOutcome.TotpRequired => Problem(StatusCodes.Status401Unauthorized, "TOTP_REQUIRED", "İki adımlı doğrulama` |
-| `USER_CODE` | `GIBFramework/Services/Auth/UserAdminService.cs:L39` | 1 | `throw new ValidationFailedException("USER_CODE", "Kullanıcı kodu 3-50 karakter; harf, rakam, nokta, tire veya ` |
-| `USER_CONCURRENCY` | `GIBFramework/DAL/Identity/UserRepository.cs:L101` | 1 | `?? throw new ConflictException("USER_CONCURRENCY", "Kullanıcı bilgileri değişti. İşlemi yeniden deneyin.");` |
-| `USER_CREATED` | `GIBFramework/Services/Auth/UserAdminService.cs:L306` | 1 | `await audit.AppendSystemAsync(tenant.Id, new AuditEntry("USER_CREATED", "User", owner.UserCode, Data: new { ow` |
-| `USER_EMAIL` | `GIBFramework/Services/Auth/UserAdminService.cs:L134` | 1 | `: throw new ValidationFailedException("USER_EMAIL", "Geçerli bir e-posta adresi girin.", []);` |
-| `USER_EXISTS` | `GIBFramework/DAL/Identity/UserRepository.cs:L84` | 1 | `throw new ConflictException("USER_EXISTS", $"'{user.UserCode}' kullanıcı kodu zaten kullanılıyor.");` |
-| `USER_PHONE` | `GIBFramework/Services/Auth/UserAdminService.cs:L146` | 1 | `: throw new ValidationFailedException("USER_PHONE", "Geçerli bir cep telefonu girin (5XX XXX XX XX).", []);` |
-| `USER_RANK` | `GIBFramework/Services/Auth/UserAdminService.cs:L213` | 1 | `throw new ForbiddenOperationException("USER_RANK", "Kendi yetki seviyenizdeki veya üstündeki bir kullanıcıyı d` |
-| `USER_REQUIRED` | `GIBFramework/Contracts/ITenantContext.cs:L21` | 1 | `string RequireUser() => UserId ?? throw new ForbiddenOperationException("USER_REQUIRED", "Bu işlem için kullan` |
-| `USER_ROLES` | `GIBFramework/Services/Auth/UserAdminService.cs:L174` | 1 | `throw new ValidationFailedException("USER_ROLES", "Tanımsız rol.", unknown);` |
-| `USER_ROLE_ESCALATION` | `GIBFramework/Services/Auth/UserAdminService.cs:L190` | 2 | `throw new ForbiddenOperationException("USER_ROLE_ESCALATION", "Platform yöneticisi rolünü yalnızca platform yö` |
-| `USER_ROLE_SCOPE` | `GIBFramework/Services/Auth/UserAdminService.cs:L180` | 1 | `throw new ValidationFailedException("USER_ROLE_SCOPE", "Platform yöneticisi tek başına ve firmasız atanır. Diğ` |
-| `USER_SELF_DEACTIVATE` | `GIBFramework/Services/Auth/UserAdminService.cs:L93` | 1 | `throw new DomainException("USER_SELF_DEACTIVATE", "Kendi hesabınızı pasifleştiremezsiniz.");` |
-| `USER_TENANT` | `GIBFramework/Services/Auth/UserAdminService.cs:L155` | 1 | `throw new ValidationFailedException("USER_TENANT", "Geçerli bir firma seçin.", []);` |
-| `USER_TENANT_SCOPE` | `GIBFramework/Services/Auth/UserAdminService.cs:L166` | 1 | `: throw new ForbiddenOperationException("USER_TENANT_SCOPE", "Yalnızca kendi firmanızda kullanıcı yönetebilirs` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-guvenlik"></a>
-
-### Güvenlik ve Erişim (15)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `ACCESS_DENIED` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs:L48` | 2 | `await RejectAsync(context, StatusCodes.Status403Forbidden, "ACCESS_DENIED", "Sisteme erişiminiz yok.");` |
-| `AUDIT_PLATFORM_SCOPE` | `GIBFramework/Controllers/PlatformControllers.cs:L229` | 1 | `throw new ForbiddenOperationException("AUDIT_PLATFORM_SCOPE", "Platform kayıtlarını yalnızca platform yönetici` |
-| `CRAWL_RATE_LIMITED` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs:L106` | 1 | `await RejectAsync(context, StatusCodes.Status429TooManyRequests, "CRAWL_RATE_LIMITED", "Çok hızlı toplu istek ` |
-| `IP_ACCESS_DENIED` | `GIBFramework/Program.cs:L154` | 2 | `await context.Response.WriteAsJsonAsync(new { code = "IP_ACCESS_DENIED", title, clientIp = checkedIp, reason =` |
-| `IP_INVALID` | `GIBFramework/Services/Security/SecurityShieldService.cs:L178` | 1 | `throw new ValidationFailedException("IP_INVALID", "Geçersiz IP adresi.", []);` |
-| `MAKER_CHECKER` | `GIBFramework/Services/Invoices/InvoiceService.cs:L317` | 1 | `throw new ForbiddenOperationException("MAKER_CHECKER", "Faturayı oluşturan kullanıcı aynı faturayı onaylayamaz` |
-| `METHOD_NOT_ALLOWED` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs:L41` | 1 | `await RejectAsync(context, StatusCodes.Status405MethodNotAllowed, "METHOD_NOT_ALLOWED", "Bu HTTP yöntemine izi` |
-| `ONLY_LOCAL_LOCKOUT` | `GIBFramework/Services/Security/SecurityShieldService.cs:L89` | 1 | `throw new ValidationFailedException("ONLY_LOCAL_LOCKOUT",` |
-| `SCANNER_BLOCKED` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs:L74` | 1 | `await RejectAsync(context, StatusCodes.Status403Forbidden, "SCANNER_BLOCKED", "Güvenlik ihlali algılandı.");` |
-| `SCRAPER_BLOCKED` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs:L97` | 1 | `await RejectAsync(context, StatusCodes.Status403Forbidden, "SCRAPER_BLOCKED", "Otomatik içerik indirme araçlar` |
-| `SECURITY_POLICY_INVALID` | `GIBFramework/Services/Auth/SecurityPolicyService.cs:L51` | 1 | `throw new ValidationFailedException("SECURITY_POLICY_INVALID", "Güvenlik politikası kaydedilemedi.", errors);` |
-| `SECURITY_POLICY_MFA_FIRST` | `GIBFramework/Services/Auth/SecurityPolicyService.cs:L56` | 1 | `throw new ForbiddenOperationException("SECURITY_POLICY_MFA_FIRST",` |
-| `SELF_BAN_FORBIDDEN` | `GIBFramework/Services/Security/SecurityShieldService.cs:L182` | 2 | `throw new ValidationFailedException("SELF_BAN_FORBIDDEN", "Yerel loopback (127.0.0.1 / ::1) adresi yasaklanama` |
-| `WEBCOPY_BLOCKED` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs:L87` | 1 | `await RejectAsync(context, StatusCodes.Status403Forbidden, "WEBCOPY_BLOCKED", "Otomatik site kopyalama ve tara` |
-| `WEBHOOK_INVALID_SECRET` | `GIBFramework/Controllers/CargoController.cs:L126` | 1 | `return ok ? Ok(new { accepted = true }) : Unauthorized(new { code = "WEBHOOK_INVALID_SECRET" });` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-firma"></a>
-
-### Firma (Kiracı) (10)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `TENANT_EXISTS` | `GIBFramework/DAL/Tenants/TenantRepository.cs:L54` | 2 | `throw new ConflictException("TENANT_EXISTS", $"{tenant.Profile.TaxId} VKN/TCKN'li kiracı zaten kayıtlı.");` |
-| `TENANT_INACTIVE` | `GIBFramework/Controllers/EFaturaPortalController.cs:L33` | 5 | `if (!company.IsActive) throw new ForbiddenOperationException("TENANT_INACTIVE", "Firma etkin değil.");` |
-| `TENANT_IP_ACCESS_DENIED` | `GIBFramework/Middleware/TenantContextMiddleware.cs:L24` | 2 | `await context.Response.WriteAsJsonAsync(new { code = "TENANT_IP_ACCESS_DENIED", title = "Bu IP adresinden firm` |
-| `TENANT_KIND` | `GIBFramework/Controllers/PlatformControllers.cs:L69` | 2 | `throw new ValidationFailedException("TENANT_KIND", "Gerçek kişi için 11 haneli TCKN gereklidir.", []);` |
-| `TENANT_OVERRIDE` | `GIBFramework/Middleware/TenantContextMiddleware.cs:L34` | 1 | `throw new ValidationFailedException("TENANT_OVERRIDE", "Firma kimliği geçersiz.", []);` |
-| `TENANT_PERSON_NAME` | `GIBFramework/Controllers/PlatformControllers.cs:L75` | 1 | `throw new ValidationFailedException("TENANT_PERSON_NAME", "Gerçek kişi (şahıs) firmalarda ad ve soyad zorunlud` |
-| `TENANT_PREFIX` | `GIBFramework/Controllers/PlatformControllers.cs:L32` | 2 | `throw new ValidationFailedException("TENANT_PREFIX", "e-Fatura ve e-Arşiv serileri farklı olmalı; TSL ve GİB P` |
-| `TENANT_REQUIRED` | `GIBFramework/Contracts/ITenantContext.cs:L19` | 2 | `Guid RequireTenant() => TenantId ?? throw new ForbiddenOperationException("TENANT_REQUIRED", "Bu işlem için ki` |
-| `TENANT_TAX_ID` | `GIBFramework/Controllers/PlatformControllers.cs:L29` | 1 | `throw new ValidationFailedException("TENANT_TAX_ID", "Kiracı VKN/TCKN geçersiz.", [error.Message]);` |
-| `TENANT_TAX_ID_LOCKED` | `GIBFramework/Controllers/PlatformControllers.cs:L63` | 1 | `throw new ValidationFailedException("TENANT_TAX_ID_LOCKED", "Numara almış fatura bulunduğu için VKN/TCKN değiş` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-gib"></a>
-
-### GİB e-Arşiv Portal ve GİB Belgeleri (26)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `GIB_DOCUMENT_NOT_AVAILABLE` | `GIBFramework/Controllers/IntegrationControllers.cs:L88` | 1 | `code = "GIB_DOCUMENT_NOT_AVAILABLE",` |
-| `GIB_PDF_UNAVAILABLE` | `GIBFramework/Controllers/EFaturaPortalController.cs:L103` | 2 | `?? throw new DomainException("GIB_PDF_UNAVAILABLE", "GİB e-Fatura belgesi PDF olarak dönüştürülemedi; HTML ind` |
-| `GIB_PORTAL_ALREADY_SIGNED` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L600` | 1 | `throw new DomainException("GIB_PORTAL_ALREADY_SIGNED", "Belge GİB'de imzalanmış; silinemez. 'İmzala' ile sürec` |
-| `GIB_PORTAL_CANCEL_WINDOW` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L626` | 1 | `throw new ValidationFailedException("GIB_PORTAL_CANCEL_WINDOW",` |
-| `GIB_PORTAL_CONNECTED` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L118` | 1 | `await AuditAsync("GIB_PORTAL_CONNECTED", tenantId.ToString(), "Success", new { environment, user = Mask(userCo` |
-| `GIB_PORTAL_CREDENTIALS` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L89` | 1 | `throw new ValidationFailedException("GIB_PORTAL_CREDENTIALS", "GİB kullanıcı kodu ve şifre zorunludur.", []);` |
-| `GIB_PORTAL_DRAFT_RECONCILIATION` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L172` | 4 | `?? throw new ConflictException("GIB_PORTAL_DRAFT_RECONCILIATION", "Önceki GİB taslak isteğinin kanıtı okunamad` |
-| `GIB_PORTAL_ENVIRONMENT` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L662` | 1 | `throw new DomainException("GIB_PORTAL_ENVIRONMENT", $"Taslak {invoice.PortalEnvironment} ortamında; şu anki ot` |
-| `GIB_PORTAL_ERROR` | `GIBFramework/Middleware/ExceptionHandlingMiddleware.cs:L17` | 2 | `GibPortalException g => (StatusCodes.Status502BadGateway, g.SessionExpired ? "GIB_PORTAL_SESSION_EXPIRED" : "G` |
-| `GIB_PORTAL_ETTN` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L522` | 2 | `throw new ValidationFailedException("GIB_PORTAL_ETTN", "ETTN geçersiz.", []);` |
-| `GIB_PORTAL_EVIDENCE` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L375` | 1 | `ublIssues.Add(new UblIssue("GIB_PORTAL_EVIDENCE", FindingSeverity.Error, "Portal arşivi veya imzalı XML doğrul` |
-| `GIB_PORTAL_EVIDENCE_INVALID` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L410` | 1 | `throw new DomainException("GIB_PORTAL_EVIDENCE_INVALID", "GİB onayı alındı. İmzalı belge doğrulanamadı; mutaba` |
-| `GIB_PORTAL_IDENTITY` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L369` | 1 | `ublIssues.Add(new UblIssue("GIB_PORTAL_IDENTITY", FindingSeverity.Error, "İmzalı belgenin kimliği veya tutarı ` |
-| `GIB_PORTAL_LOGIN_FAILED` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L103` | 2 | `await AuditAsync("GIB_PORTAL_LOGIN_FAILED", tenantId.ToString(), "Failure", new { environment, user = Mask(use` |
-| `GIB_PORTAL_NOT_CONNECTED` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L643` | 1 | `?? throw new ForbiddenOperationException("GIB_PORTAL_NOT_CONNECTED", "GİB e-Arşiv Portal oturumu yok veya süre` |
-| `GIB_PORTAL_PRODUCTION_DISABLED` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L80` | 1 | `throw new ForbiddenOperationException("GIB_PORTAL_PRODUCTION_DISABLED", "Canlı GİB portal bağlantısı kapalı (G` |
-| `GIB_PORTAL_RANGE` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L569` | 1 | `throw new ValidationFailedException("GIB_PORTAL_RANGE", "Tarih aralığı en fazla 31 gün olabilir ve bitiş başla` |
-| `GIB_PORTAL_RECONCILIATION` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L266` | 2 | `throw new ConflictException("GIB_PORTAL_RECONCILIATION", "Önceki imza işlemi için GİB durumunu doğrulayın.");` |
-| `GIB_PORTAL_SESSION_EXPIRED` | `GIBFramework/Middleware/ExceptionHandlingMiddleware.cs:L17` | 2 | `GibPortalException g => (StatusCodes.Status502BadGateway, g.SessionExpired ? "GIB_PORTAL_SESSION_EXPIRED" : "G` |
-| `GIB_PORTAL_SMS_CODE` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L296` | 1 | `throw new ValidationFailedException("GIB_PORTAL_SMS_CODE", "6 haneli SMS onay kodu gereklidir.", []);` |
-| `GIB_PORTAL_SMS_EXPIRED` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L300` | 1 | `?? throw new DomainException("GIB_PORTAL_SMS_EXPIRED", "SMS kodu isteği bulunamadı veya süresi doldu; yeniden ` |
-| `GIB_PORTAL_SMS_INVALID` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L306` | 1 | `throw new ValidationFailedException("GIB_PORTAL_SMS_INVALID", "SMS onay kodu GİB tarafından kabul edilmedi.", ` |
-| `GIB_PORTAL_TAXID_MISMATCH` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L111` | 2 | `await AuditAsync("GIB_PORTAL_TAXID_MISMATCH", tenantId.ToString(), "Failure", new { environment, portal = info` |
-| `GIB_PORTAL_TEST_ISSUANCE_DISABLED` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L146` | 2 | `throw new ForbiddenOperationException("GIB_PORTAL_TEST_ISSUANCE_DISABLED", "Bu ortamda test portalı üzerinden ` |
-| `GIB_PORTAL_TEST_NO_SMS` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L262` | 1 | `throw new DomainException("GIB_PORTAL_TEST_NO_SMS", "Test portalı SMS göndermez; imza için kod girmeden 'İmzal` |
-| `GIB_PORTAL_UNSUPPORTED` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L159` | 1 | `throw new ValidationFailedException("GIB_PORTAL_UNSUPPORTED", "Bu fatura GİB e-Arşiv Portal üzerinden düzenlen` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-efatura"></a>
-
-### GİB e-Fatura (10)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `EFATURA_ALIAS` | `GIBFramework/Services/Compliance/EFaturaDirectory.cs:L44` | 1 | `throw new ValidationFailedException("EFATURA_ALIAS", "Alıcının birden fazla posta kutusu var. Etkin bir etiket` |
-| `EFATURA_ONLY` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L215` | 1 | `throw new DomainException("EFATURA_ONLY", "Bu işlem yalnızca e-Fatura belgeleri içindir; e-Arşiv faturalar içi` |
-| `EFATURA_PORTAL_CONNECTED` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L135` | 1 | `await AuditAsync("EFATURA_PORTAL_CONNECTED", tenantId.ToString(), "Success", new { environment, user = MaskCod` |
-| `EFATURA_PORTAL_CREDENTIALS` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L115` | 1 | `throw new ValidationFailedException("EFATURA_PORTAL_CREDENTIALS", "GİB e-Fatura kullanıcı kodu ve şifre zorunl` |
-| `EFATURA_PORTAL_DRAFT_RECONCILIATION` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L248` | 1 | `throw new ConflictException("EFATURA_PORTAL_DRAFT_RECONCILIATION", "GİB e-Fatura Portal henüz bu taslağı liste` |
-| `EFATURA_PORTAL_LOGIN_FAILED` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L130` | 2 | `await AuditAsync("EFATURA_PORTAL_LOGIN_FAILED", tenantId.ToString(), "Failure", new { environment, user = Mask` |
-| `EFATURA_PORTAL_NOT_CONNECTED` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L480` | 1 | `?? throw new ForbiddenOperationException("EFATURA_PORTAL_NOT_CONNECTED", "Bu işlem için önce GİB e-Fatura Port` |
-| `EFATURA_PORTAL_STATE` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L296` | 1 | `throw new DomainException("EFATURA_PORTAL_STATE", "Yalnızca GİB e-Fatura Portal taslak aşamasındaki fatura sil` |
-| `EFATURA_PORTAL_TEST_ISSUANCE_DISABLED` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L204` | 1 | `throw new ForbiddenOperationException("EFATURA_PORTAL_TEST_ISSUANCE_DISABLED", "Bu ortamda test portalı üzerin` |
-| `EFATURA_UUID` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L191` | 1 | `throw new ValidationFailedException("EFATURA_UUID", "Geçerli bir fatura ETTN/UUID değeri gereklidir.", []);` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-fatura"></a>
-
-### Fatura ve İptal (22)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `CANCEL_FAILED` | `GIBFramework/Services/Invoices/InvoiceService.cs:L857` | 1 | `: throw new ValidationFailedException("CANCEL_FAILED", "Sağlayıcı iptali kabul etmedi.", [result.Message ?? st` |
-| `CANCEL_REASON` | `GIBFramework/Services/Invoices/InvoiceService.cs:L799` | 1 | `throw new ValidationFailedException("CANCEL_REASON", "İptal gerekçesi zorunludur.", []);` |
-| `CANCEL_VIA_GIB_PORTAL` | `GIBFramework/Services/Invoices/InvoiceService.cs:L805` | 1 | `throw new ValidationFailedException("CANCEL_VIA_GIB_PORTAL", "Bu fatura GİB e-Arşiv Portal üzerinden düzenlend` |
-| `IDEMPOTENCY_KEY_REQUIRED` | `GIBFramework/Services/Invoices/InvoiceService.cs:L62` | 1 | `throw new ValidationFailedException("IDEMPOTENCY_KEY_REQUIRED", $"'{GibFrameworkHeaders.IdempotencyKey}' başlı` |
-| `INVOICE_CHANNEL` | `GIBFramework/Services/GibPortal/GibPortalService.cs:L578` | 2 | `throw new DomainException("INVOICE_CHANNEL", "Bu fatura GİB portal kanalında değil.");` |
-| `INVOICE_CONCURRENCY` | `GIBFramework/DAL/Invoices/InvoiceRepository.cs:L121` | 1 | `?? throw new ConflictException("INVOICE_CONCURRENCY", "Fatura başka bir işlem tarafından değiştirildi; yeniden` |
-| `INVOICE_DRAFT_UPDATED` | `GIBFramework/Services/Invoices/InvoiceService.cs:L225` | 1 | `await AuditAsync(scope, tenantId, actor, "INVOICE_DRAFT_UPDATED", existing, new { existing.DocumentType, exist` |
-| `INVOICE_DUPLICATE` | `GIBFramework/DAL/Invoices/InvoiceRepository.cs:L97` | 2 | `throw new ConflictException("INVOICE_DUPLICATE", "Aynı ETTN veya idempotency anahtarına sahip fatura zaten var` |
-| `INVOICE_EDIT_LOCKED` | `GIBFramework/Services/Invoices/InvoiceService.cs:L182` | 1 | `throw new DomainException("INVOICE_EDIT_LOCKED", $"Yalnızca Taslak (Draft) durumundaki faturalar düzenlenebili` |
-| `INVOICE_EXCHANGE_RATE` | `GIBFramework/Models/Invoices/Invoice.cs:L279` | 1 | `: decimal.Round(amount * (ExchangeRate ?? throw new DomainException("INVOICE_EXCHANGE_RATE", "Dövizli faturada` |
-| `INVOICE_LINK_CODE_FAILED` | `GIBFramework/Controllers/IntegrationControllers.cs:L372` | 1 | `await audit.AppendSystemAsync(invoice.TenantId, new AuditEntry("INVOICE_LINK_CODE_FAILED", "Invoice", invoice.` |
-| `INVOICE_LINK_CODE_LOCKED` | `GIBFramework/Controllers/IntegrationControllers.cs:L360` | 1 | `await audit.AppendSystemAsync(invoice.TenantId, new AuditEntry("INVOICE_LINK_CODE_LOCKED", "Invoice", invoice.` |
-| `INVOICE_NOT_ISSUED` | `GIBFramework/Controllers/IntegrationControllers.cs:L231` | 1 | `throw new DomainException("INVOICE_NOT_ISSUED", "Fatura dış paylaşım için uygun değil.");` |
-| `INVOICE_NUMBER_DUPLICATE` | `GIBFramework/DAL/Invoices/InvoiceRepository.cs:L125` | 1 | `throw new ConflictException("INVOICE_NUMBER_DUPLICATE", "Belge numarası zaten kullanılmış.");` |
-| `INVOICE_ROUTE_CHANGED` | `GIBFramework/Services/Invoices/InvoiceService.cs:L1036` | 1 | `throw new ConflictException("INVOICE_ROUTE_CHANGED", "Firma, kayıt durumu, belge profili veya posta kutusu değ` |
-| `INVOICE_SIGN_FAILED` | `GIBFramework/Services/Invoices/InvoiceService.cs:L459` | 1 | `await AuditAsync(scope, tenantId, actor, "INVOICE_SIGN_FAILED", current, null, deadline.Token, "Failure", ex.M` |
-| `INVOICE_STATE` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L210` | 6 | `throw new DomainException("INVOICE_STATE", $"GİB e-Fatura portalında taslak için fatura onaylı (Approved) olma` |
-| `INVOICE_STATUS_INVALID` | `GIBFramework/Controllers/InvoicesController.cs:L163` | 1 | `throw new ValidationFailedException("INVOICE_STATUS_INVALID", $"Geçersiz fatura durum filtresi: '{trimmed}'.",` |
-| `INVOICE_SUBMITTED` | `GIBFramework/Services/Invoices/InvoiceService.cs:L300` | 1 | `await AuditAsync(scope, tenantId, actor, "INVOICE_SUBMITTED", invoice, new { decision.DocumentType, decision.V` |
-| `INVOICE_TAX` | `GIBFramework/Services/Invoices/InvoiceService.cs:L109` | 2 | `throw new ValidationFailedException("INVOICE_TAX", "Vergi hesaplaması doğrulanamadı.", [.. taxIssues.Select(i ` |
-| `INVOICE_VALIDATION` | `GIBFramework/Services/Invoices/InvoiceService.cs:L294` | 1 | `throw new ValidationFailedException("INVOICE_VALIDATION", "Fatura doğrulamadan geçemedi; taslağa geri alındı."` |
-| `INVOICE_VALIDATION_FAILED` | `GIBFramework/Services/Invoices/InvoiceService.cs:L292` | 1 | `await AuditAsync(scope, tenantId, actor, "INVOICE_VALIDATION_FAILED", invoice, new { problems }, ct, "Failure"` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-gelen"></a>
-
-### Gelen Fatura (6)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `INCOMING_ALREADY_DECIDED` | `GIBFramework/DAL/Incoming/IncomingInvoiceRepository.cs:L72` | 1 | `throw new ConflictException("INCOMING_ALREADY_DECIDED", "Gelen fatura hakkında daha önce karar verildi.");` |
-| `INCOMING_DUPLICATE` | `GIBFramework/DAL/Incoming/IncomingInvoiceRepository.cs:L41` | 1 | `throw new ConflictException("INCOMING_DUPLICATE", $"Bu ETTN ({invoice.Uuid}) ile gelen belge zaten alınmış.");` |
-| `INCOMING_SIZE` | `GIBFramework/Services/Incoming/IncomingInvoiceService.cs:L31` | 1 | `throw new ValidationFailedException("INCOMING_SIZE", $"XML boyutu 1 bayt ile {MaxBytes / 1024 / 1024} MB arası` |
-| `INCOMING_STATE` | `GIBFramework/Services/Incoming/IncomingInvoiceService.cs:L120` | 1 | `throw new DomainException("INCOMING_STATE", $"Yalnızca doğrulanmış gelen faturalar için karar verilebilir (mev` |
-| `INCOMING_UUID` | `GIBFramework/Services/Incoming/IncomingInvoiceService.cs:L73` | 1 | `throw new ValidationFailedException("INCOMING_UUID", "Belgede geçerli ETTN yok; kayıt yapılamaz.", issues);` |
-| `INCOMING_XML` | `GIBFramework/Services/Incoming/IncomingInvoiceService.cs:L42` | 1 | `throw new ValidationFailedException("INCOMING_XML", "XML ayrıştırılamadı.", [ex.Message]);` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-belge"></a>
-
-### Belge No, UBL/XML, İmza ve PDF (22)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `CERTIFICATE_NOT_CONFIGURED` | `GIBFramework/Controllers/PlatformControllers.cs:L324` | 1 | `return Ok(new { configured = false, mode = certificates.Mode, code = "CERTIFICATE_NOT_CONFIGURED", title = ex.` |
-| `DOCNO_FORMAT` | `GIBFramework/Models/Documents/DocumentNumber.cs:L66` | 1 | `TryParse(value, out var number) ? number.Value : throw new DomainException("DOCNO_FORMAT", $"Geçersiz belge nu` |
-| `DOCNO_PREFIX` | `GIBFramework/Models/Documents/DocumentNumber.cs:L30` | 1 | `throw new DomainException("DOCNO_PREFIX", "Birim kodu 3 karakter olmalı ve yalnızca A-Z / 0-9 içermelidir.");` |
-| `DOCNO_SEQUENCE` | `GIBFramework/Models/Documents/DocumentNumber.cs:L40` | 1 | `throw new DomainException("DOCNO_SEQUENCE", $"Sıra numarası 1 ile {MaxSequence} arasında olmalıdır.");` |
-| `DOCNO_YEAR` | `GIBFramework/Models/Documents/DocumentNumber.cs:L35` | 1 | `throw new DomainException("DOCNO_YEAR", "Belge yılı geçersiz.");` |
-| `DOC_STATUS_TRANSITION` | `GIBFramework/Models/Documents/DocumentLifecycle.cs:L61` | 1 | `throw new DomainException("DOC_STATUS_TRANSITION", $"{from} durumundan {to} durumuna geçiş yapılamaz.");` |
-| `ETTN_FORMAT` | `GIBFramework/Models/Documents/Ettn.cs:L16` | 1 | `: throw new DomainException("ETTN_FORMAT", $"Geçersiz ETTN: '{value}'.");` |
-| `PDF_ENCODING` | `GIBFramework/Services/Documents/Pdf/PdfBuilder.cs:L311` | 1 | `: throw new ValidationFailedException("PDF_ENCODING", "Tek baytlı PDF kodlaması bu karakteri desteklemiyor.", ` |
-| `PDF_GLYPH` | `GIBFramework/Services/Documents/Pdf/PdfFallback.cs:L36` | 1 | `: throw new ValidationFailedException("PDF_GLYPH",` |
-| `QR_NO_NUMBER` | `GIBFramework/Services/Qr/QrCodeService.cs:L14` | 1 | `var number = invoice.DocumentNumber ?? throw new DomainException("QR_NO_NUMBER", "Karekod için belge numarası ` |
-| `SIGN_ALREADY_SIGNED` | `GIBFramework/Services/Signing/XadesSigner.cs:L30` | 1 | `throw new DomainException("SIGN_ALREADY_SIGNED", "Belge zaten imzalanmış.");` |
-| `SIGN_NO_EXTENSION` | `GIBFramework/Services/Signing/XadesSigner.cs:L27` | 1 | `?? throw new DomainException("SIGN_NO_EXTENSION", "UBL belgesinde imza için ext:ExtensionContent bulunamadı.")` |
-| `SIGN_NO_KEY` | `GIBFramework/Services/Signing/XadesSigner.cs:L21` | 1 | `?? throw new DomainException("SIGN_NO_KEY", "İmza sertifikasının RSA özel anahtarına erişilemiyor.");` |
-| `UBL_DECIMAL` | `GIBFramework/Services/Ubl/UblInvoiceReader.cs:L132` | 1 | `throw new DomainException("UBL_DECIMAL", $"Geçersiz UBL ondalık değeri ({name}).");` |
-| `UBL_EMPTY` | `GIBFramework/Services/Ubl/UblInvoiceReader.cs:L74` | 1 | `var root = x.Root ?? throw new DomainException("UBL_EMPTY", "XML belgesi boş.");` |
-| `UBL_INVALID` | `GIBFramework/Services/Invoices/InvoiceService.cs:L407` | 1 | `throw new ValidationFailedException("UBL_INVALID", "İmzalı UBL belgesi doğrulanamadı.", problems);` |
-| `UBL_NOT_INVOICE` | `GIBFramework/Services/Ubl/UblInvoiceReader.cs:L77` | 1 | `throw new DomainException("UBL_NOT_INVOICE", $"Kök eleman UBL Invoice değil: {root.Name}.");` |
-| `UBL_NO_NUMBER` | `GIBFramework/Services/Ubl/UblInvoiceWriter.cs:L26` | 1 | `var number = invoice.DocumentNumber ?? throw new DomainException("UBL_NO_NUMBER", "UBL üretimi için belge numa` |
-| `XML_EMPTY` | `GIBFramework/Controllers/DocumentsArchiveController.cs:L168` | 1 | `throw new ValidationFailedException("XML_EMPTY", "UBL-TR XML içeriği boş olamaz.", []);` |
-| `XML_EMPTY_ROOT` | `GIBFramework/Controllers/DocumentsArchiveController.cs:L183` | 1 | `var root = doc.Root ?? throw new ValidationFailedException("XML_EMPTY_ROOT", "XML kök öğesi bulunamadı.", []);` |
-| `XML_INVALID` | `GIBFramework/Controllers/DocumentsArchiveController.cs:L180` | 1 | `throw new ValidationFailedException("XML_INVALID", $"Geçersiz XML yapısı: {ex.Message}", []);` |
-| `XML_INVOICE_INCOMPLETE` | `GIBFramework/Controllers/DocumentsArchiveController.cs:L218` | 1 | `throw new ValidationFailedException("XML_INVOICE_INCOMPLETE", "Fatura bilgileri eksik veya belge türü destekle` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-siparis"></a>
-
-### Sipariş, Cari ve Ürün (19)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `CATALOG_EXT_KIND` | `GIBFramework/Controllers/CatalogExtController.cs:L297` | 1 | `return match ?? throw new ValidationFailedException("CATALOG_EXT_KIND", $"Geçersiz tanım türü: {kind}", []);` |
-| `CATALOG_EXT_NAME` | `GIBFramework/Controllers/CatalogExtController.cs:L211` | 1 | `throw new ValidationFailedException("CATALOG_EXT_NAME", "Ad alanı zorunludur.", []);` |
-| `CUSTOMER_ANONYMOUS` | `GIBFramework/Controllers/CatalogControllers.cs:L73` | 1 | `throw new ValidationFailedException("CUSTOMER_ANONYMOUS", "11111111111 nihai tüketici numarasıdır; bu numarayl` |
-| `CUSTOMER_TAX_ID` | `GIBFramework/Services/Invoices/InvoiceService.cs:L80` | 2 | `throw new ValidationFailedException("CUSTOMER_TAX_ID", "Alıcı VKN/TCKN geçersiz.", [idError.Message]);` |
-| `CUSTOMER_TAX_ID_CHANGE` | `GIBFramework/Controllers/CatalogControllers.cs:L49` | 1 | `throw new ValidationFailedException("CUSTOMER_TAX_ID_CHANGE", "Cari kartın VKN/TCKN'si değiştirilemez; yeni ka` |
-| `LEDGER_AMOUNT` | `GIBFramework/Controllers/CatalogExtController.cs:L110` | 1 | `throw new ValidationFailedException("LEDGER_AMOUNT", "Borç veya alacak tutarı sıfırdan büyük olmalıdır.", []);` |
-| `LEDGER_FIELDS` | `GIBFramework/Controllers/CatalogExtController.cs:L106` | 1 | `throw new ValidationFailedException("LEDGER_FIELDS", "Cari unvan ve açıklama zorunludur.", []);` |
-| `LEDGER_SCALE` | `GIBFramework/Controllers/CatalogExtController.cs:L108` | 1 | `throw new ValidationFailedException("LEDGER_SCALE", "Tutar en fazla iki ondalık basamak içerebilir.", []);` |
-| `ORDER_ALREADY_INVOICED` | `GIBFramework/Controllers/InvoicesController.cs:L56` | 2 | `throw new ConflictException("ORDER_ALREADY_INVOICED", $"Seçilen sipariş zaten faturalanmış ({ord.InvoiceId})."` |
-| `ORDER_CANCELLED_INVOICE` | `GIBFramework/Controllers/InvoicesController.cs:L54` | 3 | `throw new ConflictException("ORDER_CANCELLED_INVOICE", "İptal veya iade edilmiş sipariş için fatura oluşturula` |
-| `ORDER_CARGO_EXISTS` | `GIBFramework/Services/Orders/OrderService.cs:L454` | 1 | `throw new ConflictException("ORDER_CARGO_EXISTS", $"Bu sipariş için zaten aktif kargo gönderisi oluşturulmuş (` |
-| `ORDER_CUSTOMER` | `GIBFramework/Services/Orders/OrderService.cs:L195` | 1 | `throw new ValidationFailedException("ORDER_CUSTOMER", "Müşteri adı/unvanı zorunludur.", []);` |
-| `ORDER_DISCOUNT` | `GIBFramework/Services/Orders/OrderService.cs:L112` | 1 | `throw new ValidationFailedException("ORDER_DISCOUNT", "Geçersiz iskonto.", []);` |
-| `ORDER_DUPLICATE` | `GIBFramework/Services/Orders/OrderService.cs:L209` | 1 | `throw new ConflictException("ORDER_DUPLICATE", $"'{orderNo}' numaralı sipariş zaten mevcut.");` |
-| `ORDER_ITEMS` | `GIBFramework/Services/Orders/OrderService.cs:L197` | 1 | `throw new ValidationFailedException("ORDER_ITEMS", "En az bir sipariş kalemi ekleyin.", []);` |
-| `ORDER_LINE` | `GIBFramework/Services/Orders/OrderService.cs:L108` | 1 | `throw new ValidationFailedException("ORDER_LINE", "Miktar, oran veya fiyat geçersiz.", []);` |
-| `ORDER_RANGE` | `GIBFramework/Services/Orders/OrderService.cs:L124` | 1 | `throw new ValidationFailedException("ORDER_RANGE", "Sipariş tutarı kayıt sınırını aşıyor.", []);` |
-| `ORDER_REFUNDED` | `GIBFramework/Services/Orders/OrderService.cs:L333` | 1 | `throw new ConflictException("ORDER_REFUNDED", "İptal veya iade edilmiş sipariş yeniden açılamaz.");` |
-| `PRODUCT_EXEMPTION` | `GIBFramework/Controllers/CatalogControllers.cs:L160` | 1 | `throw new ValidationFailedException("PRODUCT_EXEMPTION", "KDV oranı %0 olan ürün için istisna kodu seçilmelidi` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-kargo"></a>
-
-### Kargo (22)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `CARGO_ALREADY_CONFIRMED` | `GIBFramework/Services/Cargo/CargoService.cs:L537` | 1 | `throw new ConflictException("CARGO_ALREADY_CONFIRMED", $"Bu gönderi zaten '{current.Status}' durumunda.");` |
-| `CARGO_CANCEL_FORBIDDEN` | `GIBFramework/Services/Cargo/CargoService.cs:L601` | 2 | `throw new ConflictException("CARGO_CANCEL_FORBIDDEN", $"'{current.Status}' durumundaki gönderi iptal edilemez.` |
-| `CARGO_CARRIER_EXCLUDED` | `GIBFramework/Services/Cargo/CargoService.cs:L148` | 3 | `throw new ValidationFailedException("CARGO_CARRIER_EXCLUDED", $"'{code}' kargo firması sistemden kaldırılmıştı` |
-| `CARGO_CARRIER_TESTED` | `GIBFramework/Controllers/CargoController.cs:L47` | 1 | `await audit.AppendAsync(new AuditEntry("CARGO_CARRIER_TESTED", "Cargo", code, Data: new { connected, httpStatu` |
-| `CARGO_CARRIER_UPDATED` | `GIBFramework/Controllers/CargoController.cs:L38` | 1 | `await audit.AppendAsync(new AuditEntry("CARGO_CARRIER_UPDATED", "Cargo", code, Data: new { updated.BrandName, ` |
-| `CARGO_CONFIRM_UNSUPPORTED` | `GIBFramework/Services/Cargo/CargoService.cs:L535` | 1 | `throw new ConflictException("CARGO_CONFIRM_UNSUPPORTED", "Yalnızca Kargonomi taslak gönderileri bu işlemle ona` |
-| `CARGO_CREDENTIALS_MISSING` | `GIBFramework/Services/Cargo/CargoService.cs:L454` | 1 | `throw new ValidationFailedException("CARGO_CREDENTIALS_MISSING", direct.ErrorMessage ?? "Kargo API kimlik bilg` |
-| `CARGO_DISABLED` | `GIBFramework/Services/Cargo/CargoService.cs:L368` | 2 | `throw new ValidationFailedException("CARGO_DISABLED", "Etkin bir taşıyıcı seçin.", []);` |
-| `CARGO_EXTERNAL_ID_MISSING` | `GIBFramework/Services/Cargo/CargoService.cs:L297` | 1 | `throw new ConflictException("CARGO_EXTERNAL_ID_MISSING", "Bu Kargonomi gönderisinin uzak gönderi kimliği (Exte` |
-| `CARGO_INVALID_EXT_ID` | `GIBFramework/Services/Cargo/CargoService.cs:L540` | 1 | `throw new ConflictException("CARGO_INVALID_EXT_ID", "Geçersiz Kargonomi gönderi ID.");` |
-| `CARGO_LABEL_DRAFT` | `GIBFramework/Services/Cargo/CargoService.cs:L795` | 1 | `throw new ConflictException("CARGO_LABEL_DRAFT", "Taslak durumundaki gönderi için etiket üretilemez. Önce gönd` |
-| `CARGO_LABEL_UNAVAILABLE` | `GIBFramework/Services/Cargo/CargoService.cs:L841` | 1 | `throw new ConflictException("CARGO_LABEL_UNAVAILABLE", "Bu gönderi için taşıyıcı tarafından üretilmiş resmi PD` |
-| `CARGO_PACKAGES` | `GIBFramework/Services/Cargo/CargoService.cs:L371` | 1 | `throw new ValidationFailedException("CARGO_PACKAGES", "Paket sayısını ve fiziksel ağırlıkları kontrol edin.", ` |
-| `CARGO_QUOTE_CHANGED` | `GIBFramework/Services/Cargo/CargoService.cs:L409` | 1 | `throw new ConflictException("CARGO_QUOTE_CHANGED", "Etkin taşıyıcı ve teklif eşleşmedi. Teklifleri yenileyin."` |
-| `CARGO_RETURN_CODE_CREATED` | `GIBFramework/Controllers/CargoController.cs:L172` | 1 | `await audit.AppendAsync(new AuditEntry("CARGO_RETURN_CODE_CREATED", "CargoReturn", created.Id.ToString(), Data` |
-| `CARGO_STATE_CHANGED` | `GIBFramework/Services/Cargo/CargoService.cs:L652` | 1 | `throw new ConflictException("CARGO_STATE_CHANGED", "Gönderinin durumu değişti. Yeniden yükleyin.");` |
-| `KARGONOMI_BUYER_ADDRESS` | `GIBFramework/Services/Cargo/KargonomiClient.cs:L165` | 1 | `throw new ValidationFailedException("KARGONOMI_BUYER_ADDRESS", "Kargonomi için alıcı açık adresi en az 10 kara` |
-| `KARGONOMI_BUYER_NAME` | `GIBFramework/Services/Cargo/KargonomiClient.cs:L155` | 1 | `throw new ValidationFailedException("KARGONOMI_BUYER_NAME", "Kargonomi için alıcı adı en az 5 karakter olmalıd` |
-| `KARGONOMI_BUYER_PHONE` | `GIBFramework/Services/Cargo/KargonomiClient.cs:L159` | 1 | `throw new ValidationFailedException("KARGONOMI_BUYER_PHONE", "Kargonomi için alıcı telefonu geçerli 10 haneli ` |
-| `KARGONOMI_INVALID_STATE` | `GIBFramework/Services/Cargo/KargonomiClient.cs:L120` | 1 | `throw new ValidationFailedException("KARGONOMI_INVALID_STATE", $"Kargonomi API üzerinde '{cityName}' ili eşleş` |
-| `KARGONOMI_NOT_CONFIGURED` | `GIBFramework/Services/Cargo/CargoService.cs:L391` | 1 | `throw new ValidationFailedException("KARGONOMI_NOT_CONFIGURED",` |
-| `KARGONOMI_TOKEN_MISSING` | `GIBFramework/Services/Cargo/KargonomiClient.cs:L151` | 1 | `?? throw new ValidationFailedException("KARGONOMI_TOKEN_MISSING", "Kargonomi API anahtarı yapılandırılmamış.",` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-entegrasyon"></a>
-
-### Entegrasyon (7)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `INTEGRATION_INVALID` | `GIBFramework/Services/Integrations/IntegrationService.cs:L1022` | 1 | `throw new ValidationFailedException("INTEGRATION_INVALID", "Entegrasyon kaydedilemedi.", errors);` |
-| `INTEGRATION_KIND` | `GIBFramework/Services/Integrations/IntegrationService.cs:L110` | 1 | `throw new ValidationFailedException("INTEGRATION_KIND", "Entegrasyon türü değiştirilemez.", []);` |
-| `INTEGRATION_LEGACY_ORDER` | `GIBFramework/Services/Integrations/IntegrationService.cs:L498` | 1 | `throw new ConflictException("INTEGRATION_LEGACY_ORDER", "Eski sipariş eşleştirmesi doğrulanamadı.");` |
-| `INTEGRATION_NOT_MARKETPLACE` | `GIBFramework/Services/Integrations/IntegrationService.cs:L353` | 1 | `throw new ValidationFailedException("INTEGRATION_NOT_MARKETPLACE", "Bu entegrasyon sipariş çekmez; siparişler ` |
-| `INTEGRATION_NO_WEBHOOK` | `GIBFramework/Services/Integrations/IntegrationService.cs:L181` | 1 | `throw new ValidationFailedException("INTEGRATION_NO_WEBHOOK", "Deneme için önce bildirim adresi (webhook URL) ` |
-| `INTEGRATION_ORDER_LINK` | `GIBFramework/DAL/Messaging/MessagingRepositories.cs:L388` | 1 | `throw new ConflictException("INTEGRATION_ORDER_LINK", "Sipariş başka bir fatura ile eşleştirilmiş.");` |
-| `INTEGRATION_TOTAL_MISMATCH` | `GIBFramework/Services/Invoices/InvoiceService.cs:L112` | 1 | `throw new ValidationFailedException("INTEGRATION_TOTAL_MISMATCH", "Kaynak toplamı ile hesaplanan fatura toplam` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-mevzuat"></a>
-
-### Mevzuat Kuralları ve Vergi Daireleri (20)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `EFFECTIVE_PERIOD_INVALID` | `GIBFramework/Base/EffectivePeriod.cs:L9` | 1 | `throw new DomainException("EFFECTIVE_PERIOD_INVALID", $"Bitiş tarihi ({end:yyyy-MM-dd}) başlangıçtan ({from:yy` |
-| `RULE_ALREADY_APPROVED` | `GIBFramework/Services/Compliance/RuleReviewStore.cs:L106` | 2 | `throw new ValidationFailedException("RULE_ALREADY_APPROVED", "Kural zaten onaylı. Yeniden incelemek için önce ` |
-| `RULE_APPROVED` | `GIBFramework/Controllers/ComplianceController.cs:L68` | 1 | `await audit.AppendActorAsync(Guid.Empty, new AuditEntry("RULE_APPROVED", "LegalRule", rule.VersionTag,` |
-| `RULE_FOUR_EYES` | `GIBFramework/Services/Compliance/RuleReviewStore.cs:L124` | 1 | `throw new ValidationFailedException("RULE_FOUR_EYES", "Dört göz ilkesi: kuralı inceleyen kişi aynı kuralı onay` |
-| `RULE_NOT_REVIEWED` | `GIBFramework/Services/Compliance/RuleReviewStore.cs:L120` | 1 | `throw new ValidationFailedException("RULE_NOT_REVIEWED", "Kural önce incelenmelidir (inceleme yoksa veya kural` |
-| `RULE_NO_PANEL_REVIEW` | `GIBFramework/Services/Compliance/RuleReviewStore.cs:L137` | 1 | `throw new ValidationFailedException("RULE_NO_PANEL_REVIEW", "Bu kural için panelden verilmiş bir inceleme veya` |
-| `RULE_PACKAGE_APPROVED` | `GIBFramework/Services/Compliance/RuleReviewStore.cs:L147` | 1 | `throw new ValidationFailedException("RULE_PACKAGE_APPROVED", "Kural, onaylı kural paketinde zaten onaylı.", []` |
-| `RULE_RETIRED` | `GIBFramework/Services/Compliance/RuleReviewStore.cs:L145` | 1 | `throw new ValidationFailedException("RULE_RETIRED", "Geri çekilmiş kural onaylanamaz.", []);` |
-| `RULE_REVIEWED` | `GIBFramework/Controllers/ComplianceController.cs:L58` | 1 | `await audit.AppendActorAsync(Guid.Empty, new AuditEntry("RULE_REVIEWED", "LegalRule", rule.VersionTag, Data: n` |
-| `RULE_REVIEW_REVOKED` | `GIBFramework/Controllers/ComplianceController.cs:L79` | 1 | `await audit.AppendActorAsync(Guid.Empty, new AuditEntry("RULE_REVIEW_REVOKED", "LegalRule", rule.VersionTag), ` |
-| `SNAPSHOT_DIFF` | `GIBFramework/Services/TaxOffices/TaxOfficeImportService.cs:L83` | 1 | `throw new ConflictException("SNAPSHOT_DIFF", "Yürürlük tarihindeki fark onaylanan liste ile eşleşmiyor.");` |
-| `SNAPSHOT_FOUR_EYES` | `GIBFramework/Models/TaxOffices/TaxOfficeSourceSnapshot.cs:L108` | 1 | `throw new DomainException("SNAPSHOT_FOUR_EYES", "Snapshot'ı içe aktaran kullanıcı onaylayamaz.");` |
-| `SNAPSHOT_NOT_APPROVED` | `GIBFramework/Models/TaxOffices/TaxOfficeCatalog.cs:L49` | 1 | `throw new DomainException("SNAPSHOT_NOT_APPROVED", "Yalnızca onaylanmış snapshot uygulanabilir.");` |
-| `SNAPSHOT_ORDER` | `GIBFramework/DAL/TaxOffices/TaxOfficeRepository.cs:L111` | 1 | `throw new ConflictException("SNAPSHOT_ORDER", "Son onaylı sürüm veya yürürlük tarihi değişti.");` |
-| `SNAPSHOT_STALE` | `GIBFramework/Services/TaxOffices/TaxOfficeImportService.cs:L80` | 1 | `throw new ConflictException("SNAPSHOT_STALE", "Başlangıç listesi değişti. Verileri yeniden içe aktarın.");` |
-| `SNAPSHOT_STATE` | `GIBFramework/DAL/TaxOffices/TaxOfficeRepository.cs:L123` | 1 | `throw new ConflictException("SNAPSHOT_STATE", "Snapshot onay için uygun durumda değil (başka bir işlem tarafın` |
-| `SNAPSHOT_STATUS` | `GIBFramework/Models/TaxOffices/TaxOfficeSourceSnapshot.cs:L126` | 1 | `throw new DomainException("SNAPSHOT_STATUS", $"Snapshot durumu {ValidationStatus}; beklenen {expected}.");` |
-| `TAX_OFFICE_BACKDATED` | `GIBFramework/Models/TaxOffices/TaxOfficeCatalog.cs:L69` | 1 | `throw new DomainException("TAX_OFFICE_BACKDATED", $"{change.GibCode}: yeni versiyon mevcut versiyondan ({curre` |
-| `TAX_OFFICE_DUPLICATE` | `GIBFramework/Models/TaxOffices/TaxOfficeCatalog.cs:L78` | 1 | `throw new DomainException("TAX_OFFICE_DUPLICATE", $"{change.GibCode} zaten aktif.");` |
-| `TAX_OFFICE_UNKNOWN` | `GIBFramework/Models/TaxOffices/TaxOfficeCatalog.cs:L64` | 1 | `throw new DomainException("TAX_OFFICE_UNKNOWN", $"{change.GibCode} için açık versiyon yok; fark bu katalog dur` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-mesaj"></a>
-
-### Mesajlaşma, Şablon ve Duyuru (8)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `ANNOUNCEMENT_INVALID` | `GIBFramework/Controllers/AnnouncementsController.cs:L101` | 1 | `throw new ValidationFailedException("ANNOUNCEMENT_INVALID", "Duyuru geçersiz.", errors);` |
-| `INVALID_URL` | `GIBFramework/Services/Messaging/NetgsmClient.cs:L235` | 1 | `throw new NetgsmException("INVALID_URL", "Netgsm adresi HTTPS kullanmalıdır.");` |
-| `MESSAGING_INVALID` | `GIBFramework/Services/Messaging/MessagingSettingsService.cs:L572` | 1 | `throw new ValidationFailedException("MESSAGING_INVALID", "Ayarlar kaydedilemedi.", errors);` |
-| `MESSAGING_TEST` | `GIBFramework/Controllers/MessagingControllers.cs:L50` | 1 | `throw new ValidationFailedException("MESSAGING_TEST", "Deneme mesajı oluşturulamadı.", result.Skipped);` |
-| `NETGSM_NOT_CONFIGURED` | `GIBFramework/Controllers/MessagingControllers.cs:L65` | 2 | `?? throw new ValidationFailedException("NETGSM_NOT_CONFIGURED", "Önce Netgsm abone numarası ve şifresini kayde` |
-| `SEND_CHANNEL` | `GIBFramework/Controllers/IntegrationControllers.cs:L168` | 1 | `throw new ValidationFailedException("SEND_CHANNEL", "En az bir gönderim kanalı seçin.", []);` |
-| `TEMPLATE_CHANNEL` | `GIBFramework/Services/Messaging/MessagingSettingsService.cs:L334` | 1 | `throw new ValidationFailedException("TEMPLATE_CHANNEL", "Bu şablon bu kanalı desteklemiyor.", []);` |
-| `TEMPLATE_LIMIT` | `GIBFramework/Services/Messaging/MessagingSettingsService.cs:L425` | 1 | `throw new ValidationFailedException("TEMPLATE_LIMIT", "En fazla 100 özel şablon oluşturulabilir.", []);` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-yedek"></a>
-
-### Yedekleme ve Geri Yükleme (19)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `BACKUP_ARCHIVE_TOO_MANY_ENTRIES` | `GIBFramework/Services/Backup/BackupService.cs:L616` | 1 | `throw new ValidationFailedException("BACKUP_ARCHIVE_TOO_MANY_ENTRIES", $"Yedek arşivi izin verilen dosya sınır` |
-| `BACKUP_CONFIG_INVALID` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs:L726` | 1 | `string.IsNullOrWhiteSpace(value) ? throw new ValidationFailedException("BACKUP_CONFIG_INVALID", message, []) :` |
-| `BACKUP_CRLF_REJECTED` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs:L675` | 1 | `throw new ValidationFailedException("BACKUP_CRLF_REJECTED", "FTP komutunda geçersiz kontrol karakteri.", []);` |
-| `BACKUP_DECRYPT_FAILED` | `GIBFramework/Services/Backup/BackupService.cs:L317` | 1 | `throw new ValidationFailedException("BACKUP_DECRYPT_FAILED", "Yedek şifresi çözülemedi; şifreleme parolasını k` |
-| `BACKUP_EMPTY` | `GIBFramework/Services/Backup/BackupService.cs:L180` | 1 | `throw new ValidationFailedException("BACKUP_EMPTY", "Yedek içeriği boş.", []);` |
-| `BACKUP_ENDPOINT` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs:L288` | 2 | `_ => throw new ValidationFailedException("BACKUP_ENDPOINT", $"{BackupProviderCatalog.LabelOf(p)} için Endpoint` |
-| `BACKUP_INTEGRITY_FAILED` | `GIBFramework/Services/Backup/BackupService.cs:L251` | 1 | `throw new ValidationFailedException("BACKUP_INTEGRITY_FAILED", "Yedek arşivi bütünlük doğrulaması (SHA-256) ba` |
-| `BACKUP_KEY_INVALID` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs:L108` | 1 | `throw new ValidationFailedException("BACKUP_KEY_INVALID", "Yedek dosya anahtarı güvensiz karakterler içeriyor.` |
-| `BACKUP_MANIFEST_INVALID` | `GIBFramework/Services/Backup/BackupService.cs:L638` | 2 | `throw new ValidationFailedException("BACKUP_MANIFEST_INVALID", "Yedek arşivi manifest.json şeması geçersiz.", ` |
-| `BACKUP_MANIFEST_MISSING` | `GIBFramework/Services/Backup/BackupService.cs:L620` | 1 | `throw new ValidationFailedException("BACKUP_MANIFEST_MISSING", "Geçersiz yedek arşivi: manifest.json bulunamad` |
-| `BACKUP_NAME` | `GIBFramework/Services/Backup/BackupService.cs:L40` | 1 | `throw new ValidationFailedException("BACKUP_NAME", "Yedek profili adı zorunludur.", []);` |
-| `BACKUP_NO_TABLES` | `GIBFramework/Services/Backup/BackupService.cs:L178` | 1 | `throw new ValidationFailedException("BACKUP_NO_TABLES", "Veritabanı yedeğinde tablo bulunamadı.", []);` |
-| `BACKUP_PATH_TRAVERSAL` | `GIBFramework/Services/Backup/BackupService.cs:L626` | 2 | `throw new ValidationFailedException("BACKUP_PATH_TRAVERSAL", $"Güvenli olmayan arşiv yolu reddedildi: {entry.F` |
-| `BACKUP_SCHEDULE` | `GIBFramework/Services/Backup/BackupService.cs:L44` | 1 | `throw new ValidationFailedException("BACKUP_SCHEDULE", "Desteklenmeyen yedekleme aralığı.", []);` |
-| `BACKUP_SCOPE` | `GIBFramework/Services/Backup/BackupService.cs:L150` | 1 | `throw new ValidationFailedException("BACKUP_SCOPE", "Seçilen kapsamda yedeklenecek kaynak yok.", []);` |
-| `BACKUP_SSRF_BLOCKED` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs:L686` | 1 | `throw new ValidationFailedException("BACKUP_SSRF_BLOCKED", "Bulut metadata adresine yedekleme hedefi tanımlana` |
-| `BACKUP_ZIP_BOMB_LIMIT` | `GIBFramework/Services/Backup/BackupService.cs:L630` | 1 | `throw new ValidationFailedException("BACKUP_ZIP_BOMB_LIMIT", "Yedek arşivinin açılmış toplam boyutu güvenlik s` |
-| `RESTORE_MERGE_CONFIRMATION` | `GIBFramework/Services/Backup/BackupService.cs:L292` | 1 | `throw new ValidationFailedException("RESTORE_MERGE_CONFIRMATION",` |
-| `RESTORE_SCOPE` | `GIBFramework/Services/Backup/BackupService.cs:L290` | 1 | `throw new ValidationFailedException("RESTORE_SCOPE", "Geçersiz geri yükleme kapsamı.", []);` |
-
-[↑ Gruplar](#bolum-4)
-
-<a id="kod-sistem"></a>
-
-### Sistem, Ayarlar ve Dışa Aktarım (15)
-
-| Çalışma Zamanı Kodu | Birincil Konum | Kullanım Sayısı | Örnek Bağlam |
-|---|---|---:|---|
-| `DATABASE_NOT_READY` | `GIBFramework/Program.cs:L216` | 1 | `await context.Response.WriteAsJsonAsync(new { code = "DATABASE_NOT_READY", title = "Veritabanı başlangıç işlem` |
-| `DATE_RANGE` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs:L485` | 2 | `throw new ValidationFailedException("DATE_RANGE", "Bitiş tarihi başlangıç tarihinden önce olamaz.", []);` |
-| `EXPORT_CHANGED` | `GIBFramework/Controllers/InvoicesController.cs:L226` | 2 | `throw new ConflictException("EXPORT_CHANGED", "Liste değişti. Dışa aktarımı yineleyin.");` |
-| `EXPORT_LIMIT` | `GIBFramework/Services/Documents/ExportService.cs:L15` | 1 | `throw new ValidationFailedException("EXPORT_LIMIT", $"Dışa aktarım {RowLimit} satırla sınırlı. Filtreyi daralt` |
-| `INTERNAL_ERROR` | `GIBFramework/Middleware/ExceptionHandlingMiddleware.cs:L20` | 1 | `_ => (StatusCodes.Status500InternalServerError, "INTERNAL_ERROR", []),` |
-| `INVALID_HTTP_REQUEST` | `GIBFramework/Middleware/ExceptionHandlingMiddleware.cs:L18` | 1 | `BadHttpRequestException b => (b.StatusCode, "INVALID_HTTP_REQUEST", []),` |
-| `LOGO_EMPTY` | `GIBFramework/Controllers/MessagingControllers.cs:L223` | 1 | `throw new ValidationFailedException("LOGO_EMPTY", "Bir görsel dosyası seçin.", []);` |
-| `LOGO_SIZE` | `GIBFramework/Controllers/MessagingControllers.cs:L228` | 1 | `throw new ValidationFailedException("LOGO_SIZE", "Logo en fazla 512 KB olabilir.", []);` |
-| `LOGO_TYPE` | `GIBFramework/Controllers/MessagingControllers.cs:L234` | 1 | `var type = Sniff(data) ?? throw new ValidationFailedException("LOGO_TYPE", "Yalnızca PNG, JPEG veya WebP yükle` |
-| `NOT_FOUND` | `GIBFramework/Middleware/ExceptionHandlingMiddleware.cs:L13` | 1 | `NotFoundException => (StatusCodes.Status404NotFound, "NOT_FOUND", []),` |
-| `OPERATION_IN_PROGRESS` | `GIBFramework/DAL/SqlConnectionFactory.cs:L41` | 1 | `throw new ConflictException("OPERATION_IN_PROGRESS", "Bu kayıt için başka bir işlem devam ediyor.");` |
-| `PROVIDER_UNAVAILABLE` | `GIBFramework/Middleware/ExceptionHandlingMiddleware.cs:L16` | 1 | `ProviderUnavailableException => (StatusCodes.Status503ServiceUnavailable, "PROVIDER_UNAVAILABLE", []),` |
-| `SETTINGS_INVALID` | `GIBFramework/Controllers/CatalogControllers.cs:L251` | 1 | `throw new ValidationFailedException("SETTINGS_INVALID", "Ayarlar kaydedilemedi.", errors);` |
-| `SYSTEM_SETTINGS_INVALID` | `GIBFramework/Infrastructure/AppSettingsSync.cs:L361` | 1 | `throw new ValidationFailedException("SYSTEM_SETTINGS_INVALID", "Sistem ayarları kaydedilemedi.", errors);` |
-| `ZIP_LIMIT` | `GIBFramework/Controllers/DocumentsArchiveController.cs:L104` | 1 | `throw new ValidationFailedException("ZIP_LIMIT", "ZIP en fazla 100 giden belge içerebilir. Filtreyi daraltın."` |
-
-[↑ Gruplar](#bolum-4)

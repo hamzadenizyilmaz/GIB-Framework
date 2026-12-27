@@ -111,6 +111,7 @@ function EmailForm() {
           </div>
         )}>
           <ErrorAlert error={saveError} />
+          {data.platformSmtpAvailable && !(data.smtp.enabled && data.smtp.host) && <div className="alert alert-info small">Firmanıza ait açık bir SMTP ayarı yok; iletiler sunucunun ortak e-posta hesabından gönderilir.</div>}
           <div className="d-flex flex-wrap gap-2 mb-3">
             {PRESETS.map(([label, p]) => (
               <button key={label} type="button" className="btn btn-sm btn-outline-secondary btn-pill" onClick={() => setForm((f) => ({ ...f, ...p }))}>{label}</button>
@@ -204,6 +205,7 @@ function SmsForm() {
           </div>
         )}>
           <ErrorAlert error={saveError} />
+          {data.platformSmsAvailable && !(data.sms.enabled && data.sms.userCode && data.sms.hasPassword) && <div className="alert alert-info small">Firmanıza ait açık bir Netgsm ayarı yok; SMS’ler sunucunun ortak hesabından gönderilir.</div>}
           <div className="row g-3">
             <div className="col-md-6">
               <label className="form-label" htmlFor="uc">Abone numarası (kullanıcı adı)</label>
@@ -668,7 +670,7 @@ function MessageLog() {
           </div>
         </div>
       </Card>
-      <Card bodyClass="" title="Gönderimler" icon="list-ul" actions={<BusyButton className="btn btn-sm btn-outline-secondary" onClick={async () => { await reload(); await reloadStats(); }}><i className="bi bi-arrow-clockwise" /></BusyButton>}>
+      <Card bodyClass="" title="Gönderimler" icon="list-ul" actions={<BusyButton title="Yenile" className="btn btn-sm btn-outline-secondary" onClick={async () => { await reload(); await reloadStats(); }}><i className="bi bi-arrow-clockwise" /></BusyButton>}>
         {loading ? <div className="px-3"><Spinner /></div> : data?.length ? (
           <div className="table-responsive">
             <table className="table table-hover align-middle mb-0 table-click">

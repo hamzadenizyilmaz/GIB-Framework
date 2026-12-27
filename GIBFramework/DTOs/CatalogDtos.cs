@@ -5,6 +5,9 @@ namespace GIBFramework.DTOs;
 
 public sealed record CustomerRequest
 {
+    /// <summary>Düzenlenen kaydın okunduğu andaki UpdatedAt değeri; kayıt bu arada değiştiyse güncelleme reddedilir.</summary>
+    public DateTimeOffset? ExpectedUpdatedAt { get; init; }
+
     [Required, RegularExpression("^[0-9]{10,11}$", ErrorMessage = "VKN 10, TCKN 11 haneli olmalıdır.")]
     public string TaxId { get; init; } = string.Empty;
 
@@ -62,6 +65,9 @@ public sealed record CustomerRequest
 
 public sealed record ProductRequest
 {
+    /// <summary>Düzenlenen kaydın okunduğu andaki UpdatedAt değeri; kayıt bu arada değiştiyse güncelleme reddedilir.</summary>
+    public DateTimeOffset? ExpectedUpdatedAt { get; init; }
+
     [StringLength(50)]
     public string? Code { get; init; }
 
@@ -180,4 +186,7 @@ public sealed record UpdateCompanyRequest
 
     [Required, RegularExpression("^[A-Z0-9]{3}$")]
     public string EArsivPrefix { get; init; } = "EAR";
+
+    [RegularExpression("^[A-Z0-9]{3}$")]
+    public string? EArsivInternetPrefix { get; init; }
 }

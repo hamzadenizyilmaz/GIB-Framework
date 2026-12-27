@@ -24,7 +24,7 @@ public sealed class SqlConnectionFactory
     public Task<SqlConnection> OpenSystemAsync(CancellationToken cancellationToken) =>
         OpenCoreAsync(null, system: true, cancellationToken);
 
-    public async Task<IAsyncDisposable> AcquireTenantLockAsync(Guid tenantId, string resource, CancellationToken ct)
+    public async Task<IAsyncDisposable> AcquireTenantLockAsync(Guid tenantId, string resource, CancellationToken ct, int waitMilliseconds = 0)
     {
         var connection = await OpenForTenantAsync(tenantId, ct);
         var name = $"{tenantId:N}:{resource}";
@@ -33,10 +33,10 @@ public sealed class SqlConnectionFactory
             await using var cmd = connection.Command("""
                 DECLARE @result int;
                 EXEC @result = sys.sp_getapplock @Resource = @name, @LockMode = 'Exclusive',
-                    @LockOwner = 'Session', @LockTimeout = 0;
+                    @LockOwner = 'Session', @LockTimeout = @wait;
                 SELECT @result;
                 """);
-            if (await cmd.With("@name", name).ExecuteScalarAsync(ct) is not int result || result < 0)
+            if (await cmd.With("@name", name).With("@wait", waitMilliseconds).ExecuteScalarAsync(ct) is not int result || result < 0)
             {
                 throw new ConflictException("OPERATION_IN_PROGRESS", "Bu kayıt için başka bir işlem devam ediyor.");
             }

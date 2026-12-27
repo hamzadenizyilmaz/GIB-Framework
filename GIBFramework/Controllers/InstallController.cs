@@ -56,8 +56,10 @@ public sealed class InstallController(InstallOptions options, DatabaseInitializa
         if (!TaxIdentifier.TryParse(request.Company.Profile.TaxId, out _, out var taxError))
             return Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: taxError.Message);
 
-        if (request.Company.EFaturaPrefix == "TSL" || request.Company.EArsivPrefix == "TSL" || request.Company.EFaturaPrefix == request.Company.EArsivPrefix)
-            return Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: "e-Fatura ve e-Arşiv serileri farklı olmalı ve TSL kullanılamaz.");
+        var efPrefix = (request.Company.EFaturaPrefix ?? string.Empty).Trim().ToUpperInvariant();
+        var eaPrefix = (request.Company.EArsivPrefix ?? string.Empty).Trim().ToUpperInvariant();
+        if (efPrefix is "TSL" or "GIB" || eaPrefix is "TSL" or "GIB" || efPrefix == eaPrefix)
+            return Problem(statusCode: StatusCodes.Status422UnprocessableEntity, title: "e-Fatura ve e-Arşiv serileri farklı olmalı; TSL ve GİB Portal'a ayrılan GIB birim kodu kullanılamaz.");
 
         if (!await bootstrap.TryCreateAsync(userCode, request.Password, mustChangePassword: false, ct,
             request.Company.ToTenant(clock.UtcNow), ownerCode, request.OwnerPassword))

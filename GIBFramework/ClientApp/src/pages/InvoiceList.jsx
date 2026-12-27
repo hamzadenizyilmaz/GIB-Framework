@@ -168,7 +168,7 @@ function InvoiceResults({ initialQuery, initialStatus, initialOutgoingOnly, init
                       <tr key={i.id}>
                         <td className="mono" data-label="Belge no">
                           <Link to={`/invoices/${i.id}`}>{i.documentNumber || i.draftNumber || 'Faturayı aç'}</Link>
-                          {i.issuanceChannel === 'GibPortal' && <i className="bi bi-bank ms-1 text-warning" title="GİB e-Arşiv Portal" />}
+                          {i.issuanceChannel === 'GibPortal' && <i className="bi bi-bank ms-1 text-warning" title="GİB Portal" />}
                         </td>
                         <td data-label="Tarih">{fmtDate(i.issueDate)}</td>
                         <td data-label="Tür">

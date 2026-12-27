@@ -1,3 +1,4 @@
+using GIBFramework.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using GIBFramework.DTOs;
@@ -123,7 +124,7 @@ public sealed class CargoController(CargoService cargo, IAuditTrail audit, ITena
         var body = await sr.ReadToEndAsync(ct);
         var token = Request.Headers["X-Kargonomi-Token"].FirstOrDefault() ?? Request.Headers["X-Webhook-Token"].FirstOrDefault();
         var ok = await cargo.HandleWebhookAsync(tenantId, token, body, ct);
-        return ok ? Ok(new { accepted = true }) : Unauthorized(new { code = "WEBHOOK_INVALID_SECRET" });
+        return ok ? Ok(new { accepted = true }) : ApiProblem.Result(HttpContext, StatusCodes.Status401Unauthorized, "WEBHOOK_INVALID_SECRET", "Webhook gizli anahtarı doğrulanamadı.");
     }
 
     public sealed record AdvanceStatusRequest(string Status, string Location, string Description);

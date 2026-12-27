@@ -22,7 +22,8 @@ public sealed class InvoicesController(
     IAuditTrail audit,
     IAuthorizationService authorization,
     ITenantContext context,
-    WorkflowOptions workflow) : ControllerBase
+    WorkflowOptions workflow,
+    Services.Auth.DemoOptions demo) : ControllerBase
 {
     private bool Mask => !Policies.Map[Policies.InvoiceFullDocument].Any(User.IsInRole);
 
@@ -55,6 +56,7 @@ public sealed class InvoicesController(
             if (ord.InvoiceId is not null)
                 throw new ConflictException("ORDER_ALREADY_INVOICED", $"Seçilen sipariş zaten faturalanmış ({ord.InvoiceId}).");
             draft.OrderNumber ??= ord.OrderNumber;
+            if (draft.OrderNumber == ord.OrderNumber) draft.OrderDate = DateOnly.FromDateTime(TurkeyTime.ToTurkey(ord.OrderedAt).DateTime);
             if (ord.CargoShipmentId is { } csId && draft.CargoShipmentId is null)
             {
                 try
@@ -141,7 +143,7 @@ public sealed class InvoicesController(
             }
         }
 
-        var updated = await service.UpdateDraftAsync(id, draft, ct, new CustomerCardOptions(request.SaveCustomer, request.CustomerIsEFaturaRegistered), request.DespatchRequired.HasValue);
+        var updated = await service.UpdateDraftAsync(id, draft, ct, new CustomerCardOptions(request.SaveCustomer, request.CustomerIsEFaturaRegistered), request.DespatchRequired.HasValue, request.ExpectedUpdatedAt);
         return Ok(ToView(updated));
     }
 
@@ -287,9 +289,20 @@ public sealed class InvoicesController(
         };
         if (policy is null) return NotFound();
         if (!(await authorization.AuthorizeAsync(User, policy)).Succeeded) return Forbid();
-        var excludeSelf = task == "approve" && workflow.RequireMakerChecker && !context.Roles.Any(workflow.SelfApprovalRoles.Contains);
+        var excludeSelf = task == "approve" && workflow.RequireMakerChecker && !demo.IsVisitorTenant(context.TenantId) && !context.Roles.Any(workflow.SelfApprovalRoles.Contains);
         var actor = task == "draft" || excludeSelf ? context.RequireUser() : null;
         return MaskPage(await service.ListAsync(new InvoiceQuery(null, null, null, null, Math.Clamp(take, 1, 100), skip, Task: task, Actor: actor), ct));
+    }
+
+    /// <summary>Taslağın tutarlarını ve vergi sorunlarını döndürür; hiçbir kayıt oluşturmaz.</summary>
+    [HttpPost("calculate")]
+    [Authorize(Policy = Policies.InvoiceCreate)]
+    public ActionResult<InvoiceCalculation> Calculate([FromBody] CalculateInvoiceRequest request, [FromServices] Services.Tax.TaxEngine taxes, [FromServices] IClock clock)
+    {
+        var draft = new CreateInvoiceRequest { TypeCode = request.TypeCode, Currency = request.Currency, ExchangeRate = request.ExchangeRate, Lines = request.Lines }.ToDraft();
+        draft.IssueDate = clock.TurkeyToday;
+        var issues = taxes.Calculate(draft);
+        return new InvoiceCalculation(draft.Totals, draft.Lines, [.. issues.Select(i => $"{i.Code}: {i.Message}")]);
     }
 
     [HttpGet("{id:guid}/decision")]
@@ -344,6 +357,36 @@ public sealed class InvoicesController(
     [Authorize(Policy = Policies.InvoiceCancel)]
     public async Task<InvoiceView> Objection(Guid id, [FromBody] ObjectionRequest request, CancellationToken ct) =>
         (await service.ObjectAsync(id, request.Method, request.ReferenceNumber, request.NotificationDate, request.Reason, ct)).ToView(Mask);
+
+    /// <summary>Resmî GİB portalında elle düzenlenip imzalanan belgenin XML/ZIP dosyasını onaylı faturaya bağlar.</summary>
+    [HttpPost("{id:guid}/portal-document")]
+    [Authorize(Policy = Policies.GibPortal, AuthenticationSchemes = "Bearer")]
+    [RequestSizeLimit(PortalDocumentImportService.MaxUploadBytes + 64 * 1024)]
+    public async Task<InvoiceView> ImportPortalDocument(Guid id, IFormFile file, [FromServices] PortalDocumentImportService importer, CancellationToken ct)
+    {
+        if (file is null || file.Length is 0 or > PortalDocumentImportService.MaxUploadBytes)
+        {
+            throw new ValidationFailedException("INCOMING_SIZE", "Dosya boş veya 10 MB sınırını aşıyor.", []);
+        }
+
+        using var buffer = new MemoryStream((int)file.Length);
+        await file.CopyToAsync(buffer, ct);
+        return (await importer.ImportAsync(id, buffer.ToArray(), ct)).ToView(Mask);
+    }
+
+    /// <summary>Önceki sürümde portalda açılmış, imzalanmamış taslak bağını kaldırır. Portaldaki taslağa dokunmaz.</summary>
+    [HttpPost("{id:guid}/portal-document/release")]
+    [Authorize(Policy = Policies.GibPortal, AuthenticationSchemes = "Bearer")]
+    public async Task<InvoiceView> ReleasePortalDraft(Guid id, [FromBody] ReasonRequest request, CancellationToken ct)
+    {
+        var invoice = await service.GetAsync(id, ct);
+        if (invoice.IssuanceChannel != IssuanceChannel.GibPortal || invoice.PortalApprovalPending || invoice.PortalSignatureRequested)
+        {
+            throw new ConflictException("GIB_PORTAL_RECONCILIATION", "Bu belge portalda imzalanmış olabilir. Portaldan imzalı XML'i indirip içe aktarın.");
+        }
+
+        return (await service.AbortExternalIssuanceAsync(id, request.Reason, ct)).ToView(Mask);
+    }
 
     [HttpGet("{id:guid}/ubl")]
     [Authorize(Policy = Policies.InvoiceFullDocument)]

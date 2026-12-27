@@ -1,3 +1,4 @@
+using GIBFramework.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -29,6 +30,17 @@ public sealed class AuthController(AuthService auth) : ControllerBase
         };
     }
 
+    /// <summary>Giriş ekranı tanıtım düğmesini buna göre gösterir.</summary>
+    [HttpGet("demo")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Demo(CancellationToken ct) => Ok(new { enabled = await auth.VisitorLoginAvailableAsync(ct) });
+
+    [HttpPost("demo")]
+    [AllowAnonymous]
+    [EnableRateLimiting(LoginRateLimitPolicy)]
+    public async Task<IActionResult> DemoLogin(CancellationToken ct) =>
+        LoginSuccess(await auth.LoginVisitorAsync(HttpContext.Connection.RemoteIpAddress, ct));
+
     private IActionResult LoginSuccess(LoginResult result)
     {
         var token = result.Token!;
@@ -55,8 +67,9 @@ public sealed class AuthController(AuthService auth) : ControllerBase
         [FromServices] IAuthorizationService authorization,
         [FromServices] ITenantContext tenant,
         [FromServices] WorkflowOptions workflow,
+        [FromServices] DemoOptions demo,
         [FromServices] Infrastructure.Providers.ProviderRegistry providers,
-        [FromServices] GibPortalOptions portal,
+        [FromServices] Infrastructure.GibPortal.PortalAutomationPolicy portal,
         [FromServices] SecurityPolicyService securityPolicies)
     {
         var granted = new List<string>();
@@ -79,12 +92,12 @@ public sealed class AuthController(AuthService auth) : ControllerBase
             [.. User.FindAll(GibFrameworkClaims.Role).Select(c => c.Value)],
             granted,
             User.HasClaim(TokenService.PasswordChangeClaim, "true"),
-            workflow.RequireMakerChecker,
+            workflow.RequireMakerChecker && !demo.IsVisitorTenant(tenant.TenantId),
             [.. workflow.SelfApprovalRoles.Distinct(StringComparer.Ordinal)],
             await Middleware.PasswordChangeMiddleware.MfaMissingAsync(HttpContext, securityPolicies),
             idle,
             providers.IntegratorAvailable,
-            portal.Enabled));
+            portal.Allowed));
     }
 
     [HttpPost("change-password")]
@@ -97,8 +110,16 @@ public sealed class AuthController(AuthService auth) : ControllerBase
 
     [HttpPost("logout")]
     [Authorize(AuthenticationSchemes = "Bearer")]
-    public async Task<IActionResult> Logout(CancellationToken ct)
+    public async Task<IActionResult> Logout(
+        [FromServices] Services.Signing.WebSigningSessionStore signingSessions,
+        [FromServices] ITenantContext tenantContext,
+        CancellationToken ct)
     {
+        if (!string.IsNullOrWhiteSpace(tenantContext.UserId))
+        {
+            signingSessions.DisconnectUser(tenantContext.UserId);
+        }
+
         await auth.LogoutEverywhereAsync(ct);
         if (Request.Headers[PanelHeader].ToString() == "1")
             Response.Cookies.Delete(PanelCookie, PanelCookieOptions());
@@ -121,12 +142,7 @@ public sealed class AuthController(AuthService auth) : ControllerBase
         return NoContent();
     }
 
-    private ObjectResult Problem(int status, string code, string title)
-    {
-        var problem = new ProblemDetails { Status = status, Title = title, Type = $"https://gibframework.local/errors/{code}" };
-        problem.Extensions["code"] = code;
-        return StatusCode(status, problem);
-    }
+    private ObjectResult Problem(int status, string code, string title) => ApiProblem.Result(HttpContext, status, code, title);
 }
 
 [ApiController]

@@ -284,6 +284,7 @@ function NumberingPage() {
   const series = [
     ['e-Fatura', t.eFaturaPrefix],
     ['e-Arşiv', t.eArsivPrefix],
+    ...(t.eArsivInternetPrefix ? [['e-Arşiv (internet satışı)', t.eArsivInternetPrefix]] : []),
     ['Taslak', 'TSL'],
   ];
   const year = new Date().getFullYear();

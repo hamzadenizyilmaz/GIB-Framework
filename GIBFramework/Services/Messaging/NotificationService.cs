@@ -32,6 +32,7 @@ public sealed partial class NotificationService(
     MessageRepository messages,
     Infrastructure.Background.WorkerWakeup wakeup,
     AppOptions app,
+    Auth.DemoOptions demo,
     IClock clock,
     ILogger<NotificationService> logger)
 {
@@ -43,7 +44,7 @@ public sealed partial class NotificationService(
         {
             return await NotifyAsync(request, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             Log.NotifyFailed(logger, request.TemplateKey, ex);
             return new NotificationResult(0, [ex.Message]);
@@ -53,6 +54,12 @@ public sealed partial class NotificationService(
     public async Task<NotificationResult> NotifyAsync(NotificationRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (demo.IsVisitorTenant(request.TenantId))
+        {
+            // Tanıtım firması herkese açıktır; ziyaretçi platformun hesabıyla kimseye mesaj gönderemez.
+            return new NotificationResult(0, ["Tanıtım firmasından e-posta ve SMS gönderilmez."]);
+        }
+
         var config = await settings.GetAsync(request.TenantId, ct);
         var def = TemplateCatalog.Find(request.TemplateKey)
             ?? (request.TemplateKey.StartsWith(TemplateCatalog.CustomPrefix, StringComparison.Ordinal)

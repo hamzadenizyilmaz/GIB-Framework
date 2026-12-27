@@ -1,9 +1,10 @@
-# GIB Framework 7.5.0 kurulum kılavuzu
+# GIB Framework 7.5.1 kurulum kılavuzu
 
 ## Gereksinimler
 
 - Derleme için Windows x64, [.NET 10 SDK 10.0.302 veya daha yeni bir .NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) ve Node.js 24.
 - SQL Server 2019 veya üzeri. Yerel örnek SQL Server Express ve Windows kimlik doğrulaması kullanır.
+- Resmî GİB şemaları. `.\tools\Install-GibOfficialSchemas.ps1` UBL-TR ve e-Arşiv rapor paketlerini GİB'den indirir, özetlerini doğrular ve kurar. Şema yoksa imza, rapor ve gönderim durur.
 - SQL betiklerini çalıştırmak için SSMS veya `sqlcmd`. Birleşik betikleri doğrulamak için PowerShell 7.
 - IIS/Plesk için [.NET 10 Hosting Bundle ve ASP.NET Core Module V2](https://learn.microsoft.com/aspnet/core/host-and-deploy/iis/hosting-bundle?view=aspnetcore-10.0).
 
@@ -85,7 +86,7 @@ SELECT MAX(Version) AS SchemaVersion FROM dbo.SchemaInfo;
 SELECT name, is_enabled FROM sys.security_policies WHERE name = N'TenantIsolation';
 ```
 
-Kurulum ve yükseltme hedefi `8`, satır güvenliği durumu `is_enabled = 1`. Uygulama başlangıcındaki asgari sürüm kontrolü `7` olduğundan tek başına yeterli değildir. Önce geri yüklenebilir yedek alın ve yükseltmeyi bir kopyada sınayın. Sürüm 8 dahil mevcut tesislerde güncel `database/GIBFramework-Update-v7.5.0.sql` betiğiyle mesaj indeksini yenileyin. Aşağıdaki sorgu anahtarları sırasıyla OutboxEventId, Channel, Recipient, TemplateKey olarak döndürmelidir.
+Kurulum ve yükseltme hedefi `11`, satır güvenliği durumu `is_enabled = 1`. Uygulama daha eski şemada açılmaz. Önce geri yüklenebilir yedek alın ve yükseltmeyi bir kopyada sınayın. Sürüm 10 dahil mevcut tesislerde güncel `database/GIBFramework-Update-v7.5.0.sql` betiğini çalıştırın. Aşağıdaki sorgu anahtarları sırasıyla OutboxEventId, Channel, Recipient, TemplateKey olarak döndürmelidir.
 
 ```sql
 SELECT COL_NAME(c.object_id, c.column_id) AS KeyColumn
@@ -114,11 +115,12 @@ ORDER BY c.key_ordinal;
 | `Security__AllowPublicInvoiceLinksInOnlyLocal` | Salt yerel mod (`Only-Local`) açıkken müşteriye giden `/f/{token}` fatura bağlantılarının erişilebilir kalması için `true` (varsayılan) |
 | `Bootstrap__AdminUserCode` / `Bootstrap__AdminPassword` | Yalnızca ilk kurulum için yönetici bilgileri |
 | `App__PublicUrl` / `AllowedHosts` | Panelin HTTPS kök adresi ve noktalı virgülle ayrılmış izinli sunucu adları. Liste boşsa HTTPS kök adresinin alan adı kullanılır. |
-| `Demo__Enabled` / `Compliance__AllowUnapprovedRules` | `false` |
+| `Demo__Enabled` / `Demo__PublicLogin` / `Compliance__AllowUnapprovedRules` | `false` |
 | `Compliance__SeedPath` | Onaylı kural ve vergi veri paketinin dizini |
 | `Signing__Mode` / `Signing__TrustedRootSha256__0` | `WindowsStore` ve güvenilen kök sertifikanın SHA-256 değeri. Diğer kökler için dizi indeksini artırın. |
-| `Providers__PortalOnly` / `GibPortal__Enabled` / `GibPortal__AllowProduction` | Desteklenen üretim e-Arşiv portal akışı için `true` |
-| `EFatura__Enabled` / `EFatura__AllowProductionLogin` / `EFatura__DirectoryPath` | Bağımsız e-Fatura portal akışı ve doğrulanmış GİB PK posta kutusu dizini (`pk.xml` / `pk.json`) yolu |
+| `Providers__Active` / `Providers__GibDirectEnabled` / `Providers__GibDirectEnvironment` | GİB doğrudan entegrasyon için `GibDirect` / `true` / `Production`. GİB onayı, tanımlı IP ve mali mühür gerekir. |
+| `Providers__PortalOnly` | GİB doğrudan entegrasyon izniniz yoksa `true`. Belge gönderimi kapanır; resmî portalda düzenlenen belgeler içe aktarılır. |
+| `EFatura__DirectoryPath` | GİB kayıtlı kullanıcı dizininin (`pk.xml` / `pk.json`) yolu |
 | `Ubl__SchemaDirectory`, `Ubl__SchemaVersion`, `Ubl__SchemaSha256` | Onaylı UBL-TR XSD paketi ve sürüm özeti |
 | `Ubl__SchematronPath`, `Ubl__SchematronSha256` | SVRL çıktısı üreten XSLT 1.0 şematronu ve dosya özeti |
 | `EvidenceVault__RootPath` / `Security__DataProtectionKeysPath` | Kalıcı, yalnızca servis kimliğinin ve yetkili operatörlerin eriştiği dizinler |
@@ -127,12 +129,25 @@ ORDER BY c.key_ordinal;
 | `ReverseProxy__ForwardLimit` | Güvenilen zincirde işlenecek vekil sayısı. Varsayılan 1. Birden fazla vekil varsa zincirdeki her güvenilir vekili ayrıca tanımlayın. |
 | `ReverseProxy__ForwardedForHeaderName` | Varsayılan `X-Forwarded-For`. Cloudflare doğrudan uygulamaya bağlanıyorsa ve yalnızca Cloudflare vekilleri güvenilir olarak tanımlıysa `CF-Connecting-IP` ve `ForwardLimit=1` kullanılabilir. |
 
-Ayar ayrıntıları ve XSD dizin özetinin hesaplanması [README.md](README.md#yapılandırma) bölümündedir. Depodaki örnek belge yönlendirme kuralları uzman incelemesi bekler. Üretime geçmeden önce kurumunuzca onaylanmış ve yürürlükte olan e-Fatura ve e-Arşiv kurallarını kullanın: ya onaylı kural paketini `Compliance__SeedPath` ile verin ya da kuralları **Mevzuat & uyum › Kurallar** ekranında iki farklı yetkiliye (Platform yöneticisi / Uyum sorumlusu) inceletip onaylatın. Panel onayları `App_Data/rule-reviews.json` dosyasında kuralın içerik parmak iziyle saklanır; kural içeriği değişirse onay geçersiz olur ve yeniden onay gerekir. Portal bağlantısı, imza, arşivlenen XML ve müşteri teslimatını kendi ortamınızda doğrulayın.
+Ayar ayrıntıları ve XSD dizin özetinin hesaplanması [README.md](README.md#yapılandırma) bölümündedir. Depodaki örnek belge yönlendirme kuralları uzman incelemesi bekler. Üretime geçmeden önce kurumunuzca onaylanmış ve yürürlükte olan e-Fatura ve e-Arşiv kurallarını kullanın: ya onaylı kural paketini `Compliance__SeedPath` ile verin ya da kuralları **Mevzuat & uyum › Kurallar** ekranında iki farklı yetkiliye (Platform yöneticisi / Uyum sorumlusu) inceletip onaylatın. Panel onayları `App_Data/rule-reviews.json` dosyasında kuralın içerik parmak iziyle saklanır; kural içeriği değişirse onay geçersiz olur ve yeniden onay gerekir. GİB bağlantısı, imza, arşivlenen XML ve müşteri teslimatını kendi ortamınızda doğrulayın.
+
+### e-Arşiv raporu
+
+GİB doğrudan e-Arşiv bağlantısında faturalar tek tek gönderilmez; uygulama her gün için imzalı bir rapor hazırlar ve en geç izleyen günün sonuna kadar GİB'e gönderir. Şunlar gerekir:
+
+1. **GİB bağlantısı:** `Providers__Active=GibDirect`, `Providers__GibDirectEnabled=true` ve **GİB Bağlantıları** ekranında varsayılan bir “GİB e-Arşiv doğrudan entegrasyon” profili. Canlı servis adresini GİB, başvurunuzu onaylayınca bildirir.
+2. **Mali mühür:** Rapor, firmanın kendi mali mührüyle imzalanır. `Signing__TrustedRootSha256__0` değeri mührün kök sertifikasının SHA-256 özeti olmalıdır.
+3. **Zaman damgası:** **Ayarlar › Sistem ayarları › Zaman damgası** bölümüne hizmet adresini girip “Dene” ile sınayın. Deneme, ücretli hesapta bir kontör harcar.
+4. **Genel HTTPS adresi:** `App__PublicUrl` internetten açılabilmelidir. Raporda her faturanın indirme adresi bulunur.
+5. **Çıkış izinleri:** Sunucu GİB'e, zaman damgası hizmetine ve sertifikalarda yazan iptal listesi (CRL) adreslerine ulaşabilmelidir.
+6. **İnternet satışı serisi:** İnternetten satış yapan firma için **Firma ayarları** ekranında ayrı bir seri tanımlayın.
+
+Arka plan işçisi raporu kendisi oluşturur ve gönderir. Kapatmak için `Workers__EArchiveReportEnabled=false` kullanın; raporlar **Faturalar › e-Arşiv Raporları** ekranından elle de yürütülebilir. Reddedilen gün kendiliğinden yeniden gönderilmez.
 
 ### Yükseltme ve geri dönüş
 
 1. SQL veritabanını, kanıt kasasını, anahtar dizinini ve `App_Data` altındaki IP/güvenlik kurallarını yedekleyin. Mevcut JWT anahtarını, fatura bağlantı imzalama anahtarını, Data Protection anahtarlarını ve uygulama adını koruyun.
-2. IIS uygulamasını durdurun. Mevcut veritabanında `database/GIBFramework-Update-v7.5.0.sql` yükseltme betiğini uygulayın (tüm eski sürümleri veri kaybı olmadan Şema 8 ve `dbo.CargoCarrierDefinitions` tablosuna yükseltir). Yeni uygulama dosyalarını aktarın ve siteyi başlatın.
+2. IIS uygulamasını durdurun. Mevcut veritabanında `database/GIBFramework-Update-v7.5.0.sql` yükseltme betiğini uygulayın (tüm eski sürümleri veri kaybı olmadan Şema 11 ve `dbo.CargoCarrierDefinitions` tablosuna yükseltir). Betik çalışırken uygulama ve bu veritabanına bağlı diğer programlar kapalı olmalıdır; açık bir bağlantı varsa betik son adımda (`READ_COMMITTED_SNAPSHOT`) o bağlantı kapanana kadar bekler. Yeni uygulama dosyalarını aktarın ve siteyi başlatın.
 3. HTTPS üzerinden `/health/ready`, yönetici girişi, IP Erişimi, fatura okuma ve örnek PDF indirmeyi kontrol edin. HTTP 503 alırsanız yetkili hesapla **Ayarlar → Sistem durumu** sayfasındaki nedeni inceleyin.
 4. Geri dönüş gerekiyorsa önceki uygulama dosyalarını ve o sürümle uyumlu veri yedeğini birlikte kullanın.
 
@@ -140,7 +155,7 @@ Ayar ayrıntıları ve XSD dizin özetinin hesaplanması [README.md](README.md#y
 
 Mevcut GitHub deposunun temiz bir klonunda çalışma dalı açın ve gözden geçirilmiş kaynak dosyalarını kopyalayın. `git status --short` ile değişiklikleri, `git diff --cached --name-only` ile eklenecek dosyaları doğrulayın. `database/` altına şema ve başlangıç verisi betiklerini alın. Üretim SQL yedeği, uygulama anahtarları, kanıtlar, günlükler, kişisel dosyalar, `publish/` ve `artifacts/` çalışma ortamına aittir.
 
-Proje sürümü `7.5.0` ve hedef etiket `v7.5.0`. Göndermeden önce çözümün Release derlemesini ve birim testlerini çalıştırın:
+Proje sürümü `7.5.1` ve hedef etiket `v7.5.1`. Göndermeden önce çözümün Release derlemesini ve birim testlerini çalıştırın:
 
 ```powershell
 dotnet build GIBFramework.sln -c Release

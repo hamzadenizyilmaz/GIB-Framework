@@ -64,7 +64,7 @@ public sealed class SystemController(
     ITenantContext context,
     IHostEnvironment environment,
     JwtOptions jwt,
-    GibPortalOptions portal,
+    Infrastructure.GibPortal.PortalAutomationPolicy portal,
     EFaturaOptions efatura,
     EFaturaDirectory directory,
     IConfiguration configuration,
@@ -158,8 +158,7 @@ public sealed class SystemController(
                 hsts = !environment.IsDevelopment(),
                 sessionMinutes = jwt.AccessTokenMinutes,
                 swaggerEnabled = configuration.GetSection(SwaggerOptions.Section).Get<SwaggerOptions>()?.Enabled ?? environment.IsDevelopment(),
-                gibPortalEnabled = portal.Enabled,
-                gibPortalProduction = portal.AllowProduction,
+                gibPortalAutomation = portal.Allowed,
                 efaturaProductionLogin = efatura.AllowProductionLogin,
                 efaturaDirectoryReady = directory.Ready && !directory.Sandbox,
                 headers = new[]

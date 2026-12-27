@@ -179,7 +179,7 @@ public static class InboundMappers
             var price = OptionalAmount(line, "unitPrice") ?? throw Invalid("Satır birim fiyatı zorunludur.");
             var quantity = Dec(line, "quantity", 1);
             var vatRate = Dec(line, "vatRate", DefaultRate(integration));
-            if (quantity <= 0 || vatRate != Snap(vatRate))
+            if (quantity <= 0 || !IsKnownRate(vatRate))
                 throw Invalid("Satır miktarı pozitif ve KDV oranı desteklenen bir değer olmalıdır.");
             lines.Add(new InboundLine(Str(line, "name") ?? "Hizmet", quantity, price, vatRate, Dec(line, "discount"), Str(line, "unitCode")));
         }
@@ -207,11 +207,18 @@ public static class InboundMappers
             OptionalAmount(o, "expectedTotal"), scenario, formalize, tags), null);
     }
 
-    public static decimal Snap(decimal rate)
+    /// <summary>
+    /// Kuruş yuvarlamasından doğan sapmayı bilinen orana çeker. Bilinen bir orana uymayan değer olduğu gibi döner;
+    /// vergi motoru o siparişi reddeder, oran tahmin edilmez.
+    /// </summary>
+    public static decimal Snap(decimal rate, decimal tolerance = 0.01m)
     {
-        decimal[] allowed = [0, 1, 8, 10, 18, 20];
-        return allowed.OrderBy(a => Math.Abs(a - rate)).First();
+        decimal[] known = [0, 1, 8, 10, 18, 20];
+        var nearest = known.OrderBy(a => Math.Abs(a - rate)).First();
+        return Math.Abs(nearest - rate) <= tolerance ? nearest : rate;
     }
+
+    internal static bool IsKnownRate(decimal rate) => rate is 0 or 1 or 8 or 10 or 18 or 20;
 
     private static decimal ShopifyDiscount(JsonElement line)
     {
@@ -223,7 +230,7 @@ public static class InboundMappers
         decimal.TryParse(integration.Setting("defaultVatRate"), NumberStyles.Number, CultureInfo.InvariantCulture, out var r) ? r : 20;
 
     private static decimal Rate(decimal tax, decimal net, Integration integration) =>
-        net > 0 ? Snap(Math.Round(tax / net * 100, 2)) : DefaultRate(integration);
+        net > 0 ? Snap(Math.Round(tax / net * 100, 2), Math.Min(2m, 0.01m + 2m / net)) : DefaultRate(integration);
 
     private static InvalidDataException Invalid(string message) => new(message);
 

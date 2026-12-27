@@ -20,6 +20,9 @@ public sealed record CreateTenantRequest
 
     [Required, RegularExpression("^[A-Z0-9]{3}$")]
     public string EArsivPrefix { get; init; } = "EAR";
+
+    [RegularExpression("^[A-Z0-9]{3}$")]
+    public string? EArsivInternetPrefix { get; init; }
 }
 
 public sealed record DevTokenRequest(

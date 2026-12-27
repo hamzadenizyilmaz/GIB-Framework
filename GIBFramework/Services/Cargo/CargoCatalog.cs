@@ -48,7 +48,8 @@ public static class CargoCatalog
     }
 }
 
-public sealed class CargoCatalogStore(SqlConnectionFactory connections, IClock clock)
+/// <summary>Bütün firmalara ortak kargo kataloğunun önbelleği. Tekildir; istek kapsamındaki bağlantı fabrikasını tutmaz.</summary>
+public sealed class CargoCatalogStore(IServiceScopeFactory scopes, IClock clock)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private volatile Snapshot? cache;
@@ -173,7 +174,8 @@ public sealed class CargoCatalogStore(SqlConnectionFactory connections, IClock c
 
     private async Task<IReadOnlyList<CargoCarrierDefinition>> LoadFromDbAsync(CancellationToken ct)
     {
-        await using var conn = await connections.OpenSystemAsync(ct);
+        await using var scope = scopes.CreateAsyncScope();
+        await using var conn = await scope.ServiceProvider.GetRequiredService<SqlConnectionFactory>().OpenSystemAsync(ct);
         await using var cmd = conn.Command("SELECT * FROM dbo.CargoCarrierDefinitions ORDER BY SortOrder, Code");
         var list = new List<CargoCarrierDefinition>();
         try

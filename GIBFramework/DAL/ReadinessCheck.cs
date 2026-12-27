@@ -16,7 +16,6 @@ public sealed class ReadinessCheck(
     DemoOptions demo,
     SigningOptions signing,
     ProviderOptions providers,
-    GibPortalOptions portal,
     ComplianceEngine compliance,
     EFaturaDirectory directory,
     IClock clock,
@@ -57,15 +56,20 @@ public sealed class ReadinessCheck(
             return Result();
         }
 
-        if (demo.Enabled || signing.Mode != SigningMode.WindowsStore || !providers.PortalOnly)
+        if (demo.Enabled || signing.Mode != SigningMode.WindowsStore)
         {
-            return Result("Üretim için demo kapalı, imza modu WindowsStore ve sağlayıcı modu PortalOnly olmalıdır.");
+            return Result("Üretim için demo kapalı ve imza modu WindowsStore olmalıdır.");
         }
 
-        if (!portal.Enabled || !portal.AllowProduction || signing.TrustedRootSha256.Length == 0
+        if (providers.GibDirectEnabled && providers.GibDirectEnvironment != GibPortalEnvironment.Production)
+        {
+            return Result("GİB doğrudan entegrasyonu açık ancak test ortamına ayarlı (Providers:GibDirectEnvironment).");
+        }
+
+        if (signing.TrustedRootSha256.Length == 0
             || signing.TrustedRootSha256.Any(hash => hash.Length != 64 || !hash.All(Uri.IsHexDigit)))
         {
-            return Result("Üretim portalı ve güvenilen kök sertifikaların SHA-256 özetleri yapılandırılmalıdır.");
+            return Result("Güvenilen kök sertifikaların SHA-256 özetleri yapılandırılmalıdır.");
         }
 
         if (!directory.Ready)

@@ -318,11 +318,69 @@ public sealed class ExtensionSchemaService(DatabaseOptions options, ILogger<Exte
                 CREATE INDEX IX_BackupRuns_Started ON dbo.BackupRuns (StartedAt DESC);
             END;
 
+            IF OBJECT_ID(N'dbo.ApiProviderProfiles', N'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.ApiProviderProfiles (
+                    Id                      uniqueidentifier  NOT NULL CONSTRAINT PK_ApiProviderProfiles PRIMARY KEY,
+                    TenantId                uniqueidentifier  NOT NULL,
+                    OwnerUserId             nvarchar(100)     NULL,
+                    Name                    nvarchar(120)     NOT NULL,
+                    Provider                varchar(50)       NOT NULL,
+                    Channel                 varchar(40)       NOT NULL,
+                    Environment             varchar(20)       NOT NULL,
+                    ContractVersion         varchar(40)       NOT NULL,
+                    AccountCode             nvarchar(150)     NULL,
+                    SecretProtected         nvarchar(max)     NULL,
+                    TaxId                   varchar(11)       NULL,
+                    SenderAlias             nvarchar(200)     NULL,
+                    ReceiverAlias           nvarchar(200)     NULL,
+                    SeriesPrefix            varchar(3)        NULL,
+                    EndpointBaseUrl         nvarchar(300)     NULL,
+                    CapabilitiesJson        nvarchar(max)     NOT NULL,
+                    IsDefault               bit               NOT NULL CONSTRAINT DF_ApiProf_Def DEFAULT (0),
+                    IsActive                bit               NOT NULL CONSTRAINT DF_ApiProf_Act DEFAULT (1),
+                    LastVerifiedAt          datetimeoffset(7) NULL,
+                    LastVerificationStatus  nvarchar(150)     NULL,
+                    CreatedBy               nvarchar(100)     NOT NULL,
+                    CreatedAt               datetimeoffset(7) NOT NULL,
+                    UpdatedAt               datetimeoffset(7) NOT NULL,
+                    RowVersion              rowversion        NOT NULL
+                );
+                CREATE INDEX IX_ApiProviderProfiles_Tenant_Owner ON dbo.ApiProviderProfiles (TenantId, OwnerUserId, IsDefault DESC);
+            END;
+
+            IF OBJECT_ID(N'dbo.GibPortalCredentials', N'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.GibPortalCredentials (
+                    TenantId          uniqueidentifier  NOT NULL,
+                    Channel           varchar(20)       NOT NULL,
+                    Environment       varchar(20)       NOT NULL,
+                    UserCode          nvarchar(100)     NOT NULL,
+                    PasswordProtected nvarchar(max)     NOT NULL,
+                    TokenProtected    nvarchar(max)     NULL,
+                    PortalTaxId       varchar(20)       NULL,
+                    PortalTitle       nvarchar(300)     NULL,
+                    ConnectedBy       nvarchar(150)     NOT NULL,
+                    ConnectedByName   nvarchar(200)     NULL,
+                    ConnectedAt       datetimeoffset(7) NOT NULL,
+                    UpdatedAt         datetimeoffset(7) NOT NULL,
+                    CONSTRAINT PK_GibPortalCredentials PRIMARY KEY (TenantId, Channel),
+                    CONSTRAINT CK_GibPortalCredentials_Channel CHECK (Channel IN ('EArsiv', 'EFatura'))
+                );
+            END;
+
             IF OBJECT_ID(N'dbo.SchemaInfo', N'U') IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM dbo.SchemaInfo WHERE Version = 8)
             BEGIN
                 INSERT dbo.SchemaInfo (Version, Description)
                 VALUES (8, N'Kargo, Siparişler, Raporlar, Cari/Stok Ekleri, Yedekleme ve Gelişmiş Güvenlik tabloları');
+            END;
+
+            IF OBJECT_ID(N'dbo.SchemaInfo', N'U') IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM dbo.SchemaInfo WHERE Version = 9)
+            BEGIN
+                INSERT dbo.SchemaInfo (Version, Description)
+                VALUES (9, N'ApiProviderProfiles ve ek modül tabloları satır düzeyi güvenliği');
             END;
             """;
 

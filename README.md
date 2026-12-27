@@ -22,7 +22,7 @@ Gelir İdaresi Başkanlığı e-Fatura ve e-Arşiv süreçleri için çok amaçl
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
 ![SQL Server](https://img.shields.io/badge/SQL%20Server-2019%2B-CC2927?logo=microsoftsqlserver&logoColor=white)
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.5.0-0778E6)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.5.1-0778E6)
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/hamzadenizyilmaz/gib-framework)
 
 [Proje sitesi](https://framework.hamzadenizyilmaz.com.tr) &nbsp;|&nbsp;
@@ -87,7 +87,8 @@ fatura müşteriye e-posta ve SMS ile, kaynak platforma ise PDF bağlantısı ol
 
 | Alan | Kapsam |
 |---|---|
-| GİB e-Fatura ve e-Arşiv Portal | Bağımsız e-Fatura ve e-Arşiv oturumları, canlı GİB PK dizini eşitlemesi, birleşik giden/gelen belge listesi, SMS imzası ve imzalı belge arşivi |
+| GİB doğrudan entegrasyon | GİB'in yayımladığı SOAP servisleri: e-Fatura zarf gönderimi ve durum sorgusu; e-Arşiv için zaman damgalı günlük rapor üretimi, gönderimi ve durum sorgusu. GİB onayı, tanımlı IP ve mali mühür gerekir; bu depoda gerçek GİB kabulü yapılmadı. |
+| Resmî GİB portalları | Portalda düzenlenen belgenin imzalı XML'i içe aktarılıp arşivlenir. Portal ekranları otomatik kullanılmaz, çünkü GİB bunun için bir servis sözleşmesi yayımlamıyor. |
 | Kargo kataloğu | `dbo.CargoCarrierDefinitions` SQL Server tablosundan yönetilen 10 etkin taşıyıcı, Kargonomi fiyat karşılaştırması ve resmi PDF barkod etiketi |
 | Kural motoru | Sürümlenen ve yürürlük tarihli KDV, tevkifat ve istisna kuralları; mevzuat kaynağı değişiklik takibi |
 | Referans veriler | 81 il, TKGM ilçe ve mahalle verisi, 860 birimlik GİB vergi dairesi listesi |
@@ -138,7 +139,7 @@ flowchart LR
     WK --> SMTP[SMTP]
     WK --> SMS[Netgsm]
     WK -- fatura bağlantısı, webhook --> Kaynaklar
-    INV <--> GIB[GİB e-Arşiv Portal]
+    INV <--> GIB[GİB doğrudan entegrasyon]
 ```
 
 Fatura durum değişiklikleri, durum güncellemesiyle aynı veritabanı işlemi içinde olay kuyruğuna yazılır (transactional outbox).
@@ -151,7 +152,7 @@ sistemlerdeki kesintiler fatura işlemini etkilemez.
 |---|---|
 | Uygulama | ASP.NET Core 10 LTS, ADO.NET (Microsoft.Data.SqlClient) |
 | Veritabanı | SQL Server 2019 ve üzeri, Row-Level Security, tetikleyici tabanlı değişmezlik |
-| İmza | XAdES, Windows sertifika deposu ve GİB Portal imza akışı |
+| İmza | XAdES-BES, Windows sertifika deposu |
 | Panel | React 19, Vite 8, Bootstrap 5, Bootstrap Icons |
 | API dokümantasyonu | Swashbuckle (OpenAPI 3), ReDoc |
 | Barındırma | IIS (ASP.NET Core Module V2), Plesk, bağımsız win-x64 yayın |
@@ -180,7 +181,7 @@ dotnet run --project GIBFramework/GIBFramework.csproj --launch-profile http
 
 **Canlı demo durumu:** Son kontrolde site `yonetici` için bu parolayla girişi reddetti. Tablo, v6.0.0 sürümünde yayımlanan demo bilgilerini gösterir.
 
-Kendi demo kurulumunuzda `Development` veya `Demo` ortamını kullanın. `Demo:Enabled` ayarını etkinleştirip `Demo:Password` değerini belirlediğinizde uygulama eksik demo hesaplarını oluşturur. Var olan hesapların parolaları korunur. [Demo kurulum adımları](install.md#isteğe-bağlı-demo-ve-panel-geliştirme)
+Kendi demo kurulumunuzda `Development` veya `Demo` ortamını kullanın. `Demo:Enabled` ayarını etkinleştirip `Demo:Password` değerini belirlediğinizde uygulama eksik demo hesaplarını oluşturur. Var olan hesapların parolaları korunur. Herkese açık bir tanıtım sitesinde `Demo:PublicLogin` ayarını da açın: giriş ekranına **Demoyu aç** düğmesi gelir ve ziyaretçi parolasız olarak, yalnız örnek veri içeren ayrı bir firmaya girer. Ziyaretçi fatura akışını dener; kullanıcı, ayar ve bağlantı ekranlarına erişemez. [Demo kurulum adımları](install.md#isteğe-bağlı-demo-ve-panel-geliştirme)
 
 Boş veritabanında ilk platform yöneticisi `Bootstrap:AdminUserCode` ve `Bootstrap:AdminPassword` ayarlarıyla oluşturulur. Yerel yapılandırmada kullanıcı kodu `admin` ve ilk girişte şifre değişikliği etkindir.
 
@@ -194,7 +195,7 @@ seviyedeki kullanıcıları yönetebilir. Firma sahibi (CEO) ataması platform y
 | 100 | Platform yöneticisi | Firmalar, firma sahipleri ve duyurular |
 | 90 | Genel Müdür / CEO | Firmadaki tüm işlemler, rol atama, API anahtarları |
 | 80 | Firma yöneticisi | Kullanıcılar, firma profili, ayarlar, iletişim ve entegrasyonlar |
-| 70 | Muhasebe müdürü | Fatura oluşturma, onay, iptal, GİB e-Arşiv Portal |
+| 70 | Muhasebe müdürü | Fatura oluşturma, onay, iptal, portal belgesini içe aktarma |
 | 60 | Güvenlik sorumlusu | Denetim izi, güvenlik politikası, sistem durumu |
 | 60 | Uyum sorumlusu | Mevzuat kuralları, vergi daireleri, denetim izi |
 | 50 | Onay yetkilisi | Başkasının hazırladığı faturanın onayı veya reddi |
@@ -315,7 +316,7 @@ Giden webhook gövdesi ve PHP, Node.js ve C# imza doğrulama örnekleri panelde 
 |---|---|
 | Dokümantasyon | `Swagger:Enabled` etkin olduğunda `/swagger`, `/redoc`, `/swagger/v1/swagger.json` |
 | Kimlik doğrulama | `X-Api-Key` başlığı ile firma API anahtarı veya `Authorization: Bearer` ile JWT |
-| Kullanıcı işlemleri | Hesap, fatura onayı ve imzası ile GİB portalı Bearer oturumu gerektirir |
+| Kullanıcı işlemleri | Hesap, fatura onayı ve imza Bearer oturumu gerektirir |
 | Tekrarlanabilirlik | Fatura oluşturma isteklerinde `Idempotency-Key` başlığı zorunludur |
 | Hata biçimi | RFC 7807 (`application/problem+json`), her yanıtta `X-Correlation-Id` |
 | Sayfalama | `GET /v3/api/invoices/page?take=50&skip=0` |
@@ -357,30 +358,31 @@ dotnet publish GIBFramework/GIBFramework.csproj -c Release -r win-x64 --self-con
 | Ortam | Kullanım |
 |---|---|
 | `Development` | Yerel geliştirme |
-| `Demo` | Demo sitesi: demo hesaplar, test imza sertifikası, GİB test portalı |
-| `Production` | Sertifika, UBL ve hazırlık koşulları tamamlandığında GİB e-Arşiv Portal üzerinden desteklenen e-Arşiv SATIS belgeleri |
+| `Demo` | Demo sitesi: demo hesaplar, test imza sertifikası, yerel test ortamı |
+| `Production` | Sertifika, UBL ve hazırlık koşulları ile GİB doğrudan entegrasyon izni tamamlandığında belge gönderimi. İzin yoksa belge resmî portalda düzenlenir ve içe aktarılır. |
 
 IIS/Plesk uygulama havuzuna .NET 10 Hosting Bundle ile gelen ASP.NET Core Module V2 gerekir. Uygulama havuzunda `ASPNETCORE_ENVIRONMENT=Production` tanımlayın ve gizli değerleri dağıtım ortamından verin. Üretim ayarlarını tamamladıktan sonra HTTPS üzerinden `/health` ve `/health/ready` uçlarını doğrulayın. Sistem ekranı hazırlık nedenini ve denetim süresini gösterir.
 
-Bu güncelleme SQL şema 8 ile sınandı. Uygulama en az sürüm 7 arar. Mevcut kurulumlarda mesaj şablonları için güncel yükseltme betiğini de uygulayın. Panel HTTPS üzerinden HttpOnly oturum çerezi kullanır. API anahtarıyla çalışan istemciler `/v3/api/auth/permissions` ve atanmış makine işlemlerini kullanabilir. Hesap, fatura onayı, imza ve portal işlemleri için kullanıcı oturumu gerekir. Portal kayıtlarının dış bağlantıları doğrulanmış düzenleme kanıtı gerektirir. IIS ve ters proxy erişim günlüklerinde `/f/` yollarındaki bağlantı belirteçlerini ve hassas sorgu dizelerini kaydetmeyin.
+Bu güncelleme SQL şema 11 ile sınandı. Uygulama sürüm 11 arar; eski şemada açılmaz ve yükseltme betiğini gösterir. Mevcut kurulumlarda mesaj şablonları için güncel yükseltme betiğini de uygulayın. Panel HTTPS üzerinden HttpOnly oturum çerezi kullanır. API anahtarıyla çalışan istemciler `/v3/api/auth/permissions` ve atanmış makine işlemlerini kullanabilir. Hesap, fatura onayı, imza ve portal işlemleri için kullanıcı oturumu gerekir. Portal kayıtlarının dış bağlantıları doğrulanmış düzenleme kanıtı gerektirir. IIS ve ters proxy erişim günlüklerinde `/f/` yollarındaki bağlantı belirteçlerini ve hassas sorgu dizelerini kaydetmeyin.
 
-Mevcut kurulumun yedeğini alıp ayrı bir kopyada `database/GIBFramework-Update-v7.5.0.sql` betiğini sınayın. Son şema sürümü 8 ve `dbo.TenantIsolation` politikası etkin olmalıdır. Temiz kurulumda `/install`, ilk firmayı, platform yöneticisini ve firma sahibini oluşturur. Kurulum adresi işlem tamamlanınca kapanır. [Kurulum adımları](install.md#tarayıcıdan-ilk-yönetici-kurulumu)
+Mevcut kurulumun yedeğini alıp ayrı bir kopyada `database/GIBFramework-Update-v7.5.0.sql` betiğini sınayın. Son şema sürümü 11 ve `dbo.TenantIsolation` politikası etkin olmalıdır. Temiz kurulumda `/install`, ilk firmayı, platform yöneticisini ve firma sahibini oluşturur. Kurulum adresi işlem tamamlanınca kapanır. [Kurulum adımları](install.md#tarayıcıdan-ilk-yönetici-kurulumu)
 
 ### Yapılandırma
 
-Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde bölüm ayırıcı olarak çift alt çizgi kullanın. SQL için güvenilir TLS sertifikası, uygulama havuzu kimliği ve güncel şema 8 gerekir. Kanıt ve Data Protection dizinlerine yalnızca uygulama havuzu kimliği ve yetkili operatörler erişebilmelidir.
+Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde bölüm ayırıcı olarak çift alt çizgi kullanın. SQL için güvenilir TLS sertifikası, uygulama havuzu kimliği ve güncel şema 11 gerekir. Kanıt ve Data Protection dizinlerine yalnızca uygulama havuzu kimliği ve yetkili operatörler erişebilmelidir.
 
 | Anahtar | Açıklama |
 |---|---|
 | `ConnectionStrings:GibFramework` | SQL Server bağlantı dizesi |
 | `Jwt:Issuer`, `Jwt:SigningKey` | Yerel JWT issuer ve en az 32 baytlık gizli anahtar |
 | `Security:InvoiceLinkSigningKey`, `Security:AllowPublicInvoiceLinksInOnlyLocal` | Fatura paylaşım bağlantıları için bağımsız 32+ bayt imzalama anahtarı ve salt yerel modda `/f/...` müşteri bağlantısı istisnası |
-| `EFatura:Enabled`, `EFatura:AllowProductionLogin`, `EFatura:DirectoryPath` | Bağımsız e-Fatura portal akışı ve doğrulanmış GİB PK dizini (`pk.xml` / `pk.json`) yolu |
+| `EFatura:DirectoryPath` | GİB kayıtlı kullanıcı dizininin (`pk.xml` / `pk.json`) yolu |
 | `Bootstrap:AdminPassword` | İlk platform yöneticisi şifresi |
 | `Compliance:SeedPath` | Mevzuat kaynağı, yürürlükteki onaylı belge yönlendirme kuralları ve vergi kataloğu dizini |
 | `App:PublicUrl` | E-posta, paylaşım ve pazaryeri bağlantılarında kullanılan genel adres |
 | `Signing:Mode`, `Signing:TrustedRootSha256` | `WindowsStore` ve Windows güven deposundaki GİB zinciri köklerinin SHA-256 parmak izleri. İptal doğrulaması için güncel CRL/OCSP verisi gerekir. |
-| `Providers:PortalOnly`, `GibPortal:AllowProduction` | Canlı portal yayını için ikisini de `true` yapın. Portal oturumu ve SMS isteği için tek IIS işçi süreci kullanın. |
+| `Providers:Active`, `Providers:GibDirectEnabled`, `Providers:GibDirectEnvironment` | GİB doğrudan entegrasyon için `GibDirect`, `true` ve `Production`. GİB onayı alınmadan açmayın. |
+| `Providers:PortalOnly` | `true` ise belge gönderimi kapalıdır; yalnız portalda düzenlenen belgeler içe aktarılır. |
 | `Ubl:RequireSchemaValidation`, `Ubl:SchemaVersion`, `Ubl:SchemaDirectory`, `Ubl:SchemaSha256` | Onaylı UBL-TR XSD paketi. Dizin özetinde her satır `göreli/yol.xsd:SHA256` biçimindedir. Yollar ordinal sıralanır, özetler büyük harftir, satırlar LF ile birleştirilir ve UTF-8 metne SHA-256 uygulanır. |
 | `Ubl:SchematronPath`, `Ubl:SchematronSha256` | SVRL üreten bağımsız XSLT 1.0 şematron çıktısı ve dosyanın SHA-256 özeti |
 | `ReverseProxy:KnownProxies` | Güvenilen ters vekillerin IP adresleri. IP listeleri boşsa uygulamanın forwarded headers işlemesi kapalıdır. |
@@ -389,12 +391,20 @@ Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde 
 | `Messaging:Smtp`, `Messaging:Sms` | Platform geneli varsayılan SMTP ve Netgsm ayarları |
 | `Swagger:Enabled` | API dokümantasyonunun canlı ortamda yayınlanması |
 
+## Masaüstü uygulaması
+
+Windows Forms istemcisi aynı `/v3/api` sunucusuna bağlanır. `GIBFramework-Desktop-v7.5.1-win-x64.zip` (veya kurulum sihirbazı) yönetici yetkisi ve ayrıca .NET kurulumu istemez.
+
+- Kurulum, kaldırma ve sessiz kurulum: [docs/DESKTOP_SETUP_GUIDE.md](docs/DESKTOP_SETUP_GUIDE.md)
+- Kaynaktan geliştirme: [GIBFrameworkDeskop/README_DESKTOP.md](GIBFrameworkDeskop/README_DESKTOP.md)
+- Hata kodları: [Erorr_Code.md](Erorr_Code.md)
+
 ## Veritabanı
 
 | Dosya | İçerik |
 |---|---|
 | `GIBFramework-Install-v7.5.0.sql` | Boş hedef veritabanı için tam kurulum (tüm tablolar, trigger'lar, RLS, 860 vergi dairesi, seed verileri ve ERP modülleri) |
-| `GIBFramework-Update-v7.5.0.sql` | Mevcut eski sürüm veritabanlarını tek seferde şema 8’e yükselten idempotent güncelleme betiği |
+| `GIBFramework-Update-v7.5.0.sql` | Mevcut eski sürüm veritabanlarını tek seferde şema 11’e yükselten idempotent güncelleme betiği |
 
 Boş veritabanında doğrudan `database/GIBFramework-Install-v7.5.0.sql` betiğini çalıştırın. Mevcut bir kurulumu güncelliyorsanız `database/GIBFramework-Update-v7.5.0.sql` betiğini çalıştırın (`sqlcmd` ile `-b -f 65001` kullanın). Uygulama başlangıcında şema sürümü doğrulanır.
 

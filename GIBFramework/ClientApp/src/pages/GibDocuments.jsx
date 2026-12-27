@@ -1,8 +1,8 @@
-import { HtmlPreview } from '../components/HtmlPreview.jsx';
+import { HtmlPreview, printHtmlDocument } from '../components/HtmlPreview.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, download } from '../api.js';
-import { todayIso } from '../format.js';
+import { fmtDate, todayIso } from '../format.js';
 import { useSession } from '../session.jsx';
 import { BusyButton, Card, Empty, ErrorAlert, PageHeader, Spinner, useDialogs, useLoad, useToast } from '../components/ui.jsx';
 
@@ -54,29 +54,37 @@ const PRESETS = [
   { label: 'Son 1 yıl', days: 365 },
 ];
 
-function normalizeEArsivRow(r, direction) {
+function normalizeEArsivRow(r, direction, seq) {
   const raw = r.raw || r;
-  const ettn = r.ettn || pick(raw, 'ettn');
-  const approval = r.approvalStatus || pick(raw, 'onayDurumu');
-  const approved = approval === 'Onaylandı';
+  const ettn = r.ettn || pick(raw, 'ettn', 'faturaUuid', 'uuid') || '';
+  const docNo = r.documentNumber || pick(raw, 'belgeNumarasi', 'faturaNo') || '—';
+  const approval = r.approvalStatus || pick(raw, 'onayDurumu', 'durum');
+  const approved = approval === 'Onaylandı' || (direction === 'received' && !approval);
+  const amount = pick(raw, 'odenecekTutar', 'toplamTutar', 'tutar');
+  const currency = pick(raw, 'paraBirimi') || 'TL';
   return {
-    key: `earsiv:${direction}:${ettn}`,
+    key: `earsiv:${direction}:${ettn || docNo}:${seq}`,
     channel: 'EArsiv',
     direction,
     ettn,
-    documentNumber: r.documentNumber || pick(raw, 'belgeNumarasi') || '—',
-    documentDate: r.documentDate || pick(raw, 'belgeTarihi') || '—',
-    counterpartyTitle: (direction === 'received' ? pick(raw, 'saticiUnvanAdSoyad', 'unvan') : r.recipientTitle || pick(raw, 'aliciUnvanAdSoyad', 'unvan')) || '—',
-    counterpartyTaxId: (direction === 'received' ? pick(raw, 'saticiVknTckn', 'vknTckn') : r.recipientTaxId || pick(raw, 'aliciVknTckn', 'vknTckn')) || '',
-    status: approval || '—',
+    documentNumber: docNo,
+    documentDate: r.documentDate || pick(raw, 'belgeTarihi', 'faturaTarihi') || '—',
+    counterpartyTitle: (direction === 'received'
+      ? pick(raw, 'saticiUnvanAdSoyad', 'saticiUnvan', 'saticiAdiSoyadi', 'unvan')
+      : r.recipientTitle || pick(raw, 'aliciUnvanAdSoyad', 'aliciUnvan', 'unvan')) || '—',
+    counterpartyTaxId: (direction === 'received'
+      ? pick(raw, 'saticiVknTckn', 'saticiVkn', 'vknTckn')
+      : r.recipientTaxId || pick(raw, 'aliciVknTckn', 'vknTckn')) || '',
+    status: approval || (direction === 'received' ? 'Düzenlendi' : '—'),
     statusOk: approved,
-    meta: null,
+    meta: amount !== undefined && amount !== null && amount !== '' ? `${amount} ${currency}` : null,
     approved,
+    _seq: seq,
     raw,
   };
 }
 
-function normalizeEFaturaRow(r, direction) {
+function normalizeEFaturaRow(r, direction, seq) {
   const uuid = r.uuid || pick(r.raw, 'faturaUUID', 'pk_invoiceUuid');
   const status = r.status || (direction === 'received' ? 'Alındı' : 'Gönderildi');
   const statusLower = String(status).toLocaleLowerCase('tr-TR');
@@ -94,38 +102,270 @@ function normalizeEFaturaRow(r, direction) {
     statusOk,
     meta: [cleanCode(r.profileId), cleanCode(r.invoiceType)].filter(Boolean).join(' · ') || null,
     docType: direction === 'received' ? (cleanCode(r.profileId) || 'TEMELFATURA') : (cleanCode(r.invoiceType) || 'SATIS'),
+    _seq: seq,
     raw: r.raw || r,
   };
+}
+
+function comparePortalRows(a, b) {
+  const dateDiff = sortDateKey(b.documentDate).localeCompare(sortDateKey(a.documentDate));
+  if (dateDiff !== 0) return dateDiff;
+  const noA = a.documentNumber && a.documentNumber !== '—' ? String(a.documentNumber) : '';
+  const noB = b.documentNumber && b.documentNumber !== '—' ? String(b.documentNumber) : '';
+  if (noA && noB && noA !== noB) {
+    const noDiff = noB.localeCompare(noA, undefined, { numeric: true });
+    if (noDiff !== 0) return noDiff;
+  }
+  return (b._seq ?? 0) - (a._seq ?? 0);
 }
 
 function ChannelStatusCard({ title, icon, status, connectTo, accentClass }) {
   const connected = Boolean(status?.connected);
   return (
     <div className={`card h-100 ${connected ? 'border-success' : ''}`}>
-      <div className="card-body py-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
-        <div className="d-flex align-items-center gap-3 min-w-0">
-          <span className={`badge rounded-pill p-2 px-3 ${accentClass}`}>
+      <div className="card-body py-3 d-flex justify-content-between align-items-center gap-3 flex-nowrap">
+        <div className="d-flex align-items-center gap-3 min-w-0 flex-grow-1">
+          <span className={`badge rounded-pill p-2 px-3 flex-shrink-0 ${accentClass}`}>
             <i className={`bi bi-${icon} fs-6`} aria-hidden="true" />
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-grow-1">
             <div className="d-flex align-items-center gap-2 flex-wrap">
               <span className="fw-semibold">{title}</span>
               <span className={`badge ${connected ? 'text-bg-success' : 'text-bg-secondary'}`}>
                 {connected ? (status.environment === 'Production' ? 'Bağlı · Canlı' : 'Bağlı · Test') : 'Bağlı değil'}
               </span>
             </div>
-            <div className="small text-body-secondary text-truncate">
+            <div className="small text-body-secondary text-truncate" title={connected ? `${status.portalTitle || status.portalUserCode} · ${status.portalTaxId || ''}` : undefined}>
               {connected
                 ? `${status.portalTitle || status.portalUserCode} · ${status.portalTaxId || ''}`
                 : 'Bu kanalın portal belgelerini getirmek için oturum açın.'}
             </div>
+            {connected && (status.connectedByName || status.connectedBy || status.connectedAt) && (
+              <div className="small text-body-secondary text-truncate">
+                Bağlayan: <strong>{status.connectedByName || status.connectedBy || '—'}</strong>
+                {status.connectedAt ? ` · ${fmtDate(status.connectedAt)}` : ''}
+              </div>
+            )}
           </div>
         </div>
-        <Link className={`btn btn-sm ${connected ? 'btn-outline-secondary' : 'btn-primary'}`} to={connectTo}>
+        <Link className={`btn btn-sm flex-shrink-0 text-nowrap ${connected ? 'btn-outline-secondary' : 'btn-primary'}`} to={connectTo}>
           <i className={`bi bi-${connected ? 'sliders' : 'plug'} me-1`} aria-hidden="true" />
           {connected ? 'Bağlantıyı yönet' : 'Bağlan'}
         </Link>
       </div>
+    </div>
+  );
+}
+
+function RowActions({ row, dropup, onView, onCopyEttn }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDocClick = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  if (!row.ettn) return null;
+
+  const baseName = row.documentNumber && row.documentNumber !== '—' ? row.documentNumber : row.ettn;
+  const pdfUrl = row.channel === 'EFatura'
+    ? `/v3/api/efatura-portal/documents/${row.ettn}/pdf?incoming=${row.direction === 'received'}&type=${encodeURIComponent(row.docType || '')}`
+    : `/v3/api/gib-portal/documents/${row.ettn}/download?kind=pdf&approved=${row.approved}`;
+  const htmlUrl = row.channel === 'EFatura'
+    ? `/v3/api/efatura-portal/documents/${row.ettn}/html?incoming=${row.direction === 'received'}&type=${encodeURIComponent(row.docType || '')}`
+    : `/v3/api/gib-portal/documents/${row.ettn}/download?kind=html&approved=${row.approved}`;
+
+  const runDownload = async (url, filename) => {
+    setOpen(false);
+    setBusy(true);
+    try {
+      await download(url, filename);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div ref={wrapRef} className={`d-inline-flex align-items-center justify-content-end position-relative ${dropup ? 'dropup' : ''}`}>
+      <div className="btn-group btn-group-sm flex-nowrap" role="group" aria-label="Belge işlemleri">
+        <BusyButton className="btn btn-outline-primary px-2 text-nowrap" onClick={() => onView(row)}>
+          <i className="bi bi-eye me-1" aria-hidden="true" />Görüntüle
+        </BusyButton>
+        <BusyButton className="btn btn-outline-secondary px-2 text-nowrap" title="GİB Resmî PDF indir" onClick={() => download(pdfUrl, `${baseName}.pdf`)}>
+          PDF
+        </BusyButton>
+        <button
+          type="button"
+          className="btn btn-outline-secondary px-2 dropdown-toggle"
+          title="Diğer biçimler"
+          aria-label="Diğer indirme biçimleri"
+          aria-expanded={open}
+          disabled={busy}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {busy ? <span className="spinner-border spinner-border-sm" role="status" /> : <i className="bi bi-download" aria-hidden="true" />}
+        </button>
+      </div>
+      {open && (
+        <ul
+          className="dropdown-menu dropdown-menu-end show shadow-sm py-1"
+          style={{
+            position: 'absolute',
+            right: 0,
+            ...(dropup ? { bottom: '100%', top: 'auto', marginBottom: '4px' } : { top: '100%', marginTop: '4px' }),
+            minWidth: '10.5rem',
+            zIndex: 1055,
+          }}
+        >
+          <li>
+            <button type="button" className="dropdown-item small py-1" onClick={() => runDownload(htmlUrl, `${baseName}.html`)}>
+              <i className="bi bi-filetype-html me-2 text-body-secondary" />HTML indir
+            </button>
+          </li>
+          {row.channel === 'EArsiv' && (
+            <>
+              <li>
+                <button type="button" className="dropdown-item small py-1" onClick={() => runDownload(`/v3/api/gib-portal/documents/${row.ettn}/download?kind=xml&approved=${row.approved}`, `${baseName}.xml`)}>
+                  <i className="bi bi-filetype-xml me-2 text-body-secondary" />XML indir
+                </button>
+              </li>
+              <li>
+                <button type="button" className="dropdown-item small py-1" onClick={() => runDownload(`/v3/api/gib-portal/documents/${row.ettn}/download?kind=zip&approved=${row.approved}`, `${baseName}.zip`)}>
+                  <i className="bi bi-file-earmark-zip me-2 text-body-secondary" />ZIP indir
+                </button>
+              </li>
+            </>
+          )}
+          <li><hr className="dropdown-divider my-1" /></li>
+          <li>
+            <button type="button" className="dropdown-item small py-1" onClick={() => { setOpen(false); onCopyEttn(row.ettn); }}>
+              <i className="bi bi-clipboard me-2 text-body-secondary" />ETTN kopyala
+            </button>
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function GibPdfOrHtmlModalBody({ row, pdfUrl, htmlUrl }) {
+  const [mode, setMode] = useState('pdf');
+  const [pdfObjUrl, setPdfObjUrl] = useState(null);
+  const [htmlContent, setHtmlContent] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [fallbackNote, setFallbackNote] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl = null;
+    (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const { blob } = await api.blob(`${pdfUrl}${pdfUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`);
+        if (!active) return;
+        createdUrl = URL.createObjectURL(blob);
+        setPdfObjUrl(createdUrl);
+        setMode('pdf');
+      } catch {
+        // PDF dönüştürücü yoksa doğrudan GİB HTML görünümüne düş.
+        try {
+          const html = await api.text(htmlUrl);
+          if (!active) return;
+          setHtmlContent(html);
+          setFallbackNote('PDF dönüştürme kullanılamadığı için GİB HTML görünümü gösteriliyor.');
+          setMode('html');
+        } catch (htmlErr) {
+          if (active) setError(htmlErr);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [pdfUrl, htmlUrl]);
+
+  const switchToHtml = async () => {
+    setMode('html');
+    if (htmlContent !== null) return;
+    setLoading(true);
+    try {
+      setHtmlContent(await api.text(htmlUrl));
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const printDoc = async () => {
+    if (mode === 'pdf' && pdfObjUrl) {
+      const frame = document.createElement('iframe');
+      frame.style.position = 'fixed';
+      frame.style.right = '0';
+      frame.style.bottom = '0';
+      frame.style.width = '0';
+      frame.style.height = '0';
+      frame.style.border = '0';
+      frame.src = pdfObjUrl;
+      document.body.appendChild(frame);
+      frame.onload = () => {
+        try { frame.contentWindow?.focus(); frame.contentWindow?.print(); } catch { }
+        setTimeout(() => frame.remove(), 60000);
+      };
+      return;
+    }
+    const html = htmlContent ?? await api.text(htmlUrl);
+    printHtmlDocument(html, row.documentNumber || row.ettn);
+  };
+
+  return (
+    <div>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <span className="badge text-bg-success">
+          <i className="bi bi-patch-check me-1" />GİB Resmî Belgesi · {row.documentNumber || shortEttn(row.ettn)}
+        </span>
+        <div className="d-flex flex-wrap gap-2 align-items-center">
+          <div className="btn-group btn-group-sm" role="group" aria-label="Görünüm">
+            <button type="button" className={`btn ${mode === 'pdf' ? 'btn-primary' : 'btn-outline-secondary'}`} disabled={!pdfObjUrl} onClick={() => setMode('pdf')}>
+              GİB PDF
+            </button>
+            <button type="button" className={`btn ${mode === 'html' ? 'btn-primary' : 'btn-outline-secondary'}`} onClick={switchToHtml}>
+              GİB HTML
+            </button>
+          </div>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => download(pdfUrl, `${row.documentNumber || row.ettn}.pdf`)}>
+            <i className="bi bi-filetype-pdf me-1" />PDF İndir
+          </button>
+          <button type="button" className="btn btn-sm btn-outline-secondary" onClick={printDoc}>
+            <i className="bi bi-printer me-1" />Yazdır
+          </button>
+        </div>
+      </div>
+      {fallbackNote && <div className="alert alert-info small py-1 mb-2">{fallbackNote}</div>}
+      <ErrorAlert error={error} />
+      {loading ? <Spinner /> : mode === 'pdf' && pdfObjUrl ? (
+        <iframe title="GİB Fatura PDF" src={pdfObjUrl} style={{ width: '100%', height: '74vh', border: 0 }} />
+      ) : htmlContent ? (
+        <HtmlPreview className="preview-frame" title="GİB Belge önizleme" html={htmlContent} style={{ height: '74vh' }} />
+      ) : null}
     </div>
   );
 }
@@ -149,7 +389,7 @@ function GibDocumentsView() {
 
   const [channelFilter, setChannelFilter] = useState('all'); // all | earsiv | efatura
   const [tab, setTab] = useState('issued'); // issued | received
-  const [range, setRange] = useState({ from: rangeStart(90), to: todayIso() });
+  const [range, setRange] = useState({ from: rangeStart(30), to: todayIso() });
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [result, setResult] = useState(null);
@@ -165,6 +405,7 @@ function GibDocumentsView() {
   const load = async (which = tab, activeRange = range, filter = channelFilter) => {
     if (!anyConnected) return;
     const seq = ++requestSeq.current;
+    const bust = Date.now();
     setChannelErrors([]);
     setRangeNote('');
     setFetching(true);
@@ -176,14 +417,14 @@ function GibDocumentsView() {
     let clampedNotice = '';
 
     if (wantEArsiv) {
-      const eaRange = clampRangeDays(activeRange.from, activeRange.to, 31);
+      const eaRange = clampRangeDays(activeRange.from, activeRange.to, 30);
       if (eaRange.clamped) {
         clampedNotice = `GİB e-Arşiv Portal en fazla 31 gün desteklediği için e-Arşiv sorgusu ${eaRange.from} – ${eaRange.to} aralığında, e-Fatura sorgusu ise seçili tüm aralıkta çalıştırıldı.`;
       }
       const url = which === 'issued' ? '/v3/api/gib-portal/documents' : '/v3/api/gib-portal/documents/issued-to-me';
       tasks.push(
-        api.get(`${url}?from=${eaRange.from}&to=${eaRange.to}`)
-          .then((rows) => (rows || []).map((r) => normalizeEArsivRow(r, which)))
+        api.get(`${url}?from=${eaRange.from}&to=${eaRange.to}&_t=${bust}`)
+          .then((rows) => (rows || []).map((r, idx) => normalizeEArsivRow(r, which, idx)))
           .catch((err) => { errs.push(`e-Arşiv: ${err.message || 'Belgeler alınamadı.'}`); return []; })
       );
     }
@@ -192,8 +433,8 @@ function GibDocumentsView() {
       const efRange = clampRangeDays(activeRange.from, activeRange.to, 365);
       const url = which === 'issued' ? '/v3/api/efatura-portal/documents' : '/v3/api/efatura-portal/documents/incoming';
       tasks.push(
-        api.get(`${url}?from=${efRange.from}&to=${efRange.to}`)
-          .then((rows) => (rows || []).map((r) => normalizeEFaturaRow(r, which)))
+        api.get(`${url}?from=${efRange.from}&to=${efRange.to}&_t=${bust}`)
+          .then((rows) => (rows || []).map((r, idx) => normalizeEFaturaRow(r, which, idx)))
           .catch((err) => { errs.push(`e-Fatura: ${err.message || 'Belgeler alınamadı.'}`); return []; })
       );
     }
@@ -201,7 +442,7 @@ function GibDocumentsView() {
     try {
       const parts = await Promise.all(tasks);
       if (seq === requestSeq.current) {
-        const merged = parts.flat().sort((a, b) => sortDateKey(b.documentDate).localeCompare(sortDateKey(a.documentDate)));
+        const merged = parts.flat().sort(comparePortalRows);
         setResult({ tab: which, rows: merged });
         setChannelErrors(errs);
         setRangeNote(clampedNotice);
@@ -271,11 +512,14 @@ function GibDocumentsView() {
   }
 
   const viewDocument = async (row) => {
-    const html = row.channel === 'EFatura'
-      ? await api.text(`/v3/api/efatura-portal/documents/${row.ettn}/html?incoming=${row.direction === 'received'}&type=${encodeURIComponent(row.docType || '')}`)
-      : await api.text(`/v3/api/gib-portal/documents/${row.ettn}/html?approved=${row.approved}`);
-    const title = row.channel === 'EFatura' ? 'GİB e-Fatura görünümü' : 'GİB e-Arşiv görünümü';
-    await dialogs.show(title, <HtmlPreview className="preview-frame" title="Belge önizleme" html={html} />, 'xl');
+    const htmlUrl = row.channel === 'EFatura'
+      ? `/v3/api/efatura-portal/documents/${row.ettn}/html?incoming=${row.direction === 'received'}&type=${encodeURIComponent(row.docType || '')}`
+      : `/v3/api/gib-portal/documents/${row.ettn}/html?approved=${row.approved}`;
+    const pdfUrl = row.channel === 'EFatura'
+      ? `/v3/api/efatura-portal/documents/${row.ettn}/pdf?incoming=${row.direction === 'received'}&type=${encodeURIComponent(row.docType || '')}`
+      : `/v3/api/gib-portal/documents/${row.ettn}/download?kind=pdf&approved=${row.approved}`;
+    const title = row.channel === 'EFatura' ? 'GİB e-Fatura PDF Önizleme' : 'GİB e-Arşiv PDF Önizleme';
+    await dialogs.show(title, <GibPdfOrHtmlModalBody row={row} pdfUrl={pdfUrl} htmlUrl={htmlUrl} />, 'xl');
   };
 
   return (
@@ -413,8 +657,17 @@ function GibDocumentsView() {
               <Empty icon="inbox">Seçili tarih aralığında ve kanal filtresinde belge bulunamadı.</Empty>
             ) : (
               <>
-                <div className="table-responsive">
-                  <table className="table table-hover align-middle mb-0">
+                <div className="w-100">
+                  <table className="table table-hover align-middle mb-0 w-100" style={{ tableLayout: 'fixed' }}>
+                    <colgroup>
+                      <col style={{ width: '82px' }} />
+                      <col style={{ width: '17%' }} />
+                      <col style={{ width: '96px' }} />
+                      <col />
+                      <col style={{ width: '150px' }} />
+                      <col style={{ width: '17%' }} />
+                      <col style={{ width: '196px' }} />
+                    </colgroup>
                     <thead>
                       <tr>
                         <th className="text-nowrap">Kanal</th>
@@ -427,27 +680,27 @@ function GibDocumentsView() {
                       </tr>
                     </thead>
                     <tbody>
-                      {pagedRows.map((row) => (
+                      {pagedRows.map((row, idx) => (
                         <tr key={row.key}>
                           <td className="text-nowrap">
                             <span className={`badge ${row.channel === 'EFatura' ? 'text-bg-primary' : 'text-bg-info'}`}>
                               {row.channel === 'EFatura' ? 'e-Fatura' : 'e-Arşiv'}
                             </span>
                           </td>
-                          <td className="text-nowrap">
-                            <div className="font-monospace fw-semibold">{row.documentNumber}</div>
-                            {row.meta && <div className="small text-body-secondary">{row.meta}</div>}
-                          </td>
-                          <td className="text-nowrap">{row.documentDate}</td>
                           <td>
-                            <div className="text-truncate fw-medium" style={{ maxWidth: '12.5rem' }} title={row.counterpartyTitle}>{row.counterpartyTitle}</div>
-                            {row.counterpartyTaxId && <div className="small text-body-secondary font-monospace text-nowrap">{row.counterpartyTaxId}</div>}
+                            <div className="font-monospace fw-semibold text-truncate" title={row.documentNumber}>{row.documentNumber}</div>
+                            {row.meta && <div className="small text-body-secondary text-truncate" title={row.meta}>{row.meta}</div>}
+                          </td>
+                          <td className="small text-nowrap">{row.documentDate}</td>
+                          <td>
+                            <div className="text-truncate fw-medium" title={row.counterpartyTitle}>{row.counterpartyTitle}</div>
+                            {row.counterpartyTaxId && <div className="small text-body-secondary font-monospace text-truncate">{row.counterpartyTaxId}</div>}
                           </td>
                           <td className="text-nowrap">
                             {row.ettn ? (
-                              <span className="d-inline-flex align-items-center gap-1">
-                                <code className="small text-body" title={row.ettn}>{shortEttn(row.ettn)}</code>
-                                <button type="button" className="btn btn-link btn-sm p-0 text-body-secondary" title="ETTN kopyala" aria-label="ETTN kopyala" onClick={() => copyEttn(row.ettn)}>
+                              <span className="d-inline-flex align-items-center gap-1 mw-100">
+                                <code className="small text-body text-truncate" title={row.ettn}>{shortEttn(row.ettn)}</code>
+                                <button type="button" className="btn btn-link btn-sm p-0 text-body-secondary flex-shrink-0" title="ETTN kopyala" aria-label="ETTN kopyala" onClick={() => copyEttn(row.ettn)}>
                                   <i className="bi bi-clipboard" aria-hidden="true" />
                                 </button>
                               </span>
@@ -457,30 +710,20 @@ function GibDocumentsView() {
                             {(() => {
                               const st = splitStatus(row.status);
                               return (
-                                <div className="d-flex flex-column align-items-start gap-1">
-                                  <span className={`badge text-nowrap ${row.statusOk ? 'text-bg-success' : 'text-bg-warning'}`}>{st.primary}</span>
-                                  {st.detail && <span className="small text-body-secondary lh-sm" style={{ maxWidth: '14rem' }}>{st.detail}</span>}
+                                <div className="d-flex flex-column align-items-start gap-1 min-w-0">
+                                  <span className={`badge text-wrap text-start ${row.statusOk ? 'text-bg-success' : 'text-bg-warning'}`}>{st.primary}</span>
+                                  {st.detail && <span className="small text-body-secondary lh-sm text-break">{st.detail}</span>}
                                 </div>
                               );
                             })()}
                           </td>
                           <td className="text-end text-nowrap">
-                            {row.ettn && (
-                              <div className="btn-group btn-group-sm">
-                                <BusyButton className="btn btn-outline-primary px-2" onClick={() => viewDocument(row)}>
-                                  <i className="bi bi-eye me-1" />Görüntüle
-                                </BusyButton>
-                                {row.channel === 'EArsiv' ? (
-                                  <>
-                                    <BusyButton className="btn btn-outline-secondary px-2" title="Orijinal GİB HTML indir" onClick={() => download(`/v3/api/gib-portal/documents/${row.ettn}/download?kind=html&approved=${row.approved}`, `${row.documentNumber || row.ettn}.html`)}>HTML</BusyButton>
-                                    <BusyButton className="btn btn-outline-secondary px-2" title="Orijinal GİB XML indir" onClick={() => download(`/v3/api/gib-portal/documents/${row.ettn}/download?kind=xml&approved=${row.approved}`, `${row.documentNumber || row.ettn}.xml`)}>XML</BusyButton>
-                                    <BusyButton className="btn btn-outline-secondary px-2" title="GİB ZIP indir" onClick={() => download(`/v3/api/gib-portal/documents/${row.ettn}/download?kind=zip&approved=${row.approved}`, `${row.documentNumber || row.ettn}.zip`)}>ZIP</BusyButton>
-                                  </>
-                                ) : (
-                                  <BusyButton className="btn btn-outline-secondary px-2" title="GİB e-Fatura HTML indir" onClick={() => download(`/v3/api/efatura-portal/documents/${row.ettn}/html?incoming=${row.direction === 'received'}&type=${encodeURIComponent(row.docType || '')}`, `${row.documentNumber || row.ettn}.html`)}>HTML</BusyButton>
-                                )}
-                              </div>
-                            )}
+                            <RowActions
+                              row={row}
+                              dropup={pagedRows.length > 3 && idx >= pagedRows.length - 2}
+                              onView={viewDocument}
+                              onCopyEttn={copyEttn}
+                            />
                           </td>
                         </tr>
                       ))}

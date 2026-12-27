@@ -13,7 +13,7 @@ export const SETTINGS = [
       { to: '/settings/notes', icon: 'sticky', label: 'Not şablonları', text: 'Faturaya eklenecek hazır notlar', policy: 'InvoiceRead', tenant: true },
       { to: '/settings/banks', icon: 'bank2', label: 'Banka hesapları', text: 'IBAN bilgileri ve fatura notu', policy: 'InvoiceRead', tenant: true },
       { to: '/settings/numbering', icon: '123', label: 'Numaralandırma', text: 'Belge serileri ve sayaçlar', policy: 'InvoiceRead', tenant: true },
-      { to: '/settings/certificate', icon: 'patch-check', label: 'İmza sertifikası', text: 'Mali mühür / e-imza sertifika bilgileri ve süresi' },
+      { to: '/settings/certificate', icon: 'patch-check', label: 'E-İmza / Mali Mühür', text: 'Web üzerinden USB akıllı kart, yerel köprü veya PFX bağlantısı ve XAdES-BES imzalama' },
     ],
   },
   {
@@ -35,10 +35,11 @@ export const SETTINGS = [
   {
     group: 'Entegrasyon',
     items: [
+      { to: '/settings/gib-connections', icon: 'bank', label: 'GİB Bağlantıları', text: 'Kullanıcı/firma bazlı e-Fatura, e-Arşiv, Test/Canlı ve sertifika bağlantıları', policy: 'IntegrationManage', tenant: true },
       { to: '/settings/integrations', icon: 'plug', label: 'Entegrasyonlar', text: 'WooCommerce, Shopify, WHMCS, WISECP, webhook', policy: 'IntegrationManage', tenant: true },
       { to: '/settings/api-keys', icon: 'key', label: 'API anahtarları', text: 'Üçüncü taraf uygulama erişimi', policy: 'ApiKeyManage', tenant: true },
       { to: '/settings/developers', icon: 'code-square', label: 'Geliştirici dokümanı', text: 'Kimlik doğrulama, örnekler, uç noktalar' },
-      { to: '/settings/gib-portal', icon: 'bank', label: 'GİB e-Arşiv Portal', text: 'Portal bağlantısı ve test kullanıcısı', policy: 'GibPortal', tenant: true },
+      { to: '/settings/gib-portal', icon: 'bank', label: 'GİB e-Arşiv & e-Fatura Portal', text: 'Test ve canlı portal oturumu, test kullanıcısı alma ve belge işlemleri', policy: 'GibPortal', tenant: true },
     ],
   },
   {
@@ -53,7 +54,7 @@ export const SETTINGS = [
     items: [
       { to: '/settings/account', icon: 'person-lock', label: 'Hesabım ve 2FA', text: 'Şifre, iki adımlı doğrulama, oturumlar' },
       { to: '/settings/security', icon: 'shield-lock', label: 'Güvenlik politikası', text: '2FA, oturum ve ağ erişimi', policy: 'SecurityManage' },
-      { to: '/settings/security/shield', icon: 'shield-shaded', label: 'Güvenlik kalkanı & ban', text: 'Sadece yerel ağ, kopyalama koruması ve spam IP yasağı', policy: 'SecurityManage' },
+      { to: '/settings/security/shield', icon: 'shield-shaded', label: 'Güvenlik kalkanı & ban', text: 'Sadece yerel ağ, kopyalama koruması ve spam IP yasağı', policy: 'PlatformAdmin' },
       { to: '/settings/security/ip-access', icon: 'shield', label: 'IP Erişimi', text: 'IP adresleri ve ağ erişim kuralları', policy: 'IpAccessManage' },
       { to: '/settings/security/outbound-network', icon: 'globe2', label: 'Dış bağlantı izinleri', text: 'Webhook ve bildirimler için izinli sunucular', policy: 'PlatformAdmin' },
       { to: '/settings/audit', icon: 'shield-check', label: 'Denetim izi', text: 'Hash zincirli kullanıcı ve sistem işlem kayıtları', policy: 'AuditRead' },

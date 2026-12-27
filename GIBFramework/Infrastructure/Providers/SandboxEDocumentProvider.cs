@@ -47,7 +47,7 @@ public sealed class SandboxEDocumentProvider(ProviderOptions options, IClock clo
         return Task.FromResult(new SendResult(SendOutcome.Accepted, doc.Reference, "Sandbox: alındı.", raw, Encoding.UTF8.GetBytes("ACCEPTED " + doc.Reference)));
     }
 
-    public Task<ProviderStatusResult> GetStatusAsync(Guid tenantId, Guid ettn, CancellationToken cancellationToken)
+    public Task<ProviderStatusResult> GetStatusAsync(Guid tenantId, Guid ettn, GibConnection? connection, CancellationToken cancellationToken)
     {
         if (!_documents.TryGetValue((tenantId, ettn), out var doc))
         {
@@ -76,35 +76,102 @@ public sealed class SandboxEDocumentProvider(ProviderOptions options, IClock clo
     private sealed record SandboxDocument(EDocumentType DocumentType, string Reference, ProviderDocumentState State, int SendCount);
 }
 
-public sealed class GibDirectProvider : IEDocumentProvider
+public sealed class GibDirectProvider(GibDirectSoapClient soapClient, ProviderOptions options, IClock clock, Services.Ubl.UblValidator? validator = null) : IEDocumentProvider
 {
-    private const string Message = "GİB doğrudan entegrasyonu etkin değil: GİB izni/test süreci tamamlanmadan kullanılamaz.";
+    private const string DisabledMessage =
+        "Resmî GİB doğrudan entegrasyonu bu sunucuda kapalı (Providers:GibDirectEnabled=false). Açmak için GİB doğrudan entegrasyon onayı, Ek-3 test kabulü, statik IP ve mali mühür gerekir.";
 
     public string Name => "GibDirect";
 
-    public Task<TaxpayerLookupResult> LookupTaxpayerAsync(string taxId, CancellationToken cancellationToken) => throw new ProviderUnavailableException(Message);
+    /// <summary>
+    /// Resmî doğrudan entegrasyonda mükellef listesi tek tek sorgulanmaz; imzalı kullanıcı listesi dosyası
+    /// (EFatura:DirectoryPath) EFaturaDirectory tarafından yüklenir.
+    /// </summary>
+    public Task<TaxpayerLookupResult> LookupTaxpayerAsync(string taxId, CancellationToken cancellationToken) =>
+        throw new ForbiddenOperationException("PROVIDER_OPERATION_UNSUPPORTED",
+            "GİB doğrudan entegrasyon servisinde tekil mükellef sorgusu yoktur; güncel GİB kullanıcı listesini yükleyin.");
 
-    public Task<SendResult> SendAsync(SendRequest request, CancellationToken cancellationToken) => throw new ProviderUnavailableException(Message);
+    public async Task<SendResult> SendAsync(SendRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        EnsureEnabled();
 
-    public Task<ProviderStatusResult> GetStatusAsync(Guid tenantId, Guid ettn, CancellationToken cancellationToken) => throw new ProviderUnavailableException(Message);
+        if (request.DocumentType != EDocumentType.EFatura)
+        {
+            return request.Connection is { DocumentType: EDocumentType.EArsiv }
+                ? new SendResult(SendOutcome.Accepted, request.Ettn.ToString("D"), "Belge düzenlendi; GİB'e günlük e-Arşiv raporuyla bildirilecek.", [], [])
+                : NotSent("Etkin ve varsayılan bir 'GİB Doğrudan e-Arşiv' bağlantı profili yok; belge düzenlenmedi.");
+        }
+
+        if (request.Connection is not { } connection)
+        {
+            return NotSent("Etkin ve varsayılan bir 'GİB Doğrudan e-Fatura' bağlantı profili yok; belge gönderilmedi.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.CustomerAlias))
+        {
+            return NotSent("Alıcının GİB posta kutusu etiketi bilinmiyor; belge gönderilmedi.");
+        }
+
+        var (senderTaxId, receiverTaxId) = ReadParties(request.SignedUbl);
+        var (zipName, zipBytes, md5, envelope) = GibDirectSoapClient.PackageSenderEnvelope(
+            request.Ettn, senderTaxId, connection.SenderAlias, receiverTaxId, request.CustomerAlias.Trim(), request.SignedUbl, clock.UtcNow);
+        var issues = validator?.ValidateEnvelope(envelope) ?? [];
+        if (issues.Count > 0)
+        {
+            return NotSent("Gönderim zarfı GİB kurallarından geçemedi; belge gönderilmedi. " + string.Join(" | ", issues.Select(i => i.Message)));
+        }
+
+        var res = await soapClient.SendDocumentAsync(connection.Environment, request.Ettn.ToString("D"), zipName, zipBytes, md5, connection.Endpoint, cancellationToken);
+        var message = res.FaultMessage is { } fault ? $"GİB {res.FaultCode}: {fault}" : res.Message;
+        return new SendResult(res.Outcome, res.Outcome == SendOutcome.Rejected ? null : res.EnvelopeId, message, res.RawRequest, res.RawResponse);
+    }
+
+    public async Task<ProviderStatusResult> GetStatusAsync(Guid tenantId, Guid ettn, GibConnection? connection, CancellationToken cancellationToken)
+    {
+        EnsureEnabled();
+        if (connection is null)
+        {
+            return new ProviderStatusResult(ProviderDocumentState.Unknown, null, "Belgenin gönderildiği GİB bağlantısı kayıtlı değil.", clock.UtcNow);
+        }
+
+        var res = await soapClient.GetApplicationResponseAsync(connection.Environment, ettn.ToString("D"), connection.Endpoint, cancellationToken);
+        var message = res.ResponseCode is null ? res.Description : $"GİB {res.ResponseCode}: {res.Description}";
+        return new ProviderStatusResult(res.MappedState, res.Found ? res.EnvelopeId : null, message, clock.UtcNow);
+    }
 
     public Task<ProviderCancellationResult> CancelArchiveInvoiceAsync(Guid tenantId, Guid ettn, string reason, CancellationToken cancellationToken) =>
-        throw new ProviderUnavailableException(Message);
+        Task.FromResult(new ProviderCancellationResult(true, ettn.ToString("D"), "İptal kaydedildi; GİB'e günlük e-Arşiv raporundaki faturaIptal kaydıyla bildirilecek."));
+
+    private static SendResult NotSent(string message) => new(SendOutcome.Rejected, null, message, [], []);
+
+    private void EnsureEnabled()
+    {
+        if (!options.GibDirectEnabled)
+        {
+            throw new ForbiddenOperationException("GIB_DIRECT_NOT_ENABLED", DisabledMessage);
+        }
+    }
+
+    private static (string Sender, string Receiver) ReadParties(byte[] signedUbl)
+    {
+        using var stream = new MemoryStream(signedUbl);
+        var summary = Services.Ubl.UblInvoiceReader.Read(Services.Ubl.UblInvoiceReader.LoadSecure(stream));
+        return (summary.Supplier.TaxId ?? throw new ValidationFailedException("XML_INVOICE_INCOMPLETE", "İmzalı faturada satıcı VKN/TCKN yok.", []),
+            summary.Customer.TaxId ?? throw new ValidationFailedException("XML_INVOICE_INCOMPLETE", "İmzalı faturada alıcı VKN/TCKN yok.", []));
+    }
 }
 
 public sealed class ProviderRegistry
 {
     private readonly Dictionary<string, IEDocumentProvider> _providers;
+    private readonly ProviderOptions _options;
 
     public ProviderRegistry(IEnumerable<IEDocumentProvider> providers, ProviderOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        _options = options;
         _providers = providers.ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
-
-        if (options.SpecialIntegratorMode)
-        {
-            throw new InvalidOperationException("SpecialIntegratorMode GİB özel entegratör izni olmadan açılamaz.");
-        }
 
         if (options.PortalOnly || !_providers.ContainsKey("Sandbox"))
         {
@@ -123,13 +190,19 @@ public sealed class ProviderRegistry
     }
 
     public IEDocumentProvider Active { get; }
-    public bool IntegratorAvailable => Active is not GibDirectProvider;
+    /// <summary>Uygulamanın kendisi imzalayıp gönderebiliyor mu? Değilse belge resmî portalda düzenlenip imzalı XML'i içe aktarılır.</summary>
+    public bool IntegratorAvailable => Active is not GibDirectProvider || _options.GibDirectEnabled;
 
-    public void RequireIntegrator()
+    public void RequireIntegrator(EDocumentType? documentType = null)
     {
         if (!IntegratorAvailable)
         {
-            throw new ProviderUnavailableException("Bu ortamda yerel entegratör imzası ve iletimi kapalıdır.");
+            throw new ProviderUnavailableException("Bu sunucuda uygulama içi imza ve GİB gönderimi kapalı. Belgeyi resmî GİB portalında düzenleyip imzalı XML dosyasını içe aktarın.");
+        }
+
+        if (Active is GibDirectProvider && documentType is { } type && type is not (EDocumentType.EFatura or EDocumentType.EArsiv))
+        {
+            throw new ForbiddenOperationException("PROVIDER_OPERATION_UNSUPPORTED", "Bu belge türü GİB doğrudan entegrasyonunda desteklenmiyor.");
         }
     }
 

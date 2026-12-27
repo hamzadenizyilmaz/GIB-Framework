@@ -367,6 +367,7 @@ public sealed class OrderService(
             TypeCode = InvoiceTypeCode.SATIS,
             Currency = order.Currency,
             OrderNumber = order.OrderNumber,
+            OrderDate = DateOnly.FromDateTime(TurkeyTime.ToTurkey(order.OrderedAt).DateTime),
             OrderId = order.Id,
             CargoShipmentId = shipment?.Id ?? order.CargoShipmentId,
             DeliveryMode = shipment is not null ? "Cargo" : "Physical",

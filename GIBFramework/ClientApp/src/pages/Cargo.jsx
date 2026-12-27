@@ -987,20 +987,20 @@ function DesiCalculatorModal({ koliNo, initialWeight, onClose, onApply }) {
       <div className="modal-body">
         <div className="row g-3 mb-3">
           <div className="col-4">
-            <label className="form-label small">En (cm)</label>
-            <input className="form-control" type="number" min="1" step="0.5" value={en} onChange={(e) => setEn(e.target.value)} />
+            <label className="form-label small" htmlFor="cargo-1">En (cm)</label>
+            <input id="cargo-1" className="form-control" type="number" min="1" step="0.5" value={en} onChange={(e) => setEn(e.target.value)} />
           </div>
           <div className="col-4">
-            <label className="form-label small">Boy (cm)</label>
-            <input className="form-control" type="number" min="1" step="0.5" value={boy} onChange={(e) => setBoy(e.target.value)} />
+            <label className="form-label small" htmlFor="cargo-2">Boy (cm)</label>
+            <input id="cargo-2" className="form-control" type="number" min="1" step="0.5" value={boy} onChange={(e) => setBoy(e.target.value)} />
           </div>
           <div className="col-4">
-            <label className="form-label small">Yükseklik (cm)</label>
-            <input className="form-control" type="number" min="1" step="0.5" value={yukseklik} onChange={(e) => setYukseklik(e.target.value)} />
+            <label className="form-label small" htmlFor="cargo-3">Yükseklik (cm)</label>
+            <input id="cargo-3" className="form-control" type="number" min="1" step="0.5" value={yukseklik} onChange={(e) => setYukseklik(e.target.value)} />
           </div>
           <div className="col-12">
-            <label className="form-label small">Gerçek Ağırlık (kg)</label>
-            <input className="form-control" type="number" min="0.1" step="0.1" value={agirlik} onChange={(e) => setAgirlik(e.target.value)} />
+            <label className="form-label small" htmlFor="cargo-4">Gerçek Ağırlık (kg)</label>
+            <input id="cargo-4" className="form-control" type="number" min="0.1" step="0.1" value={agirlik} onChange={(e) => setAgirlik(e.target.value)} />
           </div>
         </div>
         <div className="p-3 rounded border bg-body-tertiary small d-grid gap-1">
@@ -1343,16 +1343,16 @@ function CarrierEditorModal({ carrier, onClose, onSaved }) {
         <div className="row g-3">
           {schema.envs?.length > 1 ? (
             <div className="col-md-7">
-              <label className="form-label">Ortam / API Adresi</label>
-              <select className="form-select font-monospace" value={form.apiBaseUrl} onChange={(e) => setForm((f) => ({ ...f, apiBaseUrl: e.target.value }))}>
+              <label className="form-label" htmlFor="cargo-5">Ortam / API Adresi</label>
+              <select id="cargo-5" className="form-select font-monospace" value={form.apiBaseUrl} onChange={(e) => setForm((f) => ({ ...f, apiBaseUrl: e.target.value }))}>
                 {schema.envs.map(([url, lbl]) => <option key={url} value={url}>{lbl}</option>)}
                 {form.apiBaseUrl && !schema.envs.some(([u]) => u === form.apiBaseUrl) && <option value={form.apiBaseUrl}>{form.apiBaseUrl}</option>}
               </select>
             </div>
           ) : (
             <div className="col-md-7">
-              <label className="form-label">API Adresi</label>
-              <input className="form-control font-monospace" value={form.apiBaseUrl} onChange={(e) => setForm((f) => ({ ...f, apiBaseUrl: e.target.value }))} />
+              <label className="form-label" htmlFor="cargo-6">API Adresi</label>
+              <input id="cargo-6" className="form-control font-monospace" value={form.apiBaseUrl} onChange={(e) => setForm((f) => ({ ...f, apiBaseUrl: e.target.value }))} />
             </div>
           )}
 
@@ -1368,29 +1368,29 @@ function CarrierEditorModal({ carrier, onClose, onSaved }) {
           </div>
 
           <div className={schema.showSecret ? 'col-md-6' : 'col-12'}>
-            <label className="form-label">{schema.keyLabel}</label>
-            <input className="form-control" type="password" placeholder={carrier.hasCredentials ? 'Kayıtlı (değiştirmek için yeni değer girin)' : ''}
+            <label className="form-label" htmlFor="cargo-7">{schema.keyLabel}</label>
+            <input id="cargo-7" className="form-control" type="password" placeholder={carrier.hasCredentials ? 'Kayıtlı (değiştirmek için yeni değer girin)' : ''}
               value={form.apiKey} onChange={(e) => setForm((f) => ({ ...f, apiKey: e.target.value }))} />
           </div>
 
           {schema.showSecret && (
             <div className="col-md-6">
-              <label className="form-label">{schema.secretLabel}</label>
-              <input className="form-control" type="password" placeholder={carrier.hasCredentials ? 'Kayıtlı (değiştirmek için yeni değer girin)' : ''}
+              <label className="form-label" htmlFor="cargo-8">{schema.secretLabel}</label>
+              <input id="cargo-8" className="form-control" type="password" placeholder={carrier.hasCredentials ? 'Kayıtlı (değiştirmek için yeni değer girin)' : ''}
                 value={form.apiSecret} onChange={(e) => setForm((f) => ({ ...f, apiSecret: e.target.value }))} />
             </div>
           )}
 
           {schema.supportsResources ? (
             <div className="col-12">
-              <label className="form-label d-flex justify-content-between align-items-center">
+              <label className="form-label d-flex justify-content-between align-items-center" htmlFor="cargo-9">
                 <span>{schema.resourceLabel}</span>
                 <button type="button" className="btn btn-link btn-sm p-0 text-decoration-none" disabled={loadingRes} onClick={() => fetchResources(false)}>
                   <i className="bi bi-arrow-clockwise me-1" />{loadingRes ? 'Çekiliyor…' : schema.resourceButton}
                 </button>
               </label>
               {resources.length > 0 ? (
-                <select className="form-select" value={form.accountCode} onChange={(e) => setForm((f) => ({ ...f, accountCode: e.target.value }))}>
+                <select id="cargo-9" className="form-select" value={form.accountCode} onChange={(e) => setForm((f) => ({ ...f, accountCode: e.target.value }))}>
                   <option value="">Otomatik / Seçiniz…</option>
                   {resources.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -1405,17 +1405,17 @@ function CarrierEditorModal({ carrier, onClose, onSaved }) {
             </div>
           ) : (
             <div className="col-12">
-              <label className="form-label">{schema.accountLabel}</label>
-              <input className="form-control font-monospace" placeholder={schema.accountPlaceholder}
+              <label className="form-label" htmlFor="cargo-10">{schema.accountLabel}</label>
+              <input id="cargo-10" className="form-control font-monospace" placeholder={schema.accountPlaceholder}
                 value={form.accountCode} onChange={(e) => setForm((f) => ({ ...f, accountCode: e.target.value }))} />
             </div>
           )}
 
           {schema.showWebhookHint && webhookUrl && (
             <div className="col-12">
-              <label className="form-label small text-body-secondary">Kargonomi Webhook Bildirim Adresi</label>
+              <label className="form-label small text-body-secondary" htmlFor="cargo-11">Kargonomi Webhook Bildirim Adresi</label>
               <div className="input-group input-group-sm">
-                <input className="form-control font-monospace bg-body-tertiary" readOnly value={webhookUrl} />
+                <input id="cargo-11" className="form-control font-monospace bg-body-tertiary" readOnly value={webhookUrl} />
                 <button type="button" className="btn btn-outline-secondary" onClick={async () => {
                   await navigator.clipboard?.writeText(webhookUrl);
                   toast('Webhook adresi kopyalandı.');
@@ -1466,16 +1466,16 @@ function CarrierEditorModal({ carrier, onClose, onSaved }) {
             <div className="small fw-semibold text-body-secondary mb-2">Resmi Şirket / Cari Kart Eşleştirme Bilgileri</div>
             <div className="row g-2">
               <div className="col-12">
-                <label className="form-label small">Resmi Şirket Unvanı</label>
-                <input className="form-control form-control-sm" value={form.legalTitle} onChange={(e) => setForm((f) => ({ ...f, legalTitle: e.target.value }))} />
+                <label className="form-label small" htmlFor="cargo-12">Resmi Şirket Unvanı</label>
+                <input id="cargo-12" className="form-control form-control-sm" value={form.legalTitle} onChange={(e) => setForm((f) => ({ ...f, legalTitle: e.target.value }))} />
               </div>
               <div className="col-md-6">
-                <label className="form-label small">Vergi Dairesi</label>
-                <input className="form-control form-control-sm" value={form.taxOffice} onChange={(e) => setForm((f) => ({ ...f, taxOffice: e.target.value }))} />
+                <label className="form-label small" htmlFor="cargo-13">Vergi Dairesi</label>
+                <input id="cargo-13" className="form-control form-control-sm" value={form.taxOffice} onChange={(e) => setForm((f) => ({ ...f, taxOffice: e.target.value }))} />
               </div>
               <div className="col-md-6">
-                <label className="form-label small">Vergi Kimlik Numarası (VKN)</label>
-                <input className="form-control form-control-sm font-monospace" maxLength={11} value={form.taxId}
+                <label className="form-label small" htmlFor="cargo-14">Vergi Kimlik Numarası (VKN)</label>
+                <input id="cargo-14" className="form-control form-control-sm font-monospace" maxLength={11} value={form.taxId}
                   onChange={(e) => setForm((f) => ({ ...f, taxId: e.target.value.replace(/\D/g, '').slice(0, 11) }))} />
               </div>
             </div>
@@ -1526,18 +1526,18 @@ function MovementModal({ shipment, canManage, onClose, onUpdated }) {
         {canManage && (
           <div className="row g-2 border-top pt-3">
             <div className="col-md-4">
-              <label className="form-label small">Yeni Durum</label>
-              <select className="form-select form-select-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <label className="form-label small" htmlFor="cargo-15">Yeni Durum</label>
+              <select id="cargo-15" className="form-select form-select-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
                 {STATUS_STEPS.filter((s) => s !== 'Taslak' && s !== 'İptal Edildi').map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
             <div className="col-md-4">
-              <label className="form-label small">Konum / Şube</label>
-              <input className="form-control form-control-sm" value={location} onChange={(e) => setLocation(e.target.value)} />
+              <label className="form-label small" htmlFor="cargo-16">Konum / Şube</label>
+              <input id="cargo-16" className="form-control form-control-sm" value={location} onChange={(e) => setLocation(e.target.value)} />
             </div>
             <div className="col-md-4">
-              <label className="form-label small">Açıklama</label>
-              <input className="form-control form-control-sm" value={description} onChange={(e) => setDescription(e.target.value)} />
+              <label className="form-label small" htmlFor="cargo-17">Açıklama</label>
+              <input id="cargo-17" className="form-control form-control-sm" value={description} onChange={(e) => setDescription(e.target.value)} />
             </div>
           </div>
         )}

@@ -109,7 +109,7 @@ public static class PdfImages
         var bitsPerPixel = channels * depth;
         var stride = ((width * bitsPerPixel) + 7) / 8;
         var bpp = Math.Max(1, bitsPerPixel / 8);
-        var raw = Inflate(idat.ToArray());
+        var raw = Inflate(idat.ToArray(), (stride + 1) * height);
         if (raw.Length < (stride + 1) * height)
         {
             return null;
@@ -211,12 +211,12 @@ public static class PdfImages
         return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
 
-    private static byte[] Inflate(byte[] data)
+    // Yalnız görüntünün gerektirdiği kadar açılır; şişirilmiş dosya belleği dolduramaz.
+    private static byte[] Inflate(byte[] data, int size)
     {
         using var input = new MemoryStream(data);
         using var z = new ZLibStream(input, CompressionMode.Decompress);
-        using var output = new MemoryStream();
-        z.CopyTo(output);
-        return output.ToArray();
+        var output = new byte[size];
+        return output[..z.ReadAtLeast(output, size, throwOnEndOfStream: false)];
     }
 }

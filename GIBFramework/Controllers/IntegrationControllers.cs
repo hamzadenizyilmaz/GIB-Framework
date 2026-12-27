@@ -1,3 +1,4 @@
+using GIBFramework.Middleware;
 using System.ComponentModel.DataAnnotations;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
@@ -23,6 +24,9 @@ public sealed record SendInvoiceRequest(IReadOnlyList<MessageChannel> Channels, 
 [Authorize(Policy = Policies.InvoiceRead)]
 public sealed class InvoiceDeliveryController(
     InvoiceDocumentService documents,
+    Services.GibPortal.GibPortalService gibPortal,
+    Services.GibPortal.EFaturaPortalService efaturaPortal,
+    Infrastructure.GibPortal.PortalAutomationPolicy portalAutomation,
     NotificationService notifications,
     MessageDeliveryService delivery,
     MessageRepository messages,
@@ -33,16 +37,20 @@ public sealed class InvoiceDeliveryController(
 {
     [HttpGet("{id:guid}/pdf")]
     [Authorize(Policy = Policies.InvoiceFullDocument)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Pdf(Guid id, CancellationToken ct)
     {
         var invoice = await documents.LoadAsync(context.RequireTenant(), id, ct) ?? throw new NotFoundException("Fatura bulunamadı.");
-        var pdf = await documents.RenderPdfAsync(invoice, ct);
+        var gibHtml = await TryResolveGibOfficialHtmlAsync(invoice, ct);
+        var (pdf, isOfficialGib) = await documents.RenderPdfWithSourceAsync(invoice, ct, gibHtml);
+        Response.Headers["X-Document-Source"] = isOfficialGib ? "gib" : "local";
         await audit.AppendAsync(new AuditEntry("INVOICE_PDF_DOWNLOADED", "Invoice", id.ToString()), null, ct);
         return File(pdf, "application/pdf", InvoiceDocumentService.FileBaseName(invoice) + ".pdf");
     }
 
     [HttpGet("{id:guid}/preview")]
     [Authorize(Policy = Policies.InvoiceFullDocument)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Preview(Guid id, CancellationToken ct)
     {
         Response.OnStarting(() =>
@@ -51,9 +59,97 @@ public sealed class InvoiceDeliveryController(
             return Task.CompletedTask;
         });
         var invoice = await documents.LoadAsync(context.RequireTenant(), id, ct) ?? throw new NotFoundException("Fatura bulunamadı.");
-        var html = await documents.RenderPreviewAsync(invoice, ct);
+        var gibHtml = await TryResolveGibOfficialHtmlAsync(invoice, ct);
+        string html;
+        if (!string.IsNullOrWhiteSpace(gibHtml))
+        {
+            Response.Headers["X-Document-Source"] = "gib";
+            html = $"<!--email_off-->{InvoiceDocumentService.RestrictPreview(gibHtml)}<!--/email_off-->";
+        }
+        else
+        {
+            Response.Headers["X-Document-Source"] = "local";
+            html = await documents.RenderPreviewAsync(invoice, ct);
+        }
+
         await audit.AppendAsync(new AuditEntry("INVOICE_PREVIEWED", "Invoice", id.ToString()), null, ct);
         return Content(html, "text/html; charset=utf-8");
+    }
+
+    [HttpGet("{id:guid}/gib-preview")]
+    [Authorize(Policy = Policies.InvoiceFullDocument)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GibPreview(Guid id, CancellationToken ct)
+    {
+        var invoice = await documents.LoadAsync(context.RequireTenant(), id, ct) ?? throw new NotFoundException("Fatura bulunamadı.");
+        var gibHtml = await TryResolveGibOfficialHtmlAsync(invoice, ct);
+        if (string.IsNullOrWhiteSpace(gibHtml))
+        {
+            return ApiProblem.Result(HttpContext, StatusCodes.Status404NotFound, "GIB_DOCUMENT_NOT_AVAILABLE", "Bu fatura için GİB'den alınmış resmî belge henüz bulunmuyor.");
+        }
+
+        Response.OnStarting(() =>
+        {
+            Response.Headers.ContentSecurityPolicy = InvoiceDocumentService.PreviewPolicy + "; sandbox; frame-ancestors 'none'";
+            return Task.CompletedTask;
+        });
+        Response.Headers["X-Document-Source"] = "gib";
+        await audit.AppendAsync(new AuditEntry("INVOICE_GIB_PREVIEWED", "Invoice", id.ToString()), null, ct);
+        return Content($"<!--email_off-->{gibHtml}<!--/email_off-->", "text/html; charset=utf-8");
+    }
+
+    private static bool LooksLikeHtmlDocument(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return false;
+        var trimmed = content.TrimStart();
+        if (trimmed.StartsWith('{') && !trimmed.Contains("<html", StringComparison.OrdinalIgnoreCase) && !trimmed.Contains("<table", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return trimmed.Contains('<');
+    }
+
+    private async Task<string?> TryResolveGibOfficialHtmlAsync(Invoice invoice, CancellationToken ct)
+    {
+        var stored = await documents.TryGetOriginalHtmlAsync(invoice, ct);
+        if (LooksLikeHtmlDocument(stored))
+        {
+            return stored;
+        }
+
+        if (!portalAutomation.Allowed || invoice.IssuanceChannel != IssuanceChannel.GibPortal)
+        {
+            return null;
+        }
+
+        if (invoice.DocumentType == EDocumentType.EArsiv)
+        {
+            try
+            {
+                var live = await gibPortal.GetHtmlAsync(invoice.Id, ct);
+                if (LooksLikeHtmlDocument(live)) return live;
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // Portal session may not be connected; fall through cleanly.
+            }
+        }
+
+        if (invoice.DocumentType == EDocumentType.EFatura)
+        {
+            try
+            {
+                var live = await efaturaPortal.GetDocumentHtmlAsync(invoice.Uuid.ToString("D"), incoming: false, invoice.TypeCode.ToString(), ct);
+                if (LooksLikeHtmlDocument(live)) return live;
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // e-Fatura portal session may not be connected or draft not yet sent.
+            }
+        }
+
+        return null;
     }
 
     [HttpGet("{id:guid}/share-link")]

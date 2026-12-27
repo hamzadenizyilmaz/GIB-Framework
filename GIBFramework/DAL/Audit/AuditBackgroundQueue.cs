@@ -19,7 +19,8 @@ public sealed record QueuedAuditItem(
 public sealed partial class AuditBackgroundQueue(IServiceScopeFactory scopes, DatabaseInitialization database, ILogger<AuditBackgroundQueue> logger) : BackgroundService
 {
     private readonly Channel<QueuedAuditItem> channel = Channel.CreateBounded<QueuedAuditItem>(
-        new BoundedChannelOptions(4096) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
+        new BoundedChannelOptions(4096) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest },
+        dropped => Log.Dropped(logger, dropped.Entry.Action, dropped.CorrelationId));
 
     public bool TryEnqueue(QueuedAuditItem item) => channel.Writer.TryWrite(item);
 
@@ -69,7 +70,7 @@ public sealed partial class AuditBackgroundQueue(IServiceScopeFactory scopes, Da
                 item.TimestampUtc,
                 deadline.Token);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             Log.PersistFailed(logger, item.Entry.Action, ex);
         }
@@ -77,6 +78,9 @@ public sealed partial class AuditBackgroundQueue(IServiceScopeFactory scopes, Da
 
     private static partial class Log
     {
+        [LoggerMessage(Level = LogLevel.Error, Message = "Denetim kuyruğu dolu; kayıt düşürüldü: {Action} ({CorrelationId})")]
+        public static partial void Dropped(ILogger logger, string action, string? correlationId);
+
         [LoggerMessage(Level = LogLevel.Error, Message = "Arka plan denetim kaydı yazılamadı: {Action}")]
         public static partial void PersistFailed(ILogger logger, string action, Exception exception);
     }

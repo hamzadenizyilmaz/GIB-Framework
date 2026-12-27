@@ -10,7 +10,9 @@ public sealed record GibPortalSession(
     string PortalUserCodeMasked,
     string PortalTaxId,
     string PortalTitle,
-    DateTimeOffset ConnectedAt);
+    DateTimeOffset ConnectedAt,
+    string? ConnectedBy = null,
+    string? ConnectedByName = null);
 
 public sealed class GibPortalSessionStore(IMemoryCache cache, IDataProtectionProvider dataProtection, GibPortalOptions options)
 {
@@ -19,19 +21,19 @@ public sealed class GibPortalSessionStore(IMemoryCache cache, IDataProtectionPro
     public void Save(GibPortalSession session, string token)
     {
         ArgumentNullException.ThrowIfNull(session);
-        cache.Set(Key(session.TenantId, session.OwnerUserId), new Entry(session, _protector.Protect(token)), new MemoryCacheEntryOptions
+        cache.Set(Key(session.TenantId), new Entry(session, _protector.Protect(token)), new MemoryCacheEntryOptions
         {
-            SlidingExpiration = TimeSpan.FromMinutes(options.SessionIdleMinutes),
+            SlidingExpiration = TimeSpan.FromMinutes(Math.Clamp(options.SessionIdleMinutes, 1, 240)),
             AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(8),
         });
     }
 
-    public (GibPortalSession Session, string Token)? Get(Guid tenantId, string userId) =>
-        cache.TryGetValue<Entry>(Key(tenantId, userId), out var entry) && entry is not null
+    public (GibPortalSession Session, string Token)? Get(Guid tenantId, string? userId = null) =>
+        cache.TryGetValue<Entry>(Key(tenantId), out var entry) && entry is not null
             ? (entry.Session, _protector.Unprotect(entry.ProtectedToken))
             : null;
 
-    public void Remove(Guid tenantId, string userId) => cache.Remove(Key(tenantId, userId));
+    public void Remove(Guid tenantId, string? userId = null) => cache.Remove(Key(tenantId));
 
     public void SavePendingSms(GibPortalSession session, Guid invoiceId, Guid ettn, string oid) =>
         cache.Set(SmsKey(session, invoiceId, ettn), _protector.Protect(oid), TimeSpan.FromMinutes(5));
@@ -42,10 +44,10 @@ public sealed class GibPortalSessionStore(IMemoryCache cache, IDataProtectionPro
     public void RemovePendingSms(GibPortalSession session, Guid invoiceId, Guid ettn) =>
         cache.Remove(SmsKey(session, invoiceId, ettn));
 
-    private static string Key(Guid tenantId, string userId) => $"gibportal:{tenantId:N}:{userId.ToLowerInvariant()}";
+    private static string Key(Guid tenantId) => $"gibportal:{tenantId:N}";
 
     private static string SmsKey(GibPortalSession session, Guid invoiceId, Guid ettn) =>
-        $"gibsms:{session.TenantId:N}:{session.OwnerUserId.ToLowerInvariant()}:{session.Environment}:{session.ConnectedAt.UtcTicks}:{invoiceId:N}:{ettn:N}";
+        $"gibsms:{session.TenantId:N}:{session.Environment}:{session.ConnectedAt.UtcTicks}:{invoiceId:N}:{ettn:N}";
 
     private sealed record Entry(GibPortalSession Session, string ProtectedToken);
 }

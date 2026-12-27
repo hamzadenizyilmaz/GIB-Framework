@@ -3,7 +3,7 @@
 Bu belge, **GIB Framework** platformunun **v7.5.0** sonrasında planlanan ürün, masaüstü uygulaması, mevzuat, entegrasyon ve altyapı gelişim aşamalarını hedef sürümler ve takvimlerle birlikte tanımlar.
 
 > **Son güncelleme:** 24 Aralık 2026  
-> **Güncel kararlı sürüm:** `v7.5.0` (Şema 8)  
+> **Güncel kararlı sürüm:** `v7.5.0` (Şema 10)  
 > **Planlama dönemi:** Ocak 2027 – Mart 2028
 
 ---
@@ -26,11 +26,12 @@ Bu belge, **GIB Framework** platformunun **v7.5.0** sonrasında planlanan ürün
 
 ### v7.5.0 — 24 Aralık 2026 (Yayında)
 
-- Bağımsız e-Fatura ve e-Arşiv portal oturum mimarisi, canlı GİB PK dizini eşitlemesi ve başarısızlıkta kapalı (fail-closed) belge türü yönlendirmesi.
-- Birleşik **GİB Portal Belgeleri** ve **Gelen Faturalar** canlı sorgulama, 366 günlük e-Fatura taraması ve VUK m.230 sürekli doğrulamaları.
+- GİB doğrudan entegrasyon istemcisi (resmî WSDL sözleşmeleri), başarısızlıkta kapalı (fail-closed) belge türü yönlendirmesi ve VUK m.230 doğrulamaları.
+- Portal ekranlarının otomasyonu üretimde kapatıldı; portalda düzenlenen belgeler içe aktarılır.
+- Windows Forms masaüstü uygulaması ve Setup.exe.
 - Kargo taşıyıcı tanımlarının tamamen `dbo.CargoCarrierDefinitions` SQL Server tablosuna taşınması.
 - `SecurityShield`, `IpAccess` ve salt yerel modda (`/f/...`) müşteri fatura bağlantısı istisnasının eksiksiz hale getirilmesi.
-- `GIBFramework-Install-v7.5.0.sql` ve `GIBFramework-Update-v7.5.0.sql` (Şema 8) kurulum/yükseltme paketleri.
+- `GIBFramework-Install-v7.5.0.sql` ve `GIBFramework-Update-v7.5.0.sql` (Şema 10) kurulum/yükseltme paketleri.
 
 ---
 
@@ -49,7 +50,6 @@ Bu belge, **GIB Framework** platformunun **v7.5.0** sonrasında planlanan ürün
    - İmza sertifikası geçerlilik süresi, CRL/OCSP iptal kontrolü ve zaman damgası (TSA) entegrasyonu.
 3. **Zamanlanmış GİB PK Dizini İşçisi (1–15 Şubat 2027)**
    - Belirlenen aralıklarla (ör. saatlik) GİB PK listesini güncelleyen, eklenen/silinen mükellefleri fark kaydı olarak tutan ve kaynak erişim hatasında yöneticileri uyaran arka plan işçisi (`EFaturaDirectorySyncWorker`).
-   - Özel Entegratör (SOAP/REST) bağdaştırıcıları için standart eklenti arayüzünün (`IEBelgeProvider`) yayınlanması.
 
 ---
 

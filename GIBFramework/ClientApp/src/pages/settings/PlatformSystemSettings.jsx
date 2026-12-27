@@ -13,6 +13,64 @@ function Switch({ id, label, hint, checked, onChange }) {
   );
 }
 
+const TIMESTAMP_AUTH = [['None', 'Kimlik gerekmiyor'], ['Basic', 'Kullanıcı adı ve parola (HTTP Basic)'], ['KamuSm', 'Kamu SM müşteri numarası ve parola']];
+
+/** e-Arşiv raporunun imzasına eklenen zaman damgasının kaynağı; ötekilerden ayrı kaydedilir. */
+function TimestampCard() {
+  const toast = useToast();
+  const { data, loading, error, setData } = useLoad(() => api.get('/v3/api/settings/timestamp'), []);
+  const [form, setForm] = useState(null);
+  const [saveError, setSaveError] = useState(null);
+  useEffect(() => {
+    if (data) setForm({ url: data.url || '', auth: data.auth, userName: data.userName || '', password: '', clearPassword: false });
+  }, [data]);
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const save = async () => {
+    setSaveError(null);
+    try {
+      setData(await api.put('/v3/api/settings/timestamp', { ...form, url: form.url.trim() || null, userName: form.userName.trim() || null, password: form.password || null }));
+      toast('Zaman damgası ayarı kaydedildi.');
+    } catch (err) {
+      setSaveError(err);
+    }
+  };
+  const test = async () => {
+    setSaveError(null);
+    try {
+      const r = await api.post('/v3/api/settings/timestamp/test', {});
+      toast(`Zaman damgası alındı: ${new Date(r.time).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}`);
+    } catch (err) {
+      setSaveError(err);
+    }
+  };
+  return (
+    <Card title="Zaman damgası (e-Arşiv raporu)" icon="clock" className="mt-4">
+      <ErrorAlert error={error || saveError} />
+      {loading || !form ? (error ? null : <Spinner />) : (
+        <div className="row g-3">
+          <div className="col-md-6"><label className="form-label" htmlFor="ts-url">Hizmet adresi</label>
+            <input className="form-control font-monospace" id="ts-url" maxLength={400} value={form.url} onChange={set('url')} />
+            <div className="form-text">Kamu SM veya BTK’nın yetkilendirdiği sağlayıcının size verdiği adres.</div></div>
+          <div className="col-md-6"><label className="form-label" htmlFor="ts-auth">Kimlik doğrulama</label>
+            <select className="form-select" id="ts-auth" value={form.auth} onChange={set('auth')}>{TIMESTAMP_AUTH.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+            {form.auth === 'KamuSm' && <div className="form-text">Kamu SM bu giriş biçimini yayımlamıyor; gerçek hesapla denenmedi. Kullanmadan önce “Dene” ile doğrulayın.</div>}</div>
+          {form.auth !== 'None' && <>
+            <div className="col-md-6"><label className="form-label" htmlFor="ts-user">Kullanıcı / müşteri no</label><input className="form-control" id="ts-user" maxLength={200} autoComplete="off" value={form.userName} onChange={set('userName')} /></div>
+            <div className="col-md-6"><label className="form-label" htmlFor="ts-pass">Parola</label>
+              <input className="form-control" id="ts-pass" type="password" maxLength={500} autoComplete="new-password" placeholder={data.hasPassword ? 'Kayıtlı; değiştirmek için yazın' : ''} value={form.password} onChange={set('password')} /></div>
+          </>}
+          {data.hasPassword && <div className="col-12"><Switch id="ts-clear" label="Kayıtlı parolayı sil" checked={form.clearPassword} onChange={(v) => setForm((f) => ({ ...f, clearPassword: v }))} /></div>}
+          <div className="col-12 d-flex flex-wrap align-items-center gap-2">
+            <BusyButton onClick={save}>Zaman damgası ayarını kaydet</BusyButton>
+            <BusyButton className="btn btn-outline-secondary" disabled={!data.configured} onClick={test}>Dene</BusyButton>
+            <span className="small text-body-secondary">Deneme, ücretli hesapta bir kontör harcar.</span>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function PlatformSystemSettings() {
   const toast = useToast();
   const { data, loading, error, setData } = useLoad(() => api.get('/v3/api/system/settings'), []);
@@ -88,7 +146,7 @@ export function PlatformSystemSettings() {
     <SettingsLayout
       icon="sliders"
       title="Sistem ayarları"
-      subtitle="Alan adı, güvenlik izolasyonu, GİB Portal, e-imza ve arka plan servis ayarları"
+      subtitle="Alan adı, güvenlik izolasyonu, GİB gönderimi, e-imza ve arka plan servis ayarları"
       actions={form && <BusyButton onClick={save}><i className="bi bi-save me-1" />Tümünü kaydet</BusyButton>}
     >
       <div className="alert alert-info small d-flex align-items-start gap-2 mb-4">
@@ -148,13 +206,13 @@ export function PlatformSystemSettings() {
           </div>
 
           <div className="col-lg-6">
-            <Card title="GİB e-Arşiv Portal & Sağlayıcı" icon="bank" className="h-100">
+            <Card title="GİB Portal, Doğrudan Bağlantı & PK Listesi" icon="bank" className="h-100">
               <div className="row g-3">
                 <div className="col-sm-6">
-                  <Switch id="sys-gp-on" label="GİB Portal etkin" checked={form.gibPortal.enabled} onChange={setField('gibPortal', 'enabled')} />
+                  <Switch id="sys-gp-on" label="GİB e-Arşiv Portal etkin" checked={form.gibPortal.enabled} onChange={setField('gibPortal', 'enabled')} />
                 </div>
                 <div className="col-sm-6">
-                  <Switch id="sys-gp-prod" label="Canlı Portal izni" checked={form.gibPortal.allowProduction} onChange={setField('gibPortal', 'allowProduction')} />
+                  <Switch id="sys-gp-prod" label="Canlı e-Arşiv Portal izni" checked={form.gibPortal.allowProduction} onChange={setField('gibPortal', 'allowProduction')} />
                 </div>
                 <div className="col-sm-6">
                   <label className="form-label" htmlFor="sys-gp-to">Portal zaman aşımı (sn)</label>
@@ -164,21 +222,13 @@ export function PlatformSystemSettings() {
                   <label className="form-label" htmlFor="sys-gp-idle">Oturum süresi (dk)</label>
                   <input className="form-control" id="sys-gp-idle" type="number" min={1} max={240} value={form.gibPortal.sessionIdleMinutes} onChange={(e) => setField('gibPortal', 'sessionIdleMinutes')(e.target.value)} />
                 </div>
-                <div className="col-sm-6">
-                  <label className="form-label" htmlFor="sys-gp-prod-url">e-Arşiv Canlı URL</label>
-                  <input className="form-control font-monospace" id="sys-gp-prod-url" value={form.gibPortal.productionBaseUrl || ''} onChange={(e) => setField('gibPortal', 'productionBaseUrl')(e.target.value)} />
-                </div>
-                <div className="col-sm-6">
-                  <label className="form-label" htmlFor="sys-gp-test-url">e-Arşiv Test URL</label>
-                  <input className="form-control font-monospace" id="sys-gp-test-url" value={form.gibPortal.testBaseUrl || ''} onChange={(e) => setField('gibPortal', 'testBaseUrl')(e.target.value)} />
-                </div>
                 <div className="col-12 border-top pt-3">
-                  <div className="small fw-semibold text-body-secondary mb-2">GİB e-Fatura Girişi &amp; PK Listesi</div>
+                  <div className="small fw-semibold text-body-secondary mb-2">GİB e-Fatura Portal & Kayıtlı Kullanıcı (PK) Listesi</div>
                   <div className="row g-3">
                     <div className="col-sm-6">
                       <Switch
                         id="sys-ef-on"
-                        label="e-Fatura girişi etkin"
+                        label="e-Fatura Portal etkin"
                         checked={form.eFatura?.enabled !== false}
                         onChange={(v) => setForm((f) => ({ ...f, eFatura: { ...(f.eFatura || {}), enabled: v } }))}
                       />
@@ -187,17 +237,9 @@ export function PlatformSystemSettings() {
                       <Switch
                         id="sys-ef-prod"
                         label="Canlı e-Fatura giriş izni"
-                        checked={form.eFatura?.allowProductionLogin}
+                        checked={Boolean(form.eFatura?.allowProductionLogin)}
                         onChange={(v) => setForm((f) => ({ ...f, eFatura: { ...(f.eFatura || {}), allowProductionLogin: v } }))}
                       />
-                    </div>
-                    <div className="col-sm-6">
-                      <label className="form-label" htmlFor="sys-ef-prod-url">e-Fatura Canlı URL</label>
-                      <input className="form-control font-monospace" id="sys-ef-prod-url" value={form.eFatura?.productionLoginUrl || ''} onChange={(e) => setForm((f) => ({ ...f, eFatura: { ...(f.eFatura || {}), productionLoginUrl: e.target.value } }))} />
-                    </div>
-                    <div className="col-sm-6">
-                      <label className="form-label" htmlFor="sys-ef-test-url">e-Fatura Test URL</label>
-                      <input className="form-control font-monospace" id="sys-ef-test-url" value={form.eFatura?.testLoginUrl || ''} onChange={(e) => setForm((f) => ({ ...f, eFatura: { ...(f.eFatura || {}), testLoginUrl: e.target.value } }))} />
                     </div>
                     <div className="col-12">
                       <label className="form-label" htmlFor="sys-ef-dir">GİB e-Fatura PK listesi dizini</label>
@@ -230,10 +272,11 @@ export function PlatformSystemSettings() {
                   <Switch id="sys-prov-direct" label="Doğrudan GİB bağlantısını aç" checked={form.providers.gibDirectEnabled} onChange={setField('providers', 'gibDirectEnabled')} />
                 </div>
                 <div className="col-sm-6">
-                  <Switch id="sys-prov-spec" label="Özel Entegratör modu" checked={form.providers.specialIntegratorMode} onChange={setField('providers', 'specialIntegratorMode')} />
-                </div>
-                <div className="col-sm-6">
-                  <Switch id="sys-ubl-val" label="Fatura şema doğrulaması" checked={form.providers.ublRequireSchemaValidation} onChange={setField('providers', 'ublRequireSchemaValidation')} />
+                  <label className="form-label" htmlFor="sys-prov-env">GİB gönderim ortamı</label>
+                  <select className="form-select" id="sys-prov-env" value={form.providers.gibDirectEnvironment || 'Test'} onChange={(e) => setField('providers', 'gibDirectEnvironment')(e.target.value)}>
+                    <option value="Test">GİB test ortamı</option>
+                    <option value="Production">GİB canlı ortam</option>
+                  </select>
                 </div>
               </div>
             </Card>
@@ -326,6 +369,7 @@ export function PlatformSystemSettings() {
           <BusyButton onClick={save}><i className="bi bi-save me-1" />Tümünü kaydet</BusyButton>
         </div>
       )}
+      <TimestampCard />
     </SettingsLayout>
   );
 }

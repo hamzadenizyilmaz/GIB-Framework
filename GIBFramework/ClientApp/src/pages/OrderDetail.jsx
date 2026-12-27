@@ -171,14 +171,14 @@ function OrderDetailView() {
           {canManage && (
             <Card title="Durum Güncelleme" icon="sliders">
               <div className="mb-3">
-                <label className="form-label small">Sipariş Durumu</label>
-                <select className="form-select" disabled={['Cancelled', 'Returned'].includes(order.status)} value={curStatus} onChange={(e) => setStatus(e.target.value)}>
+                <label className="form-label small" htmlFor="order-detail-1">Sipariş Durumu</label>
+                <select id="order-detail-1" className="form-select" disabled={['Cancelled', 'Returned'].includes(order.status)} value={curStatus} onChange={(e) => setStatus(e.target.value)}>
                   {Object.entries(ORDER_STATUSES).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
                 </select>
               </div>
               <div className="mb-3">
-                <label className="form-label small">Kargo & Teslimat Durumu</label>
-                <select className="form-select" value={curFulfill} onChange={(e) => setFulfill(e.target.value)}>
+                <label className="form-label small" htmlFor="order-detail-2">Kargo & Teslimat Durumu</label>
+                <select id="order-detail-2" className="form-select" value={curFulfill} onChange={(e) => setFulfill(e.target.value)}>
                   {Object.entries(FULFILL_STATUSES).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
                 </select>
               </div>

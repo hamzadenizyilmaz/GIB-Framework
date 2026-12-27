@@ -40,11 +40,11 @@ public sealed class TenantRepository(SqlConnectionFactory connections, IMemoryCa
     internal static async Task CreateCoreAsync(Tenant tenant, SqlConnection connection, SqlTransaction? transaction, CancellationToken cancellationToken)
     {
         await using var cmd = connection.Command("""
-            INSERT dbo.Tenants (Id, Name, TaxId, ProfileJson, EFaturaPrefix, EArsivPrefix, IsActive, CreatedAt)
-            VALUES (@id, @n, @tax, @p, @ef, @ea, @a, @c)
+            INSERT dbo.Tenants (Id, Name, TaxId, ProfileJson, EFaturaPrefix, EArsivPrefix, EArsivInternetPrefix, IsActive, CreatedAt)
+            VALUES (@id, @n, @tax, @p, @ef, @ea, @ei, @a, @c)
             """, transaction);
         cmd.With("@id", tenant.Id).With("@n", tenant.Name).With("@tax", tenant.Profile.TaxId).WithMax("@p", JsonDefaults.Serialize(tenant.Profile))
-            .With("@ef", tenant.EFaturaPrefix).With("@ea", tenant.EArsivPrefix).With("@a", tenant.IsActive).With("@c", tenant.CreatedAt);
+            .With("@ef", tenant.EFaturaPrefix).With("@ea", tenant.EArsivPrefix).With("@ei", tenant.EArsivInternetPrefix).With("@a", tenant.IsActive).With("@c", tenant.CreatedAt);
         try
         {
             await cmd.ExecuteNonQueryAsync(cancellationToken);
@@ -95,10 +95,10 @@ public sealed class TenantRepository(SqlConnectionFactory connections, IMemoryCa
         ArgumentNullException.ThrowIfNull(tenant);
         await using var connection = await connections.OpenSystemAsync(cancellationToken);
         await using var cmd = connection.Command("""
-            UPDATE dbo.Tenants SET Name = @n, TaxId = @tax, ProfileJson = @p, EFaturaPrefix = @ef, EArsivPrefix = @ea WHERE Id = @id
+            UPDATE dbo.Tenants SET Name = @n, TaxId = @tax, ProfileJson = @p, EFaturaPrefix = @ef, EArsivPrefix = @ea, EArsivInternetPrefix = @ei WHERE Id = @id
             """);
         cmd.With("@id", tenant.Id).With("@n", tenant.Name).With("@tax", tenant.Profile.TaxId).WithMax("@p", JsonDefaults.Serialize(tenant.Profile))
-            .With("@ef", tenant.EFaturaPrefix).With("@ea", tenant.EArsivPrefix);
+            .With("@ef", tenant.EFaturaPrefix).With("@ea", tenant.EArsivPrefix).With("@ei", tenant.EArsivInternetPrefix);
         int updated;
         try
         {
@@ -156,6 +156,7 @@ public sealed class TenantRepository(SqlConnectionFactory connections, IMemoryCa
                 Profile = JsonDefaults.Deserialize<InvoiceParty>(r.Get<string>("ProfileJson")),
                 EFaturaPrefix = r.Get<string>("EFaturaPrefix"),
                 EArsivPrefix = r.Get<string>("EArsivPrefix"),
+                EArsivInternetPrefix = r.GetNullableString("EArsivInternetPrefix"),
                 IsActive = r.Get<bool>("IsActive"),
                 CreatedAt = r.Get<DateTimeOffset>("CreatedAt"),
             });

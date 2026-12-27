@@ -36,6 +36,7 @@ const EMPTY_SETTINGS = {
   webDavUrl: '',
   forcePathStyle: true,
   useSsl: true,
+  hostKeyFingerprint: '',
 };
 
 const EMPTY_CFG = {
@@ -220,16 +221,16 @@ export function BackupSettings() {
           <Card title="Dosyadan Doğrudan Yedek Geri Yükle (.zip / .gfbak)" icon="upload" className="mb-4">
             <div className="row g-3 align-items-end">
               <div className="col-md-3">
-                <label className="form-label small">Geri Yükleme Kapsamı</label>
-                <select className="form-select" value={uploadScope} onChange={(e) => setUploadScope(e.target.value)}>
+                <label className="form-label small" htmlFor="backup-settings-1">Geri Yükleme Kapsamı</label>
+                <select id="backup-settings-1" className="form-select" value={uploadScope} onChange={(e) => setUploadScope(e.target.value)}>
                   <option value="Full">Eksik kayıtları ekle ve dosyaları değiştir</option>
                   <option value="Database">Yalnızca eksik kayıtları ekle</option>
                   <option value="Files">Yalnızca Belge Kasası / Ayarlar</option>
                 </select>
               </div>
               <div className="col-md-3">
-                <label className="form-label small">Şifre Çözme Parolası (Şifreliyse)</label>
-                <input className="form-control" type="password" placeholder="Varsa şifre..." value={uploadPass} onChange={(e) => setUploadPass(e.target.value)} />
+                <label className="form-label small" htmlFor="backup-settings-2">Şifre Çözme Parolası (Şifreliyse)</label>
+                <input id="backup-settings-2" className="form-control" type="password" placeholder="Varsa şifre..." value={uploadPass} onChange={(e) => setUploadPass(e.target.value)} />
               </div>
               <div className="col-md-3 d-flex align-items-center">
                 <div className="form-check">
@@ -388,84 +389,87 @@ function BackupConfigModal({ config, providers, onClose, onSaved }) {
         <ErrorAlert error={error} />
         <div className="row g-3">
           <div className="col-md-6">
-            <label className="form-label">Profil Adı *</label>
-            <input className="form-control" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+            <label className="form-label" htmlFor="backup-settings-3">Profil Adı *</label>
+            <input id="backup-settings-3" className="form-control" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
           </div>
           <div className="col-md-6">
-            <label className="form-label">Depolama Sağlayıcısı</label>
-            <select className="form-select" value={form.provider} onChange={(e) => setForm((f) => ({ ...f, provider: e.target.value }))}>
+            <label className="form-label" htmlFor="backup-settings-4">Depolama Sağlayıcısı</label>
+            <select id="backup-settings-4" className="form-select" value={form.provider} onChange={(e) => setForm((f) => ({ ...f, provider: e.target.value }))}>
               {providers.map((p) => <option key={p.kind} value={p.kind}>{p.label} — {p.description}</option>)}
             </select>
           </div>
 
           {isLocal && (
             <div className="col-12">
-              <label className="form-label">Sunucu Klasör Yolu (Boşsa varsayılan uygulama yedek klasörü)</label>
-              <input className="form-control font-monospace" placeholder="D:\Backups\GIBFramework" value={form.settings.directoryPath || ''} onChange={(e) => setS('directoryPath', e.target.value)} />
+              <label className="form-label" htmlFor="backup-settings-5">Sunucu Klasör Yolu (Boşsa varsayılan uygulama yedek klasörü)</label>
+              <input id="backup-settings-5" className="form-control font-monospace" placeholder="D:\Backups\GIBFramework" value={form.settings.directoryPath || ''} onChange={(e) => setS('directoryPath', e.target.value)} />
             </div>
           )}
 
           {(isS3 || isGcs) && (
             <>
-              <div className="col-md-6"><label className="form-label">Bucket Adı *</label><input className="form-control font-monospace" value={form.settings.bucketName || ''} onChange={(e) => setS('bucketName', e.target.value)} /></div>
-              <div className="col-md-6"><label className="form-label">Bölge (Region)</label><input className="form-control font-monospace" value={form.settings.region || ''} onChange={(e) => setS('region', e.target.value)} /></div>
-              <div className="col-md-8"><label className="form-label">S3 / Servis Endpoint URL</label><input className="form-control font-monospace" placeholder="https://<account>.r2.cloudflarestorage.com veya s3.wasabisys.com" value={form.settings.endpointUrl || ''} onChange={(e) => setS('endpointUrl', e.target.value)} /></div>
-              <div className="col-md-4"><label className="form-label">Ön Ek Klasör (Prefix)</label><input className="form-control font-monospace" value={form.settings.pathPrefix || ''} onChange={(e) => setS('pathPrefix', e.target.value)} /></div>
-              <div className="col-md-6"><label className="form-label">{isGcs ? 'Access Key / Hizmet Hesabı E-postası' : 'Access Key ID'}</label><input className="form-control font-monospace" value={form.settings.accessKey || ''} onChange={(e) => setS('accessKey', e.target.value)} /></div>
-              <div className="col-md-6"><label className="form-label">{isGcs ? 'Secret Key veya Service Account JSON' : 'Secret Access Key'}</label><input className="form-control" type="password" placeholder={config.hasSecret ? 'Değiştirmek için girin' : ''} value={form.secretKeyOrPassword} onChange={(e) => setForm((f) => ({ ...f, secretKeyOrPassword: e.target.value }))} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-6">Bucket Adı *</label><input id="backup-settings-6" className="form-control font-monospace" value={form.settings.bucketName || ''} onChange={(e) => setS('bucketName', e.target.value)} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-7">Bölge (Region)</label><input id="backup-settings-7" className="form-control font-monospace" value={form.settings.region || ''} onChange={(e) => setS('region', e.target.value)} /></div>
+              <div className="col-md-8"><label className="form-label" htmlFor="backup-settings-8">S3 / Servis Endpoint URL</label><input id="backup-settings-8" className="form-control font-monospace" placeholder="https://<account>.r2.cloudflarestorage.com veya s3.wasabisys.com" value={form.settings.endpointUrl || ''} onChange={(e) => setS('endpointUrl', e.target.value)} /></div>
+              <div className="col-md-4"><label className="form-label" htmlFor="backup-settings-9">Ön Ek Klasör (Prefix)</label><input id="backup-settings-9" className="form-control font-monospace" value={form.settings.pathPrefix || ''} onChange={(e) => setS('pathPrefix', e.target.value)} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-10">{isGcs ? 'Access Key / Hizmet Hesabı E-postası' : 'Access Key ID'}</label><input id="backup-settings-10" className="form-control font-monospace" value={form.settings.accessKey || ''} onChange={(e) => setS('accessKey', e.target.value)} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-11">{isGcs ? 'Secret Key veya Service Account JSON' : 'Secret Access Key'}</label><input id="backup-settings-11" className="form-control" type="password" placeholder={config.hasSecret ? 'Değiştirmek için girin' : ''} value={form.secretKeyOrPassword} onChange={(e) => setForm((f) => ({ ...f, secretKeyOrPassword: e.target.value }))} /></div>
             </>
           )}
 
           {isAzure && (
             <>
-              <div className="col-md-6"><label className="form-label">Storage Account Adı</label><input className="form-control font-monospace" value={form.settings.accountName || ''} onChange={(e) => setS('accountName', e.target.value)} /></div>
-              <div className="col-md-6"><label className="form-label">Container Adı</label><input className="form-control font-monospace" value={form.settings.bucketName || ''} onChange={(e) => setS('bucketName', e.target.value)} /></div>
-              <div className="col-12"><label className="form-label">Account Shared Key veya SAS Token</label><input className="form-control" type="password" value={form.secretKeyOrPassword} onChange={(e) => setForm((f) => ({ ...f, secretKeyOrPassword: e.target.value }))} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-12">Storage Account Adı</label><input id="backup-settings-12" className="form-control font-monospace" value={form.settings.accountName || ''} onChange={(e) => setS('accountName', e.target.value)} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-13">Container Adı</label><input id="backup-settings-13" className="form-control font-monospace" value={form.settings.bucketName || ''} onChange={(e) => setS('bucketName', e.target.value)} /></div>
+              <div className="col-12"><label className="form-label" htmlFor="backup-settings-14">Account Shared Key veya SAS Token</label><input id="backup-settings-14" className="form-control" type="password" value={form.secretKeyOrPassword} onChange={(e) => setForm((f) => ({ ...f, secretKeyOrPassword: e.target.value }))} /></div>
             </>
           )}
 
           {isSftp && (
             <>
-              <div className="col-md-5"><label className="form-label">Sunucu Host / IP *</label><input className="form-control font-monospace" value={form.settings.host || ''} onChange={(e) => setS('host', e.target.value)} /></div>
-              <div className="col-md-3"><label className="form-label">Port</label><input className="form-control" type="number" value={form.settings.port || 22} onChange={(e) => setS('port', e.target.value)} /></div>
-              <div className="col-md-4"><label className="form-label">Protokol</label>
-                <select className="form-select" value={form.settings.protocol || 'SFTP'} onChange={(e) => setS('protocol', e.target.value)}>
+              <div className="col-md-5"><label className="form-label" htmlFor="backup-settings-15">Sunucu Host / IP *</label><input id="backup-settings-15" className="form-control font-monospace" value={form.settings.host || ''} onChange={(e) => setS('host', e.target.value)} /></div>
+              <div className="col-md-3"><label className="form-label" htmlFor="backup-settings-16">Port</label><input id="backup-settings-16" className="form-control" type="number" value={form.settings.port || 22} onChange={(e) => setS('port', e.target.value)} /></div>
+              <div className="col-md-4"><label className="form-label" htmlFor="backup-settings-17">Protokol</label>
+                <select id="backup-settings-17" className="form-select" value={form.settings.protocol || 'SFTP'} onChange={(e) => setS('protocol', e.target.value)}>
                   <option value="SFTP">SFTP (SSH)</option>
                   <option value="FTPS">FTPS (TLS)</option>
                 </select>
               </div>
-              <div className="col-md-6"><label className="form-label">Kullanıcı Adı</label><input className="form-control" value={form.settings.username || ''} onChange={(e) => setS('username', e.target.value)} /></div>
-              <div className="col-md-6"><label className="form-label">Şifre veya Private Key (PEM)</label><input className="form-control" type="password" value={form.secretKeyOrPassword} onChange={(e) => setForm((f) => ({ ...f, secretKeyOrPassword: e.target.value }))} /></div>
-              <div className="col-12"><label className="form-label">Uzak Klasör Yolu</label><input className="form-control font-monospace" value={form.settings.pathPrefix || ''} onChange={(e) => setS('pathPrefix', e.target.value)} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-18">Kullanıcı Adı</label><input id="backup-settings-18" className="form-control" value={form.settings.username || ''} onChange={(e) => setS('username', e.target.value)} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-19">Şifre veya Private Key (PEM)</label><input id="backup-settings-19" className="form-control" type="password" value={form.secretKeyOrPassword} onChange={(e) => setForm((f) => ({ ...f, secretKeyOrPassword: e.target.value }))} /></div>
+              <div className="col-12"><label className="form-label" htmlFor="backup-settings-20">Uzak Klasör Yolu</label><input id="backup-settings-20" className="form-control font-monospace" value={form.settings.pathPrefix || ''} onChange={(e) => setS('pathPrefix', e.target.value)} /></div>
+              {form.provider !== 'Ftps' && (form.settings.protocol || 'SFTP') === 'SFTP' && (
+                <div className="col-12"><label className="form-label" htmlFor="backup-settings-24">SFTP sunucu anahtarı parmak izi (SHA256)</label><input id="backup-settings-24" className="form-control font-monospace" placeholder="SHA256:…" value={form.settings.hostKeyFingerprint || ''} onChange={(e) => setS('hostKeyFingerprint', e.target.value)} aria-describedby="backup-settings-24-help" /><div id="backup-settings-24-help" className="form-text">Boşken bağlantı denemesi sunucunun parmak izini gösterir ve bağlanmaz. Değeri sunucu yöneticisiyle doğrulayıp kaydedin.</div></div>
+              )}
             </>
           )}
 
           {isSmb && (
             <>
-              <div className="col-12"><label className="form-label">UNC Paylaşım Yolu * (ör. \\192.168.1.50\Backups)</label><input className="form-control font-monospace" value={form.settings.sharePath || ''} onChange={(e) => setS('sharePath', e.target.value)} /></div>
-              <div className="col-md-6"><label className="form-label">Kullanıcı Adı</label><input className="form-control" value={form.settings.username || ''} onChange={(e) => setS('username', e.target.value)} /></div>
-              <div className="col-md-6"><label className="form-label">Parola</label><input className="form-control" type="password" value={form.secretKeyOrPassword} onChange={(e) => setForm((f) => ({ ...f, secretKeyOrPassword: e.target.value }))} /></div>
+              <div className="col-12"><label className="form-label" htmlFor="backup-settings-21">UNC Paylaşım Yolu * (ör. \\192.168.1.50\Backups)</label><input id="backup-settings-21" className="form-control font-monospace" value={form.settings.sharePath || ''} onChange={(e) => setS('sharePath', e.target.value)} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-22">Kullanıcı Adı</label><input id="backup-settings-22" className="form-control" value={form.settings.username || ''} onChange={(e) => setS('username', e.target.value)} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-23">Parola</label><input id="backup-settings-23" className="form-control" type="password" value={form.secretKeyOrPassword} onChange={(e) => setForm((f) => ({ ...f, secretKeyOrPassword: e.target.value }))} /></div>
             </>
           )}
 
           {isWebDav && (
             <>
-              <div className="col-12"><label className="form-label">WebDAV / Nextcloud URL *</label><input className="form-control font-monospace" placeholder="https://cloud.ornek.com/remote.php/dav/files/kullanici/" value={form.settings.webDavUrl || ''} onChange={(e) => setS('webDavUrl', e.target.value)} /></div>
-              <div className="col-md-6"><label className="form-label">Kullanıcı Adı</label><input className="form-control" value={form.settings.username || ''} onChange={(e) => setS('username', e.target.value)} /></div>
-              <div className="col-md-6"><label className="form-label">Uygulama Parolası</label><input className="form-control" type="password" value={form.secretKeyOrPassword} onChange={(e) => setForm((f) => ({ ...f, secretKeyOrPassword: e.target.value }))} /></div>
+              <div className="col-12"><label className="form-label" htmlFor="backup-settings-24">WebDAV / Nextcloud URL *</label><input id="backup-settings-24" className="form-control font-monospace" placeholder="https://cloud.ornek.com/remote.php/dav/files/kullanici/" value={form.settings.webDavUrl || ''} onChange={(e) => setS('webDavUrl', e.target.value)} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-25">Kullanıcı Adı</label><input id="backup-settings-25" className="form-control" value={form.settings.username || ''} onChange={(e) => setS('username', e.target.value)} /></div>
+              <div className="col-md-6"><label className="form-label" htmlFor="backup-settings-26">Uygulama Parolası</label><input id="backup-settings-26" className="form-control" type="password" value={form.secretKeyOrPassword} onChange={(e) => setForm((f) => ({ ...f, secretKeyOrPassword: e.target.value }))} /></div>
             </>
           )}
 
-          <div className="col-md-4"><label className="form-label">Zamanlama</label>
-            <select className="form-select" value={form.scheduleCron || ''} onChange={(e) => setForm((f) => ({ ...f, scheduleCron: e.target.value }))}>
+          <div className="col-md-4"><label className="form-label" htmlFor="backup-settings-27">Zamanlama</label>
+            <select id="backup-settings-27" className="form-select" value={form.scheduleCron || ''} onChange={(e) => setForm((f) => ({ ...f, scheduleCron: e.target.value }))}>
               {SCHEDULE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </div>
-          <div className="col-md-4"><label className="form-label">Saklanacak Yedek Sayısı</label>
-            <input className="form-control" type="number" min="1" max="365" value={form.retentionCount} onChange={(e) => setForm((f) => ({ ...f, retentionCount: e.target.value }))} />
+          <div className="col-md-4"><label className="form-label" htmlFor="backup-settings-28">Saklanacak Yedek Sayısı</label>
+            <input id="backup-settings-28" className="form-control" type="number" min="1" max="365" value={form.retentionCount} onChange={(e) => setForm((f) => ({ ...f, retentionCount: e.target.value }))} />
           </div>
-          <div className="col-md-4"><label className="form-label">Özel Şifreleme Parolası (AES-256)</label>
-            <input className="form-control" type="password" placeholder="Boşsa sistem anahtarı kullanılır" value={form.encryptionPassphrase} onChange={(e) => setForm((f) => ({ ...f, encryptionPassphrase: e.target.value }))} />
+          <div className="col-md-4"><label className="form-label" htmlFor="backup-settings-29">Özel Şifreleme Parolası (AES-256)</label>
+            <input id="backup-settings-29" className="form-control" type="password" placeholder="Boşsa sistem anahtarı kullanılır" value={form.encryptionPassphrase} onChange={(e) => setForm((f) => ({ ...f, encryptionPassphrase: e.target.value }))} />
           </div>
 
           <div className="col-12 d-flex flex-wrap gap-4 border-top pt-3">
@@ -516,8 +520,8 @@ function RestoreModal({ run, onClose, onDone }) {
         <ErrorAlert error={error} />
         <p className="small"><strong>{run.fileName}</strong> yedeği sisteme geri uygulanacaktır.</p>
         <div className="mb-3">
-          <label className="form-label small">Kapsam</label>
-          <select className="form-select" value={scope} onChange={(e) => setScope(e.target.value)}>
+          <label className="form-label small" htmlFor="backup-settings-30">Kapsam</label>
+          <select id="backup-settings-30" className="form-select" value={scope} onChange={(e) => setScope(e.target.value)}>
             <option value="Full">Eksik kayıtları ekle ve dosyaları değiştir</option>
             <option value="Database">Yalnızca eksik kayıtları ekle</option>
             <option value="Files">Yalnızca Dosyalar</option>
@@ -525,8 +529,8 @@ function RestoreModal({ run, onClose, onDone }) {
         </div>
         {run.encrypted && (
           <div className="mb-3">
-            <label className="form-label small">Arşiv Parolası (Özel parola belirlendiyse)</label>
-            <input className="form-control" type="password" value={pass} onChange={(e) => setPass(e.target.value)} />
+            <label className="form-label small" htmlFor="backup-settings-31">Arşiv Parolası (Özel parola belirlendiyse)</label>
+            <input id="backup-settings-31" className="form-control" type="password" value={pass} onChange={(e) => setPass(e.target.value)} />
           </div>
         )}
         <div className="form-check">

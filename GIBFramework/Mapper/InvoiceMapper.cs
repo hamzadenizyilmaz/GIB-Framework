@@ -43,8 +43,21 @@ public static class InvoiceMapper
             CargoCarrierTaxId = Clean(request.CargoCarrierTaxId),
             CargoTrackingNumber = Clean(request.CargoTrackingNumber),
             SendingType = request.SendingType,
+            InternetSale = request.InternetSale?.ToModel(),
         };
     }
+
+    private static InternetSale ToModel(this InternetSaleDto dto) => new()
+    {
+        WebAddress = Clean(dto.WebAddress),
+        PaymentMethod = Clean(dto.PaymentMethod),
+        PaymentDescription = Clean(dto.PaymentDescription),
+        PaymentAgent = Clean(dto.PaymentAgent),
+        PaymentDate = dto.PaymentDate,
+        ShipmentDate = dto.ShipmentDate,
+        CarrierTaxId = Clean(dto.CarrierTaxId),
+        CarrierTitle = Clean(dto.CarrierTitle),
+    };
 
     public static InvoiceParty ToParty(this PartyDto dto)
     {
@@ -87,6 +100,7 @@ public static class InvoiceMapper
             Profile = profile,
             EFaturaPrefix = request.EFaturaPrefix,
             EArsivPrefix = request.EArsivPrefix,
+            EArsivInternetPrefix = request.EArsivInternetPrefix,
             IsActive = true,
             CreatedAt = now,
         };
@@ -138,6 +152,7 @@ public static class InvoiceMapper
             OrderId = invoice.OrderId,
             CargoShipmentId = invoice.CargoShipmentId,
             DeliveryMode = invoice.DeliveryMode,
+            InternetSale = invoice.InternetSale,
             CargoCarrierCode = invoice.CargoCarrierCode,
             CargoCarrierName = invoice.CargoCarrierName,
             CargoCarrierTaxId = invoice.CargoCarrierTaxId,

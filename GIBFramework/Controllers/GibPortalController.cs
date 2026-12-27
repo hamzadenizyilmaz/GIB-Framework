@@ -18,10 +18,13 @@ public sealed record GibPortalSignRequest([StringLength(6)] string? SmsCode);
 [ApiController]
 [Route("v3/api/gib-portal")]
 [Authorize(Policy = Policies.GibPortal, AuthenticationSchemes = "Bearer")]
-public sealed class GibPortalController(GibPortalService portal) : ControllerBase
+[Infrastructure.GibPortal.PortalAutomationOnly]
+public sealed class GibPortalController(GibPortalService portal, Services.Documents.GibHtmlPdfConverter gibPdf) : ControllerBase
 {
     [HttpGet("status")]
-    public IActionResult Status() => Ok(portal.Status());
+    [Infrastructure.GibPortal.WithoutPortalAutomation]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Status(CancellationToken ct) => Ok(await portal.StatusAsync(ct));
 
     [HttpPost("connect")]
     [EnableRateLimiting(AuthController.LoginRateLimitPolicy)]
@@ -33,6 +36,7 @@ public sealed class GibPortalController(GibPortalService portal) : ControllerBas
     public async Task<IActionResult> TestUser(CancellationToken ct) => Ok(await portal.SuggestTestUserAsync(ct));
 
     [HttpPost("disconnect")]
+    [Infrastructure.GibPortal.WithoutPortalAutomation]
     public async Task<IActionResult> Disconnect(CancellationToken ct)
     {
         await portal.DisconnectAsync(ct);
@@ -43,6 +47,7 @@ public sealed class GibPortalController(GibPortalService portal) : ControllerBas
     public async Task<IActionResult> Me(CancellationToken ct) => Ok(await portal.GetUserInfoAsync(ct));
 
     [HttpGet("documents")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Documents([FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct) =>
         Ok((await portal.ListDocumentsAsync(from, to, ct)).Select(r => new
         {
@@ -57,21 +62,32 @@ public sealed class GibPortalController(GibPortalService portal) : ControllerBas
         }));
 
     [HttpGet("documents/issued-to-me")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> IssuedToMe([FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct) =>
         Ok(await portal.ListIssuedToMeAsync(from, to, ct));
 
     [HttpGet("documents/{ettn}/html")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> DocumentHtml(string ettn, [FromQuery] bool approved, CancellationToken ct)
     {
         var html = await portal.GetDocumentHtmlAsync(ettn, approved, ct);
         Response.Headers.ContentSecurityPolicy = Services.Messaging.InvoiceDocumentService.PreviewPolicy
             + "; sandbox; frame-ancestors 'none'";
-        return Content(html, "text/html; charset=utf-8");
+        return Content($"<!--email_off-->{html}<!--/email_off-->", "text/html; charset=utf-8");
     }
 
     [HttpGet("documents/{ettn}/download")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> DownloadDocument(string ettn, [FromQuery] string kind = "zip", [FromQuery] bool approved = true, CancellationToken ct = default)
     {
+        if (string.Equals(kind, "pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            var html = await portal.GetDocumentHtmlAsync(ettn, approved, ct);
+            var pdf = await gibPdf.TryConvertAsync(html, ct)
+                ?? throw new DomainException("GIB_PDF_UNAVAILABLE", "GİB belgesi PDF olarak dönüştürülemedi; HTML veya ZIP indirin.");
+            return File(pdf, "application/pdf", $"{ettn}.pdf");
+        }
+
         var (bytes, contentType, extension) = await portal.DownloadDocumentAsync(ettn, kind, approved, ct);
         return File(bytes, contentType, $"{ettn}.{extension}");
     }
@@ -91,8 +107,9 @@ public sealed class GibPortalController(GibPortalService portal) : ControllerBas
     public async Task<IActionResult> Draft(Guid id, CancellationToken ct) => Ok(await portal.CreateDraftAsync(id, ct));
 
     [HttpGet("invoices/{id:guid}/html")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Html(Guid id, CancellationToken ct) =>
-        Content(await portal.GetHtmlAsync(id, ct), "text/html; charset=utf-8");
+        Content($"<!--email_off-->{await portal.GetHtmlAsync(id, ct)}<!--/email_off-->", "text/html; charset=utf-8");
 
     [HttpPost("invoices/{id:guid}/delete-draft")]
     public async Task<InvoiceView> DeleteDraft(Guid id, [FromBody] ReasonRequest request, CancellationToken ct) =>

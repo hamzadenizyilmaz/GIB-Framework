@@ -128,16 +128,16 @@ public sealed class ReportService(SqlConnectionFactory connections)
         var orderDir = key == "least-products" ? "ASC" : "DESC";
         var rows = new List<IReadOnlyList<object?>>();
         await using var cmd = conn.Command($"""
-            SELECT ISNULL(JSON_VALUE(l.value, '$.productCode'), '-') AS Code,
-                   ISNULL(JSON_VALUE(l.value, '$.name'), 'Kalem') AS Name,
-                   ISNULL(SUM(TRY_CAST(JSON_VALUE(l.value, '$.quantity') AS decimal(28,8)) * CASE WHEN i.TypeCode = 'IADE' THEN -1.0 ELSE 1.0 END), 0) AS Qty,
-                   ISNULL(SUM(ROUND(TRY_CAST(JSON_VALUE(l.value, '$.lineExtensionAmount') AS decimal(18,2)) * {InvSignedFxSql}, 2)), 0) AS NetTotal,
-                   ISNULL(SUM(ROUND(TRY_CAST(JSON_VALUE(l.value, '$.vatAmount') AS decimal(18,2)) * {InvSignedFxSql}, 2)), 0) AS VatTotal
+            SELECT ISNULL(l.productCode, '-') AS Code,
+                   ISNULL(l.name, 'Kalem') AS Name,
+                   ISNULL(SUM(TRY_CAST(l.quantity AS decimal(28,8)) * CASE WHEN i.TypeCode = 'IADE' THEN -1.0 ELSE 1.0 END), 0) AS Qty,
+                   ISNULL(SUM(ROUND(TRY_CAST(l.lineExtensionAmount AS decimal(18,2)) * {InvSignedFxSql}, 2)), 0) AS NetTotal,
+                   ISNULL(SUM(ROUND(TRY_CAST(l.vatAmount AS decimal(18,2)) * {InvSignedFxSql}, 2)), 0) AS VatTotal
             FROM dbo.Invoices i
-            CROSS APPLY OPENJSON(i.ContentJson, '$.lines') l
+            CROSS APPLY OPENJSON(i.ContentJson, '$.lines') WITH (productCode nvarchar(4000), name nvarchar(4000), quantity nvarchar(100), lineExtensionAmount nvarchar(100), vatAmount nvarchar(100)) l
             WHERE i.TenantId = @t AND i.Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted')
               AND (@f IS NULL OR i.IssueDate >= @f) AND (@to IS NULL OR i.IssueDate <= @to)
-            GROUP BY JSON_VALUE(l.value, '$.productCode'), JSON_VALUE(l.value, '$.name')
+            GROUP BY l.productCode, l.name
             ORDER BY Qty {orderDir}
             """);
         cmd.With("@t", tenantId).With("@f", from).With("@to", to);
@@ -397,7 +397,7 @@ public sealed class ReportService(SqlConnectionFactory connections)
         if (rows.Count == 0)
         {
             await using var inv = conn.Command($"""
-                SELECT IssueDate, ISNULL(DocumentNumber, DraftNumber), ISNULL(JSON_VALUE(ContentJson, '$.customer.title'), CustomerTaxId),
+                SELECT IssueDate, ISNULL(DocumentNumber, DraftNumber), ISNULL(CustomerTitle, CustomerTaxId),
                        TypeCode, ROUND(PayableAmount * {FxFactorSql}, 2), 'TRY'
                 FROM dbo.Invoices
                 WHERE TenantId = @t AND Status IN ('Sent', 'Acknowledged', 'Delivered', 'Accepted')
@@ -597,7 +597,7 @@ public sealed class ReportService(SqlConnectionFactory connections)
         };
         await using var cmd = conn.Command($"""
             SELECT ISNULL(DocumentNumber, DraftNumber), DocumentType, Profile, TypeCode, Status, IssueDate,
-                   CustomerTaxId, ISNULL(JSON_VALUE(ContentJson, '$.customer.title'), CustomerTaxId), PayableAmount, Currency
+                   CustomerTaxId, ISNULL(CustomerTitle, CustomerTaxId), PayableAmount, Currency
             FROM dbo.Invoices
             WHERE TenantId = @t {extra} AND (@f IS NULL OR IssueDate >= @f) AND (@to IS NULL OR IssueDate <= @to)
             ORDER BY IssueDate DESC

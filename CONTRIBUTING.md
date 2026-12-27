@@ -15,7 +15,7 @@
 ## SQL değişiklikleri
 
 - Temiz kurulum ve yükseltme betiklerini birlikte güncelleyin. Uygulamanın asgari şema sürümü için `SchemaVerifier.RequiredVersion` değerini gözden geçirin.
-- `database/GIBFramework-Install-v7.5.0.sql` ve `database/GIBFramework-Update-v7.5.0.sql` betiklerini ayrı test veritabanlarında doğrulayın. Beklenen şema sürümü 8.
+- `database/GIBFramework-Install-v7.5.0.sql` ve `database/GIBFramework-Update-v7.5.0.sql` betiklerini ayrı test veritabanlarında doğrulayın. Beklenen şema sürümü 9.
 - Temiz kurulum, önceki sürümden yükseltme ve aynı betiğin ikinci çalıştırmasını ayrı yerel veritabanlarında deneyin. Firma kapsamlı değişiklikleri iki firma ve yeniden kullanılan SQL bağlantılarıyla sınayın.
 - Vergi ve mevzuat verilerini tarihli sürümlerle yönetin. Kaldırılan kuralın bitiş tarihini kapatıp yeni sürüm ekleyin. `PendingExpertReview` durumundaki kurallar için üretim onayı gerekir.
 

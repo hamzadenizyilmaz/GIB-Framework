@@ -4,6 +4,7 @@ public enum RetentionClass
 {
     VukDocument,
 
+    /// <summary>GİB ile yapılan istek ve yanıt kayıtları. Ad, saklanan kanıt manifestlerinin özetini bozmamak için eski biçimindedir; özel entegratörle ilgisi yoktur.</summary>
     SpecialIntegratorLog,
 
     Security,

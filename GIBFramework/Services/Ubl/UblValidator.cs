@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using System.Xml;
 using System.Xml.Schema;
+using System.Xml.XPath;
 using System.Xml.Xsl;
 
 namespace GIBFramework.Services.Ubl;
@@ -15,7 +17,12 @@ public sealed partial class UblValidator(UblOptions options, IHostEnvironment en
     private readonly Lazy<XmlSchemaSet?> _schemas = new(() => LoadSchemas(options, environment));
     private readonly Lazy<XslCompiledTransform?> _schematron = new(() => LoadSchematron(options, environment));
 
+    /// <summary>Bulgu belgeden değil, sunucudaki eksik veya bozuk doğrulama paketinden kaynaklanıyor.</summary>
+    public static bool IsEnvironmentProblem(string code) =>
+        code is "UBL-XSD-NOT-CONFIGURED" or "UBL-XSD-LOAD-FAILED" or "UBL-SCHEMATRON-NOT-CONFIGURED" or "UBL-SCHEMATRON-LOAD-FAILED";
+
     public bool SchemaValidationAvailable => _schemas.Value is not null;
+    public bool SchematronValidationAvailable => _schematron.Value is not null;
     public bool ProductionValidationAvailable => options.RequireSchemaValidation
         && !string.IsNullOrWhiteSpace(options.SchemaVersion) && IsSha256(options.SchemaSha256)
         && SchemaValidationAvailable && _schematron.Value is not null;
@@ -25,7 +32,18 @@ public sealed partial class UblValidator(UblOptions options, IHostEnvironment en
         ArgumentNullException.ThrowIfNull(document);
         var issues = new List<UblIssue>();
 
-        if (_schemas.Value is { } schemas)
+        XmlSchemaSet? schemas;
+        try
+        {
+            schemas = _schemas.Value;
+        }
+        catch (Exception ex) when (options.RequireSchemaValidation)
+        {
+            issues.Add(new UblIssue("UBL-XSD-LOAD-FAILED", FindingSeverity.Error, $"UBL-TR XSD paketi yüklenemedi veya bütünlük özeti doğrulamadı: {ex.Message}"));
+            return issues;
+        }
+
+        if (schemas is not null)
         {
             var copy = new XmlDocument { PreserveWhitespace = true, XmlResolver = null, Schemas = schemas };
             copy.LoadXml(document.OuterXml);
@@ -78,28 +96,206 @@ public sealed partial class UblValidator(UblOptions options, IHostEnvironment en
             }
         }
 
-        if (_schematron.Value is { } schematron)
+        XslCompiledTransform? schematron;
+        try
         {
-            using var report = new MemoryStream();
-            schematron.Transform(document, null, report);
-            report.Position = 0;
-            var result = UblInvoiceReader.LoadSecure(report);
-            const string svrl = "http://purl.oclc.org/dsdl/svrl";
-            if (result.DocumentElement is not { LocalName: "schematron-output", NamespaceURI: svrl })
+            schematron = _schematron.Value;
+        }
+        catch (Exception ex) when (options.RequireSchemaValidation)
+        {
+            issues.Add(new UblIssue("UBL-SCHEMATRON-LOAD-FAILED", FindingSeverity.Error, $"GİB Schematron paketi yüklenemedi veya bütünlük özeti doğrulamadı: {ex.Message}"));
+            return issues;
+        }
+
+        if (schematron is not null)
+        {
+            try
             {
-                issues.Add(new UblIssue("UBL-SCHEMATRON-OUTPUT", FindingSeverity.Error, "Şematron çıktısı SVRL biçiminde değil."));
+                foreach (var finding in RunSchematron(schematron, document, SchematronType(s.ProfileId)))
+                {
+                    issues.Add(new UblIssue($"UBL-SCHEMATRON:{finding.RuleId}", FindingSeverity.Error, finding.Message));
+                }
             }
-            foreach (XmlElement assertion in result.GetElementsByTagName("failed-assert", svrl))
+            catch (Exception ex) when (ex is XsltException or XPathException or RegexMatchTimeoutException or ArgumentException or FormatException)
             {
-                issues.Add(new UblIssue("UBL-SCHEMATRON", FindingSeverity.Error, assertion.InnerText.Trim()));
+                // Resmî kural değerlendirilemiyorsa belge geçerli sayılamaz.
+                issues.Add(new UblIssue("UBL-SCHEMATRON-ERROR", FindingSeverity.Error, $"GİB Schematron kuralı bu belgede değerlendirilemedi: {(ex.InnerException ?? ex).Message}"));
             }
         }
-        else if (options.RequireSchemaValidation && !environment.IsDevelopment() && !environment.IsEnvironment("Demo"))
+        else if (options.RequireSchemaValidation)
         {
-            issues.Add(new UblIssue("UBL-SCHEMATRON-NOT-CONFIGURED", FindingSeverity.Error, "Üretim şematron paketi yapılandırılmadı."));
+            issues.Add(new UblIssue("UBL-SCHEMATRON-NOT-CONFIGURED", FindingSeverity.Error, "GİB Schematron doğrulama paketi yapılandırılmadı (Ubl:SchematronPath); doğrulama atlanamaz."));
         }
 
         return issues;
+    }
+
+    /// <summary>Gönderim zarfını (SBDH) resmî Schematron kurallarıyla doğrular; kurallar yüklenemiyorsa zarf geçerli sayılmaz.</summary>
+    public IReadOnlyList<UblIssue> ValidateEnvelope(byte[] envelopeXml)
+    {
+        try
+        {
+            using var stream = new MemoryStream(envelopeXml);
+            var document = UblInvoiceReader.LoadSecure(stream);
+            var profile = document.GetElementsByTagName("ProfileID", UblNs.Cbc.NamespaceName).Cast<XmlElement>().FirstOrDefault()?.InnerText;
+            return RunSchematron(document, SchematronType(profile))
+                .Select(f => new UblIssue($"UBL-SCHEMATRON:{f.RuleId}", FindingSeverity.Error, f.Message)).ToList();
+        }
+        catch (Exception ex) when (ex is XsltException or XPathException or RegexMatchTimeoutException or ArgumentException or FormatException
+            or InvalidOperationException or IOException or UnauthorizedAccessException or XmlException or DomainException)
+        {
+            return [new UblIssue("UBL-SCHEMATRON-ERROR", FindingSeverity.Error, $"GİB zarf kuralları değerlendirilemedi: {(ex.InnerException ?? ex).Message}")];
+        }
+    }
+
+    internal sealed record SchematronFinding(string RuleId, string Pattern, string Test, string Location, string Message);
+
+    internal IReadOnlyList<SchematronFinding> RunSchematron(XmlDocument document, string type) =>
+        RunSchematron(_schematron.Value ?? throw new InvalidOperationException("Schematron paketi yapılandırılmadı."), document, type);
+
+    internal static string SchematronType(string? profileId) =>
+        string.Equals(profileId, "EARSIVFATURA", StringComparison.Ordinal) ? "earchive" : "efatura";
+
+    private static List<SchematronFinding> RunSchematron(XslCompiledTransform schematron, XmlDocument document, string type)
+    {
+        var args = new XsltArgumentList();
+        args.AddParam("type", "", type);
+        args.AddExtensionObject("urn:gibframework:xpath", new SchematronXPathExtensions());
+
+        using var report = new MemoryStream();
+        schematron.Transform(document, args, report);
+        report.Position = 0;
+        var result = UblInvoiceReader.LoadSecure(report);
+        const string svrl = "http://purl.oclc.org/dsdl/svrl";
+        if (result.DocumentElement is not { LocalName: "schematron-output", NamespaceURI: svrl })
+        {
+            throw new XsltException("Şematron çıktısı SVRL biçiminde değil.");
+        }
+        return result.GetElementsByTagName("failed-assert", svrl).Cast<XmlElement>()
+            .Select(a => new SchematronFinding(a.GetAttribute("id"), a.GetAttribute("pattern"), a.GetAttribute("test"), a.GetAttribute("location"), a.InnerText.Trim()))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Resmî GİB UBL-TR Schematron kurallarının kullandığı XPath 2.0 işlevlerini XSLT 1.0 motoruna sağlar.
+    /// Değerlendirilemeyen girdi (geçersiz tarih, bozuk desen, birden çok düğüm) XPath 2.0'daki gibi hatadır;
+    /// "geçti" veya "kaldı" olarak yorumlanmaz.
+    /// </summary>
+    public sealed partial class SchematronXPathExtensions
+    {
+        private const int TurkeyOffsetMinutes = 180;
+        private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Regex> Patterns = new(StringComparer.Ordinal);
+
+        public bool matches(object? input, string pattern) =>
+            Patterns.GetOrAdd(pattern, static p => new Regex(ToDotNetPattern(p), RegexOptions.CultureInvariant, RegexTimeout))
+                .IsMatch(SingleString(input) ?? string.Empty);
+
+        public bool exists(XPathNodeIterator nodes) => nodes.Count > 0;
+
+        public bool isDate(object? input) => TryParseDate(SingleString(input), out _);
+
+        public bool isTime(object? input) =>
+            SingleString(input) is { } text && TimePattern().IsMatch(text.Trim(XmlWhitespace));
+
+        /// <summary>xs:date karşılaştırma değeri (UTC'ye indirgenmiş dakika). Boş dizi NaN verir; NaN ile karşılaştırma daima yanlıştır.</summary>
+        public double dateNum(object? input)
+        {
+            if (SingleString(input) is not { } text) return double.NaN;
+            return TryParseDate(text, out var minutes) ? minutes : throw new FormatException($"'{text}' geçerli bir xs:date değeri değil.");
+        }
+
+        public double currentDateNum()
+        {
+            var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(TurkeyOffsetMinutes)).DateTime);
+            return (today.DayNumber * 1440d) - TurkeyOffsetMinutes;
+        }
+
+        public string path(XPathNodeIterator context)
+        {
+            if (!context.MoveNext()) return string.Empty;
+            var segments = new Stack<string>();
+            var node = context.Current!.Clone();
+            while (node.NodeType != XPathNodeType.Root)
+            {
+                if (node.NodeType == XPathNodeType.Attribute)
+                {
+                    segments.Push("@" + (node.NamespaceURI.Length == 0 ? node.LocalName : $"Q{{{node.NamespaceURI}}}{node.LocalName}"));
+                }
+                else
+                {
+                    var index = 1;
+                    var sibling = node.Clone();
+                    while (sibling.MoveToPrevious())
+                    {
+                        if (sibling.NodeType == node.NodeType && sibling.LocalName == node.LocalName && sibling.NamespaceURI == node.NamespaceURI) index++;
+                    }
+                    segments.Push($"Q{{{node.NamespaceURI}}}{node.LocalName}[{index}]");
+                }
+                node.MoveToParent();
+            }
+            return "/" + string.Join('/', segments);
+        }
+
+        private static readonly char[] XmlWhitespace = [' ', '\t', '\r', '\n'];
+
+        private static bool TryParseDate(string? text, out double utcMinutes)
+        {
+            utcMinutes = 0;
+            var match = DatePattern().Match(text?.Trim(XmlWhitespace) ?? string.Empty);
+            if (!match.Success || !DateOnly.TryParseExact(match.Groups["d"].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            {
+                return false;
+            }
+            var zone = match.Groups["z"].Value;
+            var offset = zone.Length == 0 ? TurkeyOffsetMinutes
+                : zone == "Z" ? 0
+                : (zone[0] == '-' ? -1 : 1) * ((int.Parse(zone.AsSpan(1, 2), CultureInfo.InvariantCulture) * 60) + int.Parse(zone.AsSpan(4, 2), CultureInfo.InvariantCulture));
+            utcMinutes = (date.DayNumber * 1440d) - offset;
+            return true;
+        }
+
+        /// <summary>XPath 2.0 ile .NET arasındaki iki fark: '$' yalnız metin sonudur, '\s' yalnız XML boşluklarıdır.</summary>
+        private static string ToDotNetPattern(string pattern)
+        {
+            var result = new System.Text.StringBuilder(pattern.Length + 16);
+            var inClass = false;
+            for (var i = 0; i < pattern.Length; i++)
+            {
+                var c = pattern[i];
+                if (c == '\\' && i + 1 < pattern.Length)
+                {
+                    var next = pattern[++i];
+                    result.Append(next == 's' ? (inClass ? @" \t\r\n" : @"[ \t\r\n]") : $"\\{next}");
+                    continue;
+                }
+                if (c == '[') inClass = true;
+                else if (c == ']') inClass = false;
+                result.Append(c == '$' && !inClass ? @"\z" : c.ToString());
+            }
+            return result.ToString();
+        }
+
+        private static string? SingleString(object? input)
+        {
+            switch (input)
+            {
+                case null: return null;
+                case string s: return s;
+                case XPathNavigator nav: return nav.Value;
+                case XPathNodeIterator it:
+                    if (!it.MoveNext()) return null;
+                    var value = it.Current!.Value;
+                    return it.MoveNext() ? throw new FormatException("Kural tek değer beklerken birden çok düğüm buldu.") : value;
+                default: return Convert.ToString(input, CultureInfo.InvariantCulture);
+            }
+        }
+
+        [GeneratedRegex(@"^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2})(?<z>Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z")]
+        private static partial Regex DatePattern();
+
+        [GeneratedRegex(@"^(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)(?:Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z")]
+        private static partial Regex TimePattern();
     }
 
     private static void CheckSignatureStructure(XmlDocument document, List<UblIssue> issues)
