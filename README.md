@@ -413,3 +413,4 @@ Boş veritabanında doğrudan `database/GIBFramework-Install-v7.5.0.sql` betiği
 Telif hakkı 2019-2026 Hamza Deniz Yılmaz. Tüm hakları saklıdır.
 
 Depo: [github.com/hamzadenizyilmaz/GIB-Framework](https://github.com/hamzadenizyilmaz/GIB-Framework)
+
