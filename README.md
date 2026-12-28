@@ -1,17 +1,13 @@
 <p align="center">
-  <img src="assets/branding/gib-framework-logo.svg" alt="GIB Framework" width="38%" align="middle">
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://www.bilhost.com/panel/aff.php?aff=37">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/branding/bilhost-logo-dark.svg">
-      <img src="assets/branding/bilhost-logo.svg" alt="Bilhost" width="35%" align="middle">
-    </picture>
-  </a>
+  <img src="assets/branding/gib-framework-logo.svg" alt="GIB Framework" width="45%">
 </p>
 
-<h2 align="center">Projemiz <a href="https://www.bilhost.com/panel/aff.php?aff=37">Bilhost</a> tarafından desteklenmektedir.</h2>
-
-<p align="center"><a href="https://www.bilhost.com/panel/aff.php?aff=37"><b>www.bilhost.com</b></a></p>
+<a href="https://www.bilhost.com/panel/aff.php?aff=37">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/sponsor-koyu.svg">
+    <img src="assets/readme/sponsor-acik.svg" alt="Bilhost, GIB Framework projesinin sponsorudur" width="100%">
+  </picture>
+</a>
 
 <div align="center">
 
