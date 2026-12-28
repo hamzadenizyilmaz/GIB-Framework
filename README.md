@@ -502,5 +502,5 @@ Boş veritabanında doğrudan `database/GIBFramework-Install-v7.5.5.sql` betiği
 ## Lisans ve iletişim
 
 Telif hakkı 2019-2026 Hamza Deniz Yılmaz. Tüm hakları saklıdır.
-
+İletişim: info@hamzadenizyilmaz.com.tr
 Depo: [github.com/hamzadenizyilmaz/GIB-Framework](https://github.com/hamzadenizyilmaz/GIB-Framework)
