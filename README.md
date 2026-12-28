@@ -502,18 +502,12 @@ Boş veritabanında doğrudan `database/GIBFramework-Install-v7.5.5.sql` betiği
 
 ## Sponsorlar
 
-GIB Framework'ün geliştirilmesini destekleyen firma:
-
-<p align="center">
-  <a href="https://www.bilhost.com/panel/aff.php?aff=37">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/branding/bilhost-logo-dark.svg">
-      <img src="assets/branding/bilhost-logo.svg" alt="Bilhost" width="40%">
-    </picture>
-  </a>
-  <br>
-  <a href="https://www.bilhost.com/panel/aff.php?aff=37"><b>www.bilhost.com</b></a>
-</p>
+<a href="https://www.bilhost.com/panel/aff.php?aff=37">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/sponsor-koyu.svg">
+    <img src="assets/readme/sponsor-acik.svg" alt="Bilhost, GIB Framework projesinin sponsorudur" width="100%">
+  </picture>
+</a>
 
 Sponsor olmak için: info@hamzadenizyilmaz.com.tr
 
