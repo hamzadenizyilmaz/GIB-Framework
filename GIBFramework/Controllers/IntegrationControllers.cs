@@ -160,7 +160,7 @@ public sealed class InvoiceDeliveryController(
         var invoice = await documents.LoadAsync(tenantId, id, ct) ?? throw new NotFoundException("Fatura bulunamadı.");
         await RequireShareableAsync(invoice, ct);
         await audit.AppendAsync(new AuditEntry("INVOICE_LINK_CREATED", "Invoice", id.ToString()), null, ct);
-        var url = documents.PublicLink(tenantId, id);
+        var url = documents.PublicLink(tenantId, id, InvoiceDocumentService.LinkLifetime);
         var accessCode = documents.ResolveAccessCode(invoice);
         return Ok(new { url, pdfUrl = $"{url}/fatura.pdf", accessCode, expiresInDays = InvoiceDocumentService.LinkLifetime.TotalDays });
     }
@@ -344,7 +344,7 @@ public sealed class PublicInvoiceController(InvoiceDocumentService documents, IA
             return new ContentResult { Content = NotFoundPage, ContentType = "text/html; charset=utf-8", StatusCode = StatusCodes.Status404NotFound };
         }
 
-        if (!IsAuthorized(invoice, directDownload, token))
+        if (!IsAuthorized(invoice, directDownload))
         {
             Response.Headers.ContentSecurityPolicy = InvoiceDocumentService.GatePolicy + "; frame-ancestors 'none'";
             return Content(InvoiceDocumentService.RenderCodeGateHtml(invoice, $"/f/{Uri.EscapeDataString(token)}", null), "text/html; charset=utf-8", Encoding.UTF8);
@@ -418,7 +418,7 @@ public sealed class PublicInvoiceController(InvoiceDocumentService documents, IA
             return NotFound();
         }
 
-        if (!IsAuthorized(invoice, directDownload, token))
+        if (!IsAuthorized(invoice, directDownload))
         {
             if (!string.IsNullOrEmpty(Request.Headers["X-Invoice-Code"]))
             {
@@ -444,7 +444,7 @@ public sealed class PublicInvoiceController(InvoiceDocumentService documents, IA
             return NotFound();
         }
 
-        if (!IsAuthorized(invoice, directDownload, token))
+        if (!IsAuthorized(invoice, directDownload))
         {
             if (!string.IsNullOrEmpty(Request.Headers["X-Invoice-Code"]))
             {
@@ -470,7 +470,7 @@ public sealed class PublicInvoiceController(InvoiceDocumentService documents, IA
             return NotFound();
         }
 
-        if (!IsAuthorized(invoice, directDownload, token))
+        if (!IsAuthorized(invoice, directDownload))
         {
             if (!string.IsNullOrEmpty(Request.Headers["X-Invoice-Code"]))
             {
@@ -491,7 +491,7 @@ public sealed class PublicInvoiceController(InvoiceDocumentService documents, IA
         return File(xml, "application/xml", InvoiceDocumentService.FileBaseName(invoice) + ".xml");
     }
 
-    private bool IsAuthorized(Invoice invoice, bool directDownload, string token) =>
+    private bool IsAuthorized(Invoice invoice, bool directDownload) =>
         directDownload || documents.IsUnlocked(
             invoice,
             Request.Cookies[CookieName(invoice.Id)],

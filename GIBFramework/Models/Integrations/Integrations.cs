@@ -115,7 +115,8 @@ public sealed record InboundOrder(
     decimal? ExpectedTotal = null,
     string? Scenario = null,
     bool? Formalize = null,
-    IReadOnlyList<string>? Tags = null);
+    IReadOnlyList<string>? Tags = null,
+    bool PaymentVerified = false);
 
 public sealed record InboundCustomer(
     string? TaxId,

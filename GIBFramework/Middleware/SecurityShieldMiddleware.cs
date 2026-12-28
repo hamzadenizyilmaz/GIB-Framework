@@ -55,8 +55,6 @@ public sealed class SecurityShieldMiddleware(
 
         if (settings.OnlyLocalMode)
         {
-            // When AllowPublicInvoiceLinksInOnlyLocal is enabled, customer /f/... links are always exempted
-            // (including when StrictLoopbackOnly is enabled).
             var isPublicInvoice = settings.AllowPublicInvoiceLinksInOnlyLocal && isPublicInvoicePath;
             var isAllowedForOnlyLocal = !settings.StrictLoopbackOnly && isAllowedByIpList;
 
@@ -88,7 +86,6 @@ public sealed class SecurityShieldMiddleware(
                 return;
             }
 
-            // Do NOT block customer /f/... invoice links with ScraperAgentsOnUi (mobile download managers / previewers use okhttp, java/, etc.)
             if (!hasApiAuth && !isHealth && !isPublicInvoicePath
                 && (context.Request.Path.StartsWithSegments("/app", StringComparison.OrdinalIgnoreCase) || context.Request.Path == "/")
                 && ScraperAgentsOnUi.Any(sig => ua.Contains(sig, StringComparison.OrdinalIgnoreCase)))
@@ -98,7 +95,6 @@ public sealed class SecurityShieldMiddleware(
                 return;
             }
 
-            // Skip velocity check for authenticated API callers, health probes, static assets, local/LAN, and explicitly allowed IPs.
             if (!hasApiAuth && !isHealth && !isAsset && !isLocalOrLan && !isAllowedByIpList
                 && shield.CheckVelocityExceeded(ip, maxRequestsPer15Sec: 60))
             {
@@ -112,8 +108,6 @@ public sealed class SecurityShieldMiddleware(
 
         var status = context.Response.StatusCode;
         var ipAccessRejected = context.Items.ContainsKey("IpAccessRejected");
-        // Do NOT auto-ban trusted IPs, authenticated/Bearer callers, /f/... customer links (which have dedicated 5-attempt code lockout),
-        // or requests already rejected by IpAccessPolicy.
         if (status is StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden or StatusCodes.Status404NotFound
             && context.User.Identity?.IsAuthenticated != true
             && !hasApiAuth

@@ -8,7 +8,6 @@ namespace GIBFramework.Services.Signing;
 
 public sealed record RevocationList(byte[] Raw, X500DistinguishedName Issuer, DateTimeOffset ThisUpdate, DateTimeOffset? NextUpdate, BigInteger? Number);
 
-/// <summary>Bir sertifikanın kök dahil zinciri ve o anda geçerli iptal listeleri.</summary>
 public sealed record CertificateEvidence(IReadOnlyList<X509Certificate2> Chain, IReadOnlyList<RevocationList> Lists);
 
 public interface ICertificateEvidenceSource
@@ -16,13 +15,8 @@ public interface ICertificateEvidenceSource
     Task<CertificateEvidence> CollectAsync(X509Certificate2 certificate, X509Certificate2Collection extra, CancellationToken ct);
 }
 
-/// <summary>
-/// Uzun dönemli imza için zinciri kurar ve sertifikaların SİL dağıtım noktalarındaki listeleri indirip doğrular.
-/// Zincirin kökü Signing:TrustedRootSha256 içinde olmalıdır; yalnız geliştirme ortamında bu koşul ve iptal listesi aranmaz.
-/// </summary>
 public sealed class CertificateEvidenceSource(IHttpClientFactory http, SigningOptions options, IClock clock, IHostEnvironment host) : ICertificateEvidenceSource
 {
-    /// <summary>Windows deposuna ek olarak zincir kurarken bakılan ara ve kök sertifikalar; güven yine sabitlenmiş kök özetinden gelir.</summary>
     internal X509Certificate2Collection Authorities { get; } = [];
 
     private readonly ConcurrentDictionary<string, byte[]> _cache = new(StringComparer.Ordinal);
@@ -34,7 +28,7 @@ public sealed class CertificateEvidenceSource(IHttpClientFactory http, SigningOp
         var chain = BuildChain(certificate, extra);
         var root = chain[^1];
         var rooted = root.SubjectName.RawData.AsSpan().SequenceEqual(root.IssuerName.RawData);
-        var trusted = rooted && options.TrustedRootSha256.Contains(root.GetCertHashString(HashAlgorithmName.SHA256), StringComparer.OrdinalIgnoreCase);
+        var trusted = rooted && options.Trusts(root);
         if (!trusted)
         {
             return host.IsDevelopment()
@@ -57,7 +51,6 @@ public sealed class CertificateEvidenceSource(IHttpClientFactory http, SigningOp
         chain.ChainPolicy.DisableCertificateDownloads = true;
         chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
         chain.ChainPolicy.VerificationTime = clock.UtcNow.UtcDateTime;
-        // Kök güveni aşağıda sabitlenmiş özetle denetlenir; Windows deposunda bulunması tek başına yeterli sayılmaz.
         chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
         chain.ChainPolicy.ExtraStore.AddRange(extra);
         chain.ChainPolicy.ExtraStore.AddRange(Authorities);
@@ -102,7 +95,6 @@ public sealed class CertificateEvidenceSource(IHttpClientFactory http, SigningOp
         throw new ProviderUnavailableException($"'{Name(certificate)}' sertifikasının iptal listesi alınamadı veya doğrulanamadı: {problem}");
     }
 
-    /// <summary>RFC 5280 CertificateList: imza, veren, geçerlilik ve sertifikanın iptal durumu denetlenir.</summary>
     internal RevocationList Read(byte[] raw, X509Certificate2 certificate, X509Certificate2 issuer)
     {
         if (raw.AsSpan().StartsWith("-----BEGIN"u8))
@@ -134,7 +126,7 @@ public sealed class CertificateEvidenceSource(IHttpClientFactory http, SigningOp
             {
                 if (revoked.ReadSequence().ReadInteger() == serial)
                 {
-                    throw new ForbiddenOperationException("EARSIV_CERTIFICATE_REVOKED", $"'{Name(certificate)}' sertifikası iptal edilmiş; rapor imzalanmadı.");
+                    throw new ForbiddenOperationException("EARSIV_CERTIFICATE_REVOKED", $"'{Name(certificate)}' sertifikası iptal edilmiş; belge imzalanmadı.");
                 }
             }
         }
@@ -158,7 +150,15 @@ public sealed class CertificateEvidenceSource(IHttpClientFactory http, SigningOp
         return new RevocationList(raw, name, thisUpdate, nextUpdate, number);
     }
 
-    private static bool VerifySignature(X509Certificate2 issuer, string algorithm, ReadOnlySpan<byte> data, byte[] signature)
+    internal static bool IsIssuedBy(X509Certificate2 certificate, X509Certificate2 issuer)
+    {
+        if (!certificate.IssuerName.RawData.AsSpan().SequenceEqual(issuer.SubjectName.RawData)) return false;
+        var outer = new AsnReader(certificate.RawData, AsnEncodingRules.DER).ReadSequence();
+        var tbs = outer.ReadEncodedValue();
+        return VerifySignature(issuer, outer.ReadSequence().ReadObjectIdentifier(), tbs.Span, outer.ReadBitString(out _));
+    }
+
+    internal static bool VerifySignature(X509Certificate2 issuer, string algorithm, ReadOnlySpan<byte> data, byte[] signature)
     {
         var hash = algorithm switch
         {
@@ -176,7 +176,7 @@ public sealed class CertificateEvidenceSource(IHttpClientFactory http, SigningOp
         return ec?.VerifyData(data, signature, hash, DSASignatureFormat.Rfc3279DerSequence) == true;
     }
 
-    private static List<string> DistributionPoints(X509Certificate2 certificate)
+    internal static List<string> DistributionPoints(X509Certificate2 certificate)
     {
         var urls = new List<string>();
         if (certificate.Extensions["2.5.29.31"] is not { } extension) return urls;

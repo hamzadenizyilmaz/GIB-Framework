@@ -6,18 +6,12 @@ namespace GibFramework\Whmcs;
 
 defined('WHMCS') || exit;
 
-/**
- * WHMCS faturasını GIB Framework gelen adresinin beklediği JSON'a çevirir:
- * {event, externalId, orderNumber, currency, pricesIncludeTax, customer{...}, lines[{name, quantity, unitPrice, vatRate, discount}], notes[]}
- */
 final class InvoicePayload
 {
-    /** GIB Framework'ün kabul ettiği KDV oranları (yüzde × 100). */
     private const VAT_RATES = [0, 100, 800, 1000, 1800, 2000];
 
     public static function externalId(int $invoiceId): string
     {
-        // Paneldeki hazır kanca dosyasıyla aynı kimlik: iki yoldan gelen fatura panelde tek taslak olur.
         return 'whmcs-' . $invoiceId;
     }
 
@@ -50,7 +44,6 @@ final class InvoicePayload
             throw new DeliveryException('CUSTOMER_BILLING_DETAILS', false, 0, 'Müşteri adı veya firma adı boş.');
         }
 
-        // Hesap türü yalnızca kimlik numarasından: VKN (10 hane) → şirket, TCKN (11 hane) veya boş → şahıs.
         $corporate = strlen($taxId) === 10;
 
         $number = self::text($invoice['invoicenum'] ?? '', 50);
@@ -132,7 +125,6 @@ final class InvoicePayload
         return $body;
     }
 
-    /** @return array{0: list<array>, 1: bool} Satırlar ve fiyatların KDV dahil olup olmadığı. */
     private static function lines(array $invoice): array
     {
         $tax = self::cents($invoice['tax'] ?? 0);

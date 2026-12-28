@@ -6,6 +6,7 @@ using System.Xml;
 using System.Xml.Schema;
 using GIBFramework.Models.Audit;
 using GIBFramework.Models.Evidence;
+using GIBFramework.Models.Signing;
 using GIBFramework.Services.Qr;
 using GIBFramework.Services.Signing;
 using GIBFramework.Services.Ubl;
@@ -25,19 +26,12 @@ public sealed partial class InvoiceService
 {
     private const string ClientSignPreparedStage = "client-sign-prepared";
 
-    /// <summary>
-    /// Aktif Web E-İmza / Mali Mühür (WindowsStore, PFX oturumu veya geliştirme sertifikası) ile
-    /// XAdES-BES imzalama yapar; XSD ve Schematron doğrulamasından geçirip kanıt kasasına yazar.
-    /// </summary>
-    public async Task<Invoice> SignWithWebCertificateAsync(Guid id, CancellationToken ct)
+    public async Task<Invoice> SignAsync(Guid id, CancellationToken ct)
     {
-        if (!providers.IntegratorAvailable)
-        {
-            throw new ProviderUnavailableException(
-                "Fatura GİB'e iletilmeden yerel olarak imzalanamaz ve ETTN / belge numarası atanamaz. Lütfen GİB e-Arşiv / e-Fatura Portal üzerinden gönderip imzalayın veya GİB Doğrudan Entegrasyonu etkinleştirin.");
-        }
-
+        providers.RequireIntegrator();
         var (tenantId, actor) = Who();
+        var serverKey = await signingPolicies.InteractiveKeyAsync(tenantId, ct);
+        using var signing = SigningScope.Use(serverKey);
         await using var signingLock = await connections.AcquireTenantLockAsync(tenantId, $"invoice-sign:{id:N}", ct);
         Invoice invoice;
 
@@ -70,36 +64,26 @@ public sealed partial class InvoiceService
 
             using var signedStream = new MemoryStream(signedBytes);
             var reloaded = UblInvoiceReader.LoadSecure(signedStream);
-            var verification = signer.Verify(reloaded);
+            var verification = await signer.VerifyAsync(reloaded, ct);
             ValidateSignedUblOrThrow(reloaded, verification);
 
             return await FinalizeSignedInvoiceAsync(
-                tenantId, id, invoice, actor, unsigned, signedBytes, qrPayload, verification, "WebESign", ct);
+                tenantId, id, invoice, actor, unsigned, signedBytes, qrPayload, verification, serverKey is null ? "WebESign" : "ServerKey", null, ct);
         }
         catch (Exception ex)
         {
-            await RollbackFailedSigningAsync(tenantId, id, actor, ex.Message);
+            await RollbackFailedSigningAsync(tenantId, id, actor, ex);
             throw;
         }
     }
 
-    /// <summary>
-    /// Tarayıcı → Yerel PC USB Köprüsü (E-İmza / Mali Mühür) ile istemci tarafında imzalama için
-    /// belge numarasını ayırır, XAdES-BES şablonunu üretir ve yalnızca kanonikleştirilmiş ds:SignedInfo
-    /// baytlarını istemciye döner. Özel anahtar sunucuya hiç iletilmez.
-    /// </summary>
     public async Task<ClientSignPreparation> PrepareClientSignAsync(
         Guid id,
         byte[] publicCertificateDer,
         bool skipTaxIdCheck,
         CancellationToken ct)
     {
-        if (!providers.IntegratorAvailable)
-        {
-            throw new ProviderUnavailableException(
-                "Fatura GİB'e iletilmeden yerel olarak imzalanamaz ve ETTN / belge numarası atanamaz. Lütfen GİB e-Arşiv / e-Fatura Portal üzerinden gönderip imzalayın veya GİB Doğrudan Entegrasyonu etkinleştirin.");
-        }
-
+        providers.RequireIntegrator();
         ArgumentNullException.ThrowIfNull(publicCertificateDer);
         if (publicCertificateDer.Length is 0 or > 64 * 1024)
         {
@@ -145,10 +129,7 @@ public sealed partial class InvoiceService
                             : $"Seçili E-İmza / Mali Mühür sertifikası ({signerTaxId}) bu firmaya ({invoice.Supplier.TaxId}) ait değil.");
                 }
 
-                if (providers.IntegratorAvailable)
-                {
-                    await EnsureEArchiveReadyAsync(invoice, conn, scope.Transaction, ct);
-                }
+                await EnsureEArchiveReadyAsync(invoice, conn, scope.Transaction, ct);
 
                 await AllocateDocumentNumberForSigningAsync(scope, conn, tenantId, invoice, actor, ct);
                 await scope.Transaction.CommitAsync(ct);
@@ -187,25 +168,22 @@ public sealed partial class InvoiceService
             }
             catch (Exception ex)
             {
-                await RollbackFailedSigningAsync(tenantId, id, actor, ex.Message);
+                await RollbackFailedSigningAsync(tenantId, id, actor, ex);
                 throw;
             }
         }
     }
 
-    /// <summary>
-    /// Kullanıcının yerel USB Mali Mühür / E-İmza tokenı ile ürettiği RSA-SHA256 imza değerini
-    /// (veya imzalı UBL-TR XML belgesini) hazırlanan belgeye yerleştirir, doğrular (XAdES-BES + XSD + Schematron)
-    /// ve faturayı tamamlar.
-    /// </summary>
     public async Task<Invoice> CompleteClientSignAsync(
         Guid id,
         byte[]? signatureValueBytes,
         byte[]? signedXmlBytes,
         bool allowDevCertificate,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? deviceId = null)
     {
         var (tenantId, actor) = Who();
+        await signingDevices.EnsureActiveAsync(tenantId, deviceId, ct);
         await using var signingLock = await connections.AcquireTenantLockAsync(tenantId, $"invoice-sign:{id:N}", ct);
 
         Invoice invoice;
@@ -287,16 +265,16 @@ public sealed partial class InvoiceService
                 }
             }
 
-            var verification = signer.Verify(reloaded);
+            var verification = await signer.VerifyAsync(reloaded, ct);
             ValidateSignedUblOrThrow(reloaded, verification);
 
             var qrPayload = qr.BuildPayload(invoice);
             return await FinalizeSignedInvoiceAsync(
-                tenantId, id, invoice, actor, unsignedBytes, finalSignedBytes, qrPayload, verification, "WebLocalBridgeESign", ct);
+                tenantId, id, invoice, actor, unsignedBytes, finalSignedBytes, qrPayload, verification, "WebLocalBridgeESign", deviceId, ct);
         }
         catch (Exception ex)
         {
-            await RollbackFailedSigningAsync(tenantId, id, actor, ex.Message);
+            await RollbackFailedSigningAsync(tenantId, id, actor, ex);
             throw;
         }
     }
@@ -312,6 +290,7 @@ public sealed partial class InvoiceService
         {
             var note = string.IsNullOrWhiteSpace(reason) ? "İstemci E-İmza işlemi kullanıcı tarafından iptal edildi." : reason.Trim();
             await TransitionAsync(scope, invoice, DocumentStatus.Approved, actor, note, ct);
+            await signingJobs.RecordErrorAsync(scope, id, "SIGN_CLIENT_CANCELLED", note, clock.UtcNow, ct);
             await AuditAsync(scope, tenantId, actor, "INVOICE_SIGN_CANCELLED", invoice, new { note }, ct);
             await scope.Transaction.CommitAsync(ct);
         }
@@ -391,6 +370,7 @@ public sealed partial class InvoiceService
         string qrPayload,
         SignatureVerification verification,
         string channel,
+        Guid? deviceId,
         CancellationToken ct)
     {
         var manifest = await vault.StoreAsync(
@@ -417,11 +397,9 @@ public sealed partial class InvoiceService
         invoice.SignedBy = actor.UserId;
         invoice.SignedAt = clock.UtcNow;
         invoice.LastError = null;
+        await signingJobs.CloseAsync(scope, id, SigningJobStatus.Signed, channel, verification.SignerSubject, actor.UserId, deviceId, clock.UtcNow, ct);
         await TransitionAsync(scope, invoice, DocumentStatus.Signed, actor, null, ct);
-        if (providers.IntegratorAvailable)
-        {
-            await TransitionAsync(scope, invoice, DocumentStatus.Queued, actor, null, ct);
-        }
+        await TransitionAsync(scope, invoice, DocumentStatus.Queued, actor, null, ct);
 
         await AuditAsync(scope, tenantId, actor, "INVOICE_SIGNED", invoice, new
         {
@@ -430,6 +408,7 @@ public sealed partial class InvoiceService
             manifest.ManifestHash,
             signer = verification.SignerSubject,
             channel,
+            deviceId,
             qrStandard = QrCodeService.StandardVersion,
         }, ct);
         await scope.Transaction.CommitAsync(ct);
@@ -438,7 +417,7 @@ public sealed partial class InvoiceService
         return invoice;
     }
 
-    private async Task RollbackFailedSigningAsync(Guid tenantId, Guid id, Actor actor, string message)
+    private async Task RollbackFailedSigningAsync(Guid tenantId, Guid id, Actor actor, Exception failure)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await using var conn = await connections.OpenForTenantAsync(tenantId, deadline.Token);
@@ -446,8 +425,10 @@ public sealed partial class InvoiceService
         var current = await LoadForUpdateAsync(scope, tenantId, id, deadline.Token);
         if (current.Status == DocumentStatus.Signing)
         {
+            var (code, message) = SigningPolicyService.Describe(failure);
             current.LastError = message;
             await TransitionAsync(scope, current, DocumentStatus.Approved, actor, "İmza başarısız", deadline.Token);
+            await signingJobs.RecordErrorAsync(scope, id, code, message, clock.UtcNow, deadline.Token);
             await AuditAsync(scope, tenantId, actor, "INVOICE_SIGN_FAILED", current, null, deadline.Token, "Failure", message);
             await scope.Transaction.CommitAsync(deadline.Token);
         }
@@ -455,22 +436,7 @@ public sealed partial class InvoiceService
 
     private static string? ExtractEmbeddedSignerTaxId(XmlDocument document)
     {
-        var nodes = document.GetElementsByTagName("Signature", SignedXml.XmlDsigNamespaceUrl);
-        if (nodes.Count != 1) return null;
-        var signed = new SignedXml(document);
-        signed.LoadXml((XmlElement)nodes[0]!);
-        foreach (var data in signed.KeyInfo.OfType<KeyInfoX509Data>())
-        {
-            if (data.Certificates is null) continue;
-            foreach (var cert in data.Certificates.OfType<X509Certificate2>())
-            {
-                using (cert)
-                {
-                    return XadesSigner.OwnerTaxId(cert);
-                }
-            }
-        }
-
-        return null;
+        using var certificate = XadesSigner.EmbeddedCertificate(document);
+        return certificate is null ? null : XadesSigner.OwnerTaxId(certificate);
     }
 }

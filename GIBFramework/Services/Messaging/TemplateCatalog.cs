@@ -32,6 +32,7 @@ public static class TemplateKeys
     public const string UserPasswordResetRequested = "user.password_reset_requested";
     public const string UserLocked = "user.locked";
     public const string ApiKeyCreated = "security.api_key_created";
+    public const string CertificateExpiring = "certificate.expiring";
     public const string Test = "system.test";
 }
 
@@ -230,6 +231,20 @@ public static class TemplateCatalog
                 + Facts(("Uygulama", "anahtar.ad"), ("Yetkiler", "anahtar.yetkiler")),
             true,
             null,
+            false,
+            []),
+        new(
+            TemplateKeys.CertificateExpiring,
+            "İmza sertifikasının süresi doluyor",
+            "İmza yetkilisi",
+            "Mali mühür veya e-imza sertifikasının bitimine 90, 60, 30, 15, 7 ve 1 gün kala ve süresi dolduğunda gönderilir.",
+            Vars(Company, [new("sertifika.ad", "Sertifika sahibi", "Örnek Ticaret A.Ş."), new("sertifika.konum", "Sertifikanın bulunduğu yer", "MUHASEBE-PC"), new("sertifika.bitis", "Bitiş tarihi", "14.05.2028"), new("sertifika.kalan", "Kalan süre", "30 gün")]),
+            "İmza sertifikanızın süresi doluyor: {{sertifika.kalan}}",
+            P("<strong>{{firma.unvan}}</strong> adına kullanılan imza sertifikasının süresi doluyor. Süre dolduğunda fatura imzalanamaz.")
+                + Facts(("Sertifika", "sertifika.ad"), ("Konum", "sertifika.konum"), ("Bitiş", "sertifika.bitis"), ("Kalan süre", "sertifika.kalan"))
+                + P("Yenileme başvurusunu Kamu SM üzerinden yapabilirsiniz."),
+            true,
+            "GIB Framework: imza sertifikanizin bitisi {{sertifika.bitis}} ({{sertifika.kalan}}). Kamu SM uzerinden yenileyin.",
             false,
             []),
         new(

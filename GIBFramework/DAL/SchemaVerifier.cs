@@ -4,12 +4,34 @@ namespace GIBFramework.DAL;
 
 public sealed class SchemaVerifier(DatabaseOptions options)
 {
-    public const int RequiredVersion = 11;
+    public const int RequiredVersion = 12;
 
-    private const string InstallHint = "Boş veritabanında database/GIBFramework-Install-v7.5.0.sql dosyasını çalıştırın.";
-    private const string UpgradeHint = "Mevcut veritabanında database/GIBFramework-Update-v7.5.0.sql betiğini çalıştırın.";
+    private const string InstallHint = "Boş veritabanında database/GIBFramework-Install-v7.5.5.sql dosyasını çalıştırın.";
+    private const string UpgradeHint = "Mevcut veritabanında database/GIBFramework-Update-v7.5.5.sql betiğini çalıştırın.";
+
+    internal static readonly string[] ExtensionTables =
+    [
+        "Orders", "CargoCarrierDefinitions", "CargoCarriers", "CargoShipments", "CargoReturnCodes", "CustomerLedgerEntries", "CatalogExtensions",
+        "SecurityIpBans", "BackupConfigs", "BackupRuns", "ApiProviderProfiles", "GibPortalCredentials",
+    ];
 
     public async Task VerifyAsync(CancellationToken cancellationToken)
+    {
+        await VerifyCoreAsync(cancellationToken);
+        await using var connection = new SqlConnection(options.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var cmd = new SqlCommand($"""
+            SELECT STRING_AGG(v.name, N', ') FROM (VALUES {string.Join(", ", ExtensionTables.Select(t => $"(N'{t}')"))}) AS v(name)
+             WHERE OBJECT_ID(N'dbo.' + v.name, N'U') IS NULL;
+            """, connection);
+        cmd.CommandTimeout = options.CommandTimeoutSeconds;
+        if (await cmd.ExecuteScalarAsync(cancellationToken) is string missing)
+        {
+            throw new InvalidOperationException($"Veritabanında gerekli tablolar eksik: {missing}. {UpgradeHint}");
+        }
+    }
+
+    public async Task VerifyCoreAsync(CancellationToken cancellationToken)
     {
         int? version;
         try
@@ -29,8 +51,14 @@ public sealed class SchemaVerifier(DatabaseOptions options)
                     AND OBJECT_ID(N'dbo.PasswordResetIntake', N'U') IS NOT NULL
                     AND COL_LENGTH(N'dbo.IntegrationDeliveries', N'LeaseId') IS NOT NULL
                     AND OBJECT_ID(N'dbo.TR_AuditEvents_AppendOnly', N'TR') IS NOT NULL
+                    AND OBJECT_ID(N'dbo.SigningPolicies', N'U') IS NOT NULL
+                    AND OBJECT_ID(N'dbo.SigningDevices', N'U') IS NOT NULL
+                    AND OBJECT_ID(N'dbo.SigningJobs', N'U') IS NOT NULL
                     AND (OBJECT_ID(N'dbo.TenantIsolation', N'SP') IS NULL
                         OR EXISTS (SELECT 1 FROM sys.security_policies WHERE object_id = OBJECT_ID(N'dbo.TenantIsolation', N'SP') AND is_enabled = 1))
+                    AND (OBJECT_ID(N'dbo.TenantIsolation', N'SP') IS NULL
+                        OR (SELECT COUNT(*) FROM sys.security_predicates WHERE object_id = OBJECT_ID(N'dbo.TenantIsolation', N'SP')
+                            AND target_object_id IN (OBJECT_ID(N'dbo.SigningPolicies'), OBJECT_ID(N'dbo.SigningDevices'), OBJECT_ID(N'dbo.SigningJobs'))) >= 9)
                     THEN 1 ELSE 0 END;
                 """, connection);
             cmd.CommandTimeout = options.CommandTimeoutSeconds;

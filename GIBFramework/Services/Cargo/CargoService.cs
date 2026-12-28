@@ -51,7 +51,6 @@ public sealed class CargoService(
     {
         var now = clock.UtcNow;
         var definitions = await catalog.GetAllAsync(ct);
-        // Kargo ekranını ilk kez aynı anda açan kullanıcılar aynı taşıyıcıyı iki kez eklemesin.
         await using var gate = await connections.AcquireTenantLockAsync(tenantId, "cargo-carriers", ct, waitMilliseconds: 15000);
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
 
@@ -95,7 +94,6 @@ public sealed class CargoService(
         var list = await ReadCarriersAsync(conn, tenantId, ct);
         foreach (var carrier in list.Where(c => c.TaxId is { Length: 10 }))
         {
-            // Var olan cari kart kullanıcının verisidir; adresi, e-postası ve etiketi eşitleme sırasında ezilmez.
             var customer = await customers.GetByTaxIdAsync(tenantId, carrier.TaxId!, ct);
             if (customer is not null)
             {
@@ -290,7 +288,6 @@ public sealed class CargoService(
         {
             if (!IsHttps(overrideReq.ApiBaseUrl))
                 return new CarrierResourcesResult(false, "none", [], "Kargo API adresi kullanıcı bilgisi içermeyen bir HTTPS adresi olmalıdır.");
-            // Henüz kaydedilmemiş bir adrese kayıtlı anahtar gönderilmez.
             if (!SameHost(savedUrl, overrideReq.ApiBaseUrl)) creds = (null, null);
         }
 
@@ -617,12 +614,11 @@ public sealed class CargoService(
             .WithMax("@h", JsonDefaults.Serialize(history)).With("@at", now).With("@id", id).With("@t", tenantId)
             .ExecuteNonQueryAsync(ct);
 
-        // Aynı anda gelen ikinci onay gideri ikinci kez yazmaz.
         if (changed == 0) return await GetShipmentAsync(tenantId, id, ct);
         if (finalPrice > 0)
         {
             await RecordCargoLedgerEntryAsync(conn, tenantId, id, confirm.CarrierName ?? current.CarrierName,
-                confirm.TrackingNumber ?? current.ExternalShipmentId, current.ReceiverName, finalPrice, actor, now, ct);
+                confirm.TrackingNumber ?? current.ExternalShipmentId ?? id.ToString("N")[..10], current.ReceiverName, finalPrice, actor, now, ct);
         }
 
         var confirmedView = await GetShipmentAsync(tenantId, id, ct);
@@ -708,7 +704,7 @@ public sealed class CargoService(
                     (@lid, @t, NULL, NULL, @ct, @dt, 'KargoIptal', 'CargoShipment', @sid, @desc, 0, @cred, 'TRY', @by, @at);
                 """, tx);
             await rev.With("@lid", Guid.CreateVersion7(now)).With("@t", tenantId).With("@ct", current.CarrierName)
-                .With("@dt", TurkeyTime.ToTurkey(now).Date).With("@sid", current.TrackingNumber ?? id.ToString("N")[..10])
+                .With("@dt", TurkeyTime.ToTurkey(now).Date).With("@sid", id.ToString("D"))
                 .With("@desc", $"Kargo gönderi iptali iadesi ({current.TrackingNumber ?? id.ToString("N")[..10]} · {cleanReason})")
                 .WithDecimal("@cred", effectiveCost).With("@by", actor).With("@at", now)
                 .ExecuteNonQueryAsync(ct);
@@ -958,7 +954,7 @@ public sealed class CargoService(
                 (@lid, @t, NULL, NULL, @ct, @dt, 'KargoGideri', 'CargoShipment', @sid, @desc, @deb, 0, 'TRY', @by, @at);
             """);
         await led.With("@lid", Guid.CreateVersion7(now)).With("@t", tenantId).With("@ct", carrierName)
-            .With("@dt", TurkeyTime.ToTurkey(now).Date).With("@sid", trackingRef)
+            .With("@dt", TurkeyTime.ToTurkey(now).Date).With("@sid", shipmentId.ToString("D"))
             .With("@desc", $"Kargo gönderi maliyeti ({trackingRef} · {receiverName})")
             .WithDecimal("@deb", amount).With("@by", actor).With("@at", now)
             .ExecuteNonQueryAsync(ct);

@@ -15,7 +15,6 @@ public sealed class ProviderProfilesController(ProviderProfileService service) :
     [Authorize]
     public ActionResult<IReadOnlyList<ProviderCapabilities>> Catalog() => Ok(ProviderProfileService.Catalog);
 
-    /// <summary>İnsan kullanımı için resmî GİB portal adresleri. Uygulama bu adreslere istek göndermez.</summary>
     [HttpGet("official-portals")]
     [Authorize]
     public IActionResult OfficialPortals([FromServices] Infrastructure.GibPortal.PortalAutomationPolicy policy) => Ok(new

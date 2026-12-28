@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
@@ -29,20 +30,8 @@ public sealed class InvoiceDocumentService(
     public static readonly TimeSpan ArchiveLinkLifetime = TimeSpan.FromDays(3700);
     public static readonly TimeSpan UnlockLifetime = TimeSpan.FromHours(24);
 
-    public static bool HasOfficialGibEttn(Invoice invoice) =>
-        (invoice.IssuanceChannel == IssuanceChannel.GibPortal
-            && invoice.Status is DocumentStatus.Signing or DocumentStatus.Signed or DocumentStatus.Queued
-                or DocumentStatus.Transmitting or DocumentStatus.Sent or DocumentStatus.Acknowledged
-                or DocumentStatus.Delivered or DocumentStatus.Accepted or DocumentStatus.Cancelled or DocumentStatus.Objected)
-        || (invoice.IssuanceChannel != IssuanceChannel.GibPortal
-            && !string.IsNullOrWhiteSpace(invoice.ProviderReference)
-            && !invoice.ProviderReference.StartsWith("SBX-", StringComparison.OrdinalIgnoreCase)
-            && invoice.Status is DocumentStatus.Sent or DocumentStatus.Acknowledged
-                or DocumentStatus.Delivered or DocumentStatus.Accepted or DocumentStatus.Cancelled or DocumentStatus.Objected);
-
     public static bool IsShareable(Invoice invoice) =>
         (invoice.Status is DocumentStatus.Sent or DocumentStatus.Acknowledged or DocumentStatus.Delivered or DocumentStatus.Accepted
-            // İptal veya itiraz edilen e-Arşiv faturasının adresi GİB raporunda durur ve açılmaya devam etmelidir.
             || (invoice.DocumentType == EDocumentType.EArsiv && invoice.Status is DocumentStatus.Cancelled or DocumentStatus.Objected))
         && !string.IsNullOrWhiteSpace(invoice.DocumentNumber)
         && !string.IsNullOrWhiteSpace(invoice.SignedXmlSha256)
@@ -130,7 +119,6 @@ public sealed class InvoiceDocumentService(
     public string PdfLink(Guid tenantId, Guid invoiceId, TimeSpan? lifetime = null, bool directDownload = false) =>
         $"{app.PublicInvoiceBaseUrl}/f/{Token(tenantId, invoiceId, lifetime, directDownload)}/fatura.pdf";
 
-    /// <summary>e-Arşiv raporundaki faturaUrl: GİB'in imzalı XML'i erişim kodu olmadan aldığı süresiz adres.</summary>
     public string SignedXmlLink(Guid tenantId, Guid invoiceId) =>
         $"{app.PublicInvoiceBaseUrl}/f/{Token(tenantId, invoiceId, directDownload: true)}/xml";
 
@@ -138,6 +126,10 @@ public sealed class InvoiceDocumentService(
 
     public string Token(Guid tenantId, Guid invoiceId, TimeSpan? lifetime = null, bool directDownload = false)
     {
+        if (lifetime is { } duration)
+        {
+            return TimedToken(tenantId, invoiceId, DateTimeOffset.UtcNow.Add(duration), directDownload);
+        }
 
         var payload = new byte[20];
         payload[0] = directDownload ? (byte)0x11 : (byte)0x10;
@@ -180,6 +172,11 @@ public sealed class InvoiceDocumentService(
                 return null;
             }
 
+            if (raw.Length == TimedTokenLength && raw[0] is TimedView or TimedDownload)
+            {
+                return ReadTimedToken(raw);
+            }
+
             var bytes = Protector.Unprotect(raw, out _);
             return bytes.Length switch
             {
@@ -191,6 +188,52 @@ public sealed class InvoiceDocumentService(
         catch (Exception ex) when (ex is CryptographicException or FormatException)
         {
             return null;
+        }
+    }
+
+    // Süreli bağlantı: tür (1), maskeli [firma (16), fatura (16), bitiş saniyesi (4)], HMAC etiketi (16).
+    private const byte TimedView = 0x20;
+    private const byte TimedDownload = 0x21;
+    private const int TimedBodyLength = 36;
+    private const int TimedTokenLength = 1 + TimedBodyLength + 16;
+
+    internal string TimedToken(Guid tenantId, Guid invoiceId, DateTimeOffset expiresAt, bool directDownload)
+    {
+        var raw = new byte[TimedTokenLength];
+        raw[0] = directDownload ? TimedDownload : TimedView;
+        var body = raw.AsSpan(1, TimedBodyLength);
+        tenantId.TryWriteBytes(body);
+        invoiceId.TryWriteBytes(body[16..]);
+        BinaryPrimitives.WriteUInt32BigEndian(body[32..], checked((uint)expiresAt.ToUnixTimeSeconds()));
+        var tag = TimedTag(raw.AsSpan(0, 1 + TimedBodyLength));
+        tag.CopyTo(raw, 1 + TimedBodyLength);
+        ApplyTimedMask(body, tag);
+        return Base64Url(raw);
+    }
+
+    private (Guid TenantId, Guid InvoiceId, bool DirectDownload)? ReadTimedToken(byte[] raw)
+    {
+        var body = raw.AsSpan(1, TimedBodyLength);
+        var tag = raw.AsSpan(1 + TimedBodyLength).ToArray();
+        ApplyTimedMask(body, tag);
+        if (!CryptographicOperations.FixedTimeEquals(tag, TimedTag(raw.AsSpan(0, 1 + TimedBodyLength)))
+            || DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= BinaryPrimitives.ReadUInt32BigEndian(body[32..]))
+        {
+            return null;
+        }
+
+        return (new Guid(body[..16]), new Guid(body[16..32]), raw[0] == TimedDownload);
+    }
+
+    private byte[] TimedTag(ReadOnlySpan<byte> content) =>
+        HMACSHA256.HashData(Encoding.UTF8.GetBytes("gf-timed-inv-v1|" + ResolveLinkSigningKey()), content)[..16];
+
+    private void ApplyTimedMask(Span<byte> body, byte[] tag)
+    {
+        var mask = HKDF.Expand(HashAlgorithmName.SHA256, SHA256.HashData(Encoding.UTF8.GetBytes("gf-timed-mask-v1|" + ResolveLinkSigningKey())), body.Length, tag);
+        for (var i = 0; i < body.Length; i++)
+        {
+            body[i] ^= mask[i];
         }
     }
 
@@ -380,10 +423,13 @@ public sealed class InvoiceDocumentService(
         if (!string.IsNullOrWhiteSpace(c.TaxOffice))
             sb.Append(" · Vergi Dairesi: ").Append(E(c.TaxOffice));
         sb.Append("</div></div>");
-        if (HasOfficialGibEttn(invoice))
-            sb.Append("<div class=\"ettn-line\"><strong>ETTN:</strong> <span class=\"mono\">").Append(invoice.Uuid).Append("</span></div>");
-        else
-            sb.Append("<div class=\"ettn-line\"><strong>ETTN:</strong> <span class=\"muted\">Henüz GİB’e gönderilmedi</span></div>");
+        var ettn = Ettn.StatusOf(invoice);
+        sb.Append("<div class=\"ettn-line\"><strong>ETTN:</strong> ");
+        if (Ettn.IsKnownToGib(ettn))
+            sb.Append("<span class=\"mono\">").Append(invoice.Uuid).Append("</span> ");
+        if (ettn != EttnStatus.Verified)
+            sb.Append("<span class=\"muted\">").Append(E(Ettn.Label(ettn))).Append("</span>");
+        sb.Append("</div>");
         sb.Append("</div>");
 
         var badgeText = invoice.DocumentType == EDocumentType.EFatura ? "e-Fatura" : "E-Arşiv Fatura";
@@ -394,8 +440,8 @@ public sealed class InvoiceDocumentService(
           .Append("<text x=\"50\" y=\"57\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"28\" font-weight=\"700\" fill=\"#dc2626\">GİB</text>")
           .Append("</svg>")
           .Append("<h1>").Append(E(badgeText)).Append("</h1>");
-        if (!HasOfficialGibEttn(invoice))
-            sb.Append("<div class=\"draft-pill\">Taslak – henüz GİB’e iletilmedi</div>");
+        if (ettn != EttnStatus.Verified)
+            sb.Append("<div class=\"draft-pill\">").Append(E(Ettn.Label(ettn))).Append("</div>");
         sb.Append("</div>");
 
         sb.Append("<div class=\"right-col\"><div class=\"qr-slot\">");
@@ -527,7 +573,7 @@ public sealed class InvoiceDocumentService(
         }
 
         sb.Append("<div class=\"foot\"><span>").Append(E(s.Title)).Append("</span><span>")
-          .Append(HasOfficialGibEttn(invoice) ? $"ETTN {invoice.Uuid}" : "Taslak — GİB’e iletilmedi")
+          .Append(E("ETTN: " + Ettn.Display(invoice.Uuid, ettn)))
           .Append("</span></div></div></body></html>");
         return sb.ToString();
     }

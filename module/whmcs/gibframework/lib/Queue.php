@@ -24,10 +24,8 @@ final class Queue
         'İnceleme' => ['InDoubt', 'Rejected', 'Cancelled', 'Objected', 'Failed'],
     ];
 
-    /** Eski (API anahtarlı) sürümün artık kullanılmayan ayarları. */
     private const LEGACY_SETTINGS = ['frameworkUrl', 'credentialsFile', 'portalEnvironment', 'taxFieldId', 'legacyIntegrationId', 'eInvoiceField', 'eInvoiceAliasField'];
 
-    /** @var array<string, bool> */
     private static array $schemaCache = [];
 
     public static function hasTable(string $table): bool
@@ -141,8 +139,6 @@ final class Queue
             });
         }
 
-        // 2.0: API anahtarı / operatör / portal akışı kaldırıldı. Eski yapılandırma hataları ve
-        // bu hatalar yüzünden bekleyen faturalar yeni webhook akışıyla hemen yeniden denenir.
         Capsule::table('tbladdonmodules')->where('module', 'gibframework')->whereIn('setting', self::LEGACY_SETTINGS)->delete();
         Capsule::table(self::STATE)->where('id', 1)->update(['reason' => null, 'next_at' => 0, 'target_id' => null]);
         Capsule::table(self::INVOICES)->whereNull('draft_id')
@@ -162,14 +158,12 @@ final class Queue
         }
     }
 
-    /** Hata almış veya bekleyen faturayı bir sonraki çalışmada hemen denenecek hale getirir. */
     public static function retry(int $id): bool
     {
         return Capsule::table(self::INVOICES)->where('invoice_id', $id)->whereNull('draft_id')
             ->update(['attempts' => 0, 'next_at' => time(), 'reason' => null, 'detail' => null]) > 0;
     }
 
-    /** Panelde silinen taslağı yeniden göndermek için eşleşmeyi kaldırır. Panel aynı externalId ile mevcut taslağı döndürür. */
     public static function resend(int $id): bool
     {
         $reset = ['draft_id' => null, 'attempts' => 0, 'next_at' => time(), 'reason' => null, 'detail' => null,
@@ -185,7 +179,6 @@ final class Queue
         Capsule::table(self::STATE)->where('id', 1)->update(['reason' => null, 'next_at' => 0]);
     }
 
-    /** WHMCS cron'u (AfterCronJob) ve paneldeki "Şimdi gönder" düğmesi. */
     public static function run(array $settings, bool $force = false): void
     {
         self::locked(static function () use ($settings, $force): void {
@@ -206,7 +199,6 @@ final class Queue
         });
     }
 
-    /** InvoicePaid kancası: yalnızca ödenen faturayı hemen gönderir; başarısız olursa cron yeniden dener. */
     public static function sendOne(int $id, array $settings): void
     {
         self::locked(static function () use ($id, $settings): void {
@@ -238,10 +230,6 @@ final class Queue
         ]);
     }
 
-    /**
-     * Paneldeki "Bildirim adresi"nden gelen olayı (invoice.created, invoice.issued, …) işler.
-     * @return string İşlem sonucu (kayıt için).
-     */
     public static function applyEvent(string $event, array $data, ?int $sequence = null): string
     {
         Capsule::table(self::STATE)->where('id', 1)->update(['last_callback_at' => time(), 'last_callback_event' => substr($event, 0, 64)]);
@@ -269,7 +257,6 @@ final class Queue
             if ($invoiceId === 0 || !Capsule::table('tblinvoices')->where('id', $invoiceId)->exists()) {
                 return 'unmatched';
             }
-            // Fatura modül dışından (ör. includes/hooks kanca dosyası) gönderilmiş: kayıt altına al.
             Capsule::table(self::INVOICES)->insertOrIgnore(['invoice_id' => $invoiceId, 'next_at' => time(), 'submitted_at' => time()]);
         }
 
@@ -286,7 +273,6 @@ final class Queue
                 $update[$column] = substr(trim($data[$key]), 0, 50);
             }
         }
-        // Resmi fatura bağlantısı: uzun ömürlü arşiv bağlantısı, yoksa görüntüleme bağlantısı.
         if (self::hasColumn(self::INVOICES, 'public_url')) {
             $links = is_array($data['links'] ?? null) ? $data['links'] : [];
             foreach (['archive', 'view'] as $key) {
@@ -354,7 +340,6 @@ final class Queue
         }
     }
 
-    /** "Başlangıç tarihi" ayarlandıysa o tarihten sonra ödenmiş ve kuyrukta olmayan faturaları ekler. */
     private static function backfill(array $settings): void
     {
         $start = trim((string) ($settings['startDate'] ?? ''));
@@ -415,7 +400,6 @@ final class Queue
         Capsule::table(self::STATE)->where('id', 1)->update(['next_at' => time() + max(60, $error->retryAfter), 'reason' => $error->reason]);
     }
 
-    /** @return bool false ise kuyruk durdu (adres / imza / sunucu sorunu). */
     private static function deliver(WebhookClient $client, object $row, array $settings): bool
     {
         $id = (int) $row->invoice_id;
@@ -499,7 +483,6 @@ final class Queue
         return $response;
     }
 
-    /** Ayrı TCKN ve VKN özel alanlarından veya yedek Tax ID'den kimlik numarasını seçer. */
     private static function resolveTaxId(array $customer, array $settings): ?string
     {
         $vknRaw = self::customField($customer, (string) ($settings['vknField'] ?? ''));
@@ -523,7 +506,6 @@ final class Queue
             ?? (trim((string) ($customer['tax_id'] ?? '')) ?: null);
     }
 
-    /** Müşteri özel alanını adına (ör. "TC Kimlik / Vergi No") veya ID'sine göre okur. */
     private static function customField(array $customer, string $field): ?string
     {
         $field = trim($field);

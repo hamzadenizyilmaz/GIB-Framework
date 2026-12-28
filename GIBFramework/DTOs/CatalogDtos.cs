@@ -5,7 +5,6 @@ namespace GIBFramework.DTOs;
 
 public sealed record CustomerRequest
 {
-    /// <summary>Düzenlenen kaydın okunduğu andaki UpdatedAt değeri; kayıt bu arada değiştiyse güncelleme reddedilir.</summary>
     public DateTimeOffset? ExpectedUpdatedAt { get; init; }
 
     [Required, RegularExpression("^[0-9]{10,11}$", ErrorMessage = "VKN 10, TCKN 11 haneli olmalıdır.")]
@@ -65,7 +64,6 @@ public sealed record CustomerRequest
 
 public sealed record ProductRequest
 {
-    /// <summary>Düzenlenen kaydın okunduğu andaki UpdatedAt değeri; kayıt bu arada değiştiyse güncelleme reddedilir.</summary>
     public DateTimeOffset? ExpectedUpdatedAt { get; init; }
 
     [StringLength(50)]
@@ -187,6 +185,19 @@ public sealed record UpdateCompanyRequest
     [Required, RegularExpression("^[A-Z0-9]{3}$")]
     public string EArsivPrefix { get; init; } = "EAR";
 
+    private readonly string? _eArsivInternetPrefix;
+    private readonly bool _eArsivInternetPrefixSent;
+
     [RegularExpression("^[A-Z0-9]{3}$")]
-    public string? EArsivInternetPrefix { get; init; }
+    public string? EArsivInternetPrefix
+    {
+        get => _eArsivInternetPrefix;
+        init
+        {
+            _eArsivInternetPrefix = string.IsNullOrWhiteSpace(value) ? null : value;
+            _eArsivInternetPrefixSent = true;
+        }
+    }
+
+    public string? ResolveInternetPrefix(string? current) => _eArsivInternetPrefixSent ? _eArsivInternetPrefix : current;
 }

@@ -48,7 +48,6 @@ public static class CargoCatalog
     }
 }
 
-/// <summary>Bütün firmalara ortak kargo kataloğunun önbelleği. Tekildir; istek kapsamındaki bağlantı fabrikasını tutmaz.</summary>
 public sealed class CargoCatalogStore(IServiceScopeFactory scopes, IClock clock)
 {
     private readonly SemaphoreSlim gate = new(1, 1);

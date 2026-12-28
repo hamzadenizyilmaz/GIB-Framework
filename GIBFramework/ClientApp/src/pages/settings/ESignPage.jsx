@@ -1,19 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { api } from '../../api.js';
 import { fmtDate, fmtMoney } from '../../format.js';
 import { useSession } from '../../session.jsx';
-import {
-  checkGibOfficialSigner,
-  checkLocalBridge,
-  GIB_OFFICIAL_SIGNER_URL,
-  listBridgeCertificates,
-  LOCAL_BRIDGE_URL,
-  signInvoiceWithESign,
-  testBridgeSign,
-} from '../../esignBridge.js';
+import { testBridgeSign } from '../../esignBridge.js';
 import { BusyButton, Card, DocTypeBadge, Empty, ErrorAlert, Spinner, useLoad, useToast } from '../../components/ui.jsx';
+import { DesktopBridgeCard, DevicesCard } from './ESignDevices.jsx';
+import { CategoryBadge, DaysBadge } from './ESignParts.jsx';
+import { PolicyCard, ServerKeyCard } from './ESignPolicy.jsx';
+import { HistoryCard, QueueCard } from './ESignQueue.jsx';
 import { SettingsLayout } from './SettingsLayout.jsx';
+import { TimestampCard } from './TimestampCard.jsx';
 
 const SOURCE_LABELS = {
   WindowsStore: ['Windows Akıllı Kart Deposu', 'success'],
@@ -21,13 +18,6 @@ const SOURCE_LABELS = {
   PfxSession: ['PFX / P12 Oturumu (Bellek)', 'info'],
   DevSelfSigned: ['Test / Geliştirme Sertifikası', 'warning'],
 };
-
-function CategoryBadge({ category }) {
-  const tone = category === 'Mali Mühür' ? 'primary'
-    : category === 'E-İmza (NES)' ? 'success'
-      : category === 'Test Sertifikası' ? 'warning' : 'secondary';
-  return <span className={`badge text-bg-${tone}`}>{category || 'Sertifika'}</span>;
-}
 
 function ActiveSessionCard({ status, onReload }) {
   const toast = useToast();
@@ -43,11 +33,11 @@ function ActiveSessionCard({ status, onReload }) {
     setTesting(true);
     try {
       if (sess?.connected && sess.source === 'LocalBridge') {
-        const r = await testBridgeSign(sess.thumbprint, sess.storeLocation, sess.bridgeUrl || LOCAL_BRIDGE_URL);
+        const r = await testBridgeSign(sess.thumbprint, sess.storeLocation);
         toast(r.message || 'Yerel USB E-İmza / Mali Mühür doğrulaması başarılı.');
       } else if (sess?.connected) {
         const r = await api.post('/v3/api/esign/test-sign', {});
-        toast(r.message || 'RSA-SHA256 imza doğrulaması başarılı.');
+        toast(r.message || 'İmza doğrulaması başarılı.');
       } else {
         toast('İmza testi için önce aşağıdan bir E-İmza / Mali Mühür bağlantısı kurun.', 'info');
       }
@@ -72,7 +62,7 @@ function ActiveSessionCard({ status, onReload }) {
           <div>
             <div className="fw-semibold text-warning-emphasis mb-1">Henüz aktif bir E-İmza veya Mali Mühür bağlı değil</div>
             <div className="small text-body-secondary">
-              Aşağıdaki sekmelerden USB Mali Mühür / E-İmza kartınızı (Windows deposu veya yerel PC köprüsü) ya da PFX/P12 sertifikanızı bağlayarak web üzerinden doğrudan XAdES-BES imzalama yapabilirsiniz.
+              Kendi bilgisayarınızdaki USB mali mühür veya e-imzayı Cihazlar bölümünden bağlayın. Sunucuya takılı kartı veya PFX/P12 sertifikasını aşağıdan seçebilirsiniz.
             </div>
           </div>
           <span className="badge text-bg-warning">Bağlı değil</span>
@@ -199,7 +189,7 @@ function WindowsStoreTab({ status, onConnected }) {
       <div className="d-flex flex-wrap gap-4 mb-3 small">
         <div className="form-check form-switch">
           <input className="form-check-input" type="checkbox" id="es-verify-pin" checked={verifyPin} onChange={(e) => setVerifyPin(e.target.checked)} />
-          <label className="form-check-label" htmlFor="es-verify-pin">Bağlanırken PIN & RSA-SHA256 imza testi yap</label>
+          <label className="form-check-label" htmlFor="es-verify-pin">Bağlanırken PIN ile imza testi yap</label>
         </div>
         {status?.isPlatformAdmin && (
           <div className="form-check form-switch">
@@ -243,9 +233,7 @@ function WindowsStoreTab({ status, onConnected }) {
                     <td className="small">{c.storeLocation === 'CurrentUser' ? 'Kullanıcı' : 'Bilgisayar'}</td>
                     <td className="small">
                       <div>{fmtDate(c.validTo)}</div>
-                      <span className={`badge text-bg-${!c.isValidNow ? 'danger' : c.daysLeft <= 30 ? 'warning' : 'light border'}`}>
-                        {c.isValidNow ? `${c.daysLeft} gün` : 'Geçersiz'}
-                      </span>
+                      <DaysBadge valid={c.isValidNow} days={c.daysLeft} />
                     </td>
                     <td className="text-end">
                       <BusyButton
@@ -265,155 +253,8 @@ function WindowsStoreTab({ status, onConnected }) {
         </div>
       ) : (
         <Empty icon="usb-plug">
-          Sunucu / yerel Windows deposunda özel anahtarlı sertifika bulunamadı. USB Mali Mühür veya E-İmza kartınızı takıp AKİS/KSP sürücüsünü kurduktan sonra yeniden tarayın; uzak sunucudaysanız <strong>Yerel PC USB Köprüsü</strong> sekmesini kullanın.
+          Sunucu / yerel Windows deposunda özel anahtarlı sertifika bulunamadı. USB Mali Mühür veya E-İmza kartınızı takıp AKİS/KSP sürücüsünü kurduktan sonra yeniden tarayın; uzak sunucudaysanız <strong>Cihazlar</strong> bölümünü kullanın.
         </Empty>
-      )}
-    </div>
-  );
-}
-
-function LocalBridgeTab({ status, onConnected }) {
-  const toast = useToast();
-  const [bridgeState, setBridgeState] = useState({ checking: true, available: false, info: null });
-  const [gibSigner, setGibSigner] = useState({ checking: true, available: false });
-  const [certs, setCerts] = useState([]);
-  const [error, setError] = useState(null);
-
-  const probe = useCallback(async () => {
-    setError(null);
-    setBridgeState((s) => ({ ...s, checking: true }));
-    setGibSigner((s) => ({ ...s, checking: true }));
-    const [b, g] = await Promise.all([
-      checkLocalBridge(LOCAL_BRIDGE_URL),
-      checkGibOfficialSigner(GIB_OFFICIAL_SIGNER_URL),
-    ]);
-    setBridgeState({ checking: false, ...b });
-    setGibSigner({ checking: false, ...g });
-    if (b.available) {
-      try {
-        setCerts(await listBridgeCertificates(LOCAL_BRIDGE_URL));
-      } catch (err) {
-        setError(err);
-      }
-    } else {
-      setCerts([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    probe();
-  }, [probe]);
-
-  const connectBridgeCert = async (c) => {
-    setError(null);
-    try {
-      await testBridgeSign(c.thumbprint, c.storeLocation, LOCAL_BRIDGE_URL);
-      await api.post('/v3/api/esign/connect-bridge', {
-        bridgeUrl: LOCAL_BRIDGE_URL,
-        thumbprint: c.thumbprint,
-        storeLocation: c.storeLocation,
-        subject: c.subject,
-        issuer: c.issuer,
-        serialNumber: c.serialNumber,
-        ownerTaxId: c.ownerTaxId || null,
-        validFrom: c.validFrom,
-        validTo: c.validTo,
-      });
-      toast(`Yerel PC USB E-İmza / Mali Mühür bağlandı: ${c.commonName || c.thumbprint}`);
-      await onConnected();
-    } catch (err) {
-      setError(err);
-    }
-  };
-
-  return (
-    <div>
-      <div className="row g-3 mb-4">
-        <div className="col-md-6">
-          <div className={`border rounded p-3 h-100 ${bridgeState.available ? 'border-success bg-success-subtle bg-opacity-10' : 'bg-body-tertiary'}`}>
-            <div className="d-flex justify-content-between align-items-center mb-1">
-              <strong className="small"><i className="bi bi-pc-display me-1" />GIB Framework Masaüstü Köprüsü</strong>
-              <span className={`badge text-bg-${bridgeState.checking ? 'secondary' : bridgeState.available ? 'success' : 'warning'}`}>
-                {bridgeState.checking ? 'Kontrol…' : bridgeState.available ? 'Çalışıyor' : 'Algılanmadı'}
-              </span>
-            </div>
-            <div className="small text-body-secondary mono mb-2">{LOCAL_BRIDGE_URL}</div>
-            <div className="small text-body-secondary">
-              {bridgeState.available
-                ? `Bağlı bilgisayar: ${bridgeState.info?.machine || 'Yerel PC'} (v${bridgeState.info?.version || ''}). Özel anahtarınız USB kartınızdan hiç çıkmadan web üzerinden imzalama yapabilirsiniz.`
-                : 'Uzak sunucudaki web panelinden kendi bilgisayarınızdaki USB Mali Mühür / E-İmza kartına bağlanmak için bilgisayarınızda GIB Framework Masaüstü uygulamasını (veya --esign-bridge modunu) çalıştırın.'}
-            </div>
-          </div>
-        </div>
-        <div className="col-md-6">
-          <div className={`border rounded p-3 h-100 ${gibSigner.available ? 'border-success bg-success-subtle bg-opacity-10' : 'bg-body-tertiary'}`}>
-            <div className="d-flex justify-content-between align-items-center mb-1">
-              <strong className="small"><i className="bi bi-bank me-1" />GİB Resmî İmzalama Aracı</strong>
-              <span className={`badge text-bg-${gibSigner.checking ? 'secondary' : gibSigner.available ? 'success' : 'secondary'}`}>
-                {gibSigner.checking ? 'Kontrol…' : gibSigner.available ? 'Aktif' : 'Kapalı / Kurulu değil'}
-              </span>
-            </div>
-            <div className="small text-body-secondary mono mb-2">{GIB_OFFICIAL_SIGNER_URL}</div>
-            <div className="small text-body-secondary mb-0">
-              Sistem içi e-Fatura Mali Mühür / E-İmza onayı ve gönderimi için bilgisayarınızda çalışan resmî GİB yerel imza servisi.
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="d-flex justify-content-between align-items-center mb-3">
-        <span className="small fw-semibold">Yerel Bilgisayarınızdaki USB E-İmza / Mali Mühür Kartları</span>
-        <BusyButton className="btn btn-sm btn-outline-primary" onClick={probe}>
-          <i className="bi bi-arrow-clockwise me-1" />Köprüyü Kontrol Et ve Tara
-        </BusyButton>
-      </div>
-
-      <ErrorAlert error={error} />
-      {bridgeState.available ? (
-        certs.length ? (
-          <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
-              <thead className="table-light">
-                <tr>
-                  <th>Sertifika</th>
-                  <th>Tür</th>
-                  <th>VKN / TCKN</th>
-                  <th>Geçerlilik</th>
-                  <th className="text-end">Bağlan</th>
-                </tr>
-              </thead>
-              <tbody>
-                {certs.map((c) => {
-                  const isCurrent = status?.session?.connected && status.session.source === 'LocalBridge' && status.session.thumbprint === c.thumbprint;
-                  return (
-                    <tr key={`${c.storeLocation}:${c.thumbprint}`} className={isCurrent ? 'table-success' : ''}>
-                      <td>
-                        <div className="fw-semibold">{c.commonName || c.subject}</div>
-                        <div className="small text-body-secondary mono">{c.thumbprint.slice(0, 16)}…</div>
-                      </td>
-                      <td><CategoryBadge category={c.category} /></td>
-                      <td className="mono small">{c.ownerTaxId || '—'}</td>
-                      <td className="small">{fmtDate(c.validTo)} ({c.daysLeft} gün)</td>
-                      <td className="text-end">
-                        <BusyButton
-                          className={`btn btn-sm ${isCurrent ? 'btn-success' : 'btn-primary'}`}
-                          disabled={!c.hasPrivateKey}
-                          onClick={() => connectBridgeCert(c)}
-                        >
-                          <i className="bi bi-usb-symbol me-1" />{isCurrent ? 'Bağlı' : 'PIN ile Bağlan'}
-                        </BusyButton>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : <Empty icon="usb-plug">Yerel bilgisayarınızda takılı özel anahtarlı sertifika bulunamadı.</Empty>
-      ) : (
-        <div className="alert alert-secondary small mb-0">
-          Masaüstü köprüsü açık değil. Bilgisayarınızda <code>GIBFrameworkDeskop.exe</code> uygulamasını açtığınızda <code>127.0.0.1:18543</code> üzerinden otomatik bağlanır ve USB Mali Mühür / E-İmza kartlarınız burada listelenir.
-        </div>
       )}
     </div>
   );
@@ -499,105 +340,85 @@ function PfxUploadTab({ status, onConnected }) {
   );
 }
 
-function PendingSignInvoices({ canSign, connected }) {
-  const toast = useToast();
-  const session = useSession();
-  const { tenant } = session;
-  const integratorAvailable = Boolean(session.permissions?.integratorAvailable);
-  const canPortal = Boolean(session.permissions?.portalEnabled && session.can('GibPortal'));
-  const { data, loading, error, reload } = useLoad(
-    () => (tenant?.id ? api.get('/v3/api/invoices/page?status=Approved&take=20') : Promise.resolve(null)),
-    [tenant?.id],
-  );
-  const [signingId, setSigningId] = useState(null);
+const REVOCATION = { Good: ['İptal edilmemiş', 'success'], Revoked: ['İptal edilmiş veya askıda', 'danger'], Unknown: ['Sorgulanamadı', 'warning'], NotChecked: ['Denetlenmedi', 'secondary'] };
 
-  if (!tenant?.id) return null;
-  const items = data?.items || [];
-
-  const signOne = async (inv) => {
-    setSigningId(inv.id);
+function CertificateCheckCard() {
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState(null);
+  const check = async () => {
+    setError(null);
     try {
-      if (integratorAvailable) {
-        await signInvoiceWithESign(inv.id);
-        toast(`${inv.draftNumber || inv.customerTitle} E-İmza / Mali Mühür ile imzalandı ve GİB kuyruğuna alındı.`);
-      } else if (inv.documentType === 'EFatura') {
-        const st = await api.get('/v3/api/efatura-portal/status');
-        if (!st?.connected) {
-          throw new Error('GİB e-Fatura Portal oturumu bağlı değil. Önce GİB e-Fatura Portal’a bağlanın; GİB’e gitmeden ETTN alınamaz.');
-        }
-        const r = await api.post(`/v3/api/efatura-portal/invoices/${inv.id}/draft`);
-        toast(`GİB e-Fatura Portal’a gönderildi (${r.portalDocumentNumber || r.ettn}).`);
-      } else {
-        const st = await api.get('/v3/api/gib-portal/status');
-        if (!st?.connected) {
-          throw new Error('GİB e-Arşiv Portal oturumu bağlı değil. Önce GİB e-Arşiv Portal’a bağlanın; GİB’e gitmeden ETTN alınamaz.');
-        }
-        const r = await api.post(`/v3/api/gib-portal/invoices/${inv.id}/draft`);
-        toast(`GİB e-Arşiv Portal’a imzasız taslak olarak gönderildi (${r.portalDocumentNumber || r.ettn}). Fatura detayından "GİB ile imzala" adımına geçebilirsiniz.`);
-      }
-      await reload();
+      setReport(await api.get('/v3/api/esign/certificate-check'));
     } catch (err) {
-      toast.error(err);
-    } finally {
-      setSigningId(null);
+      setReport(null);
+      setError(err);
     }
   };
-
+  const rows = report && [
+    ['Geçerlilik süresi', report.inValidityPeriod ? [`${fmtDate(report.validFrom)} – ${fmtDate(report.validTo)}`, 'success'] : ['Süresi dışında', 'danger']],
+    ['Kök ve ara sertifikalar', report.chainTrusted ? ['Güvenilen Kamu SM köküne bağlı', 'success'] : ['Güvenilen köke bağlanmıyor', 'danger']],
+    ['İptal durumu', [REVOCATION[report.revocation][0] + (report.revocationSource ? ` (${report.revocationSource})` : ''), REVOCATION[report.revocation][1]]],
+    ['Firma eşleşmesi', report.matchesTaxId ? [`${report.ownerTaxId} firma ile eşleşiyor`, 'success'] : [report.ownerTaxId ? `${report.ownerTaxId} bu firmaya ait değil` : 'Sertifikada VKN/TCKN yok', 'danger']],
+    ['Anahtar türü', [report.algorithm, 'secondary']],
+  ];
   return (
-    <Card
-      title={integratorAvailable ? 'İmza Bekleyen Onaylı Faturalar — Hızlı E-İmza İşlemi' : 'GİB Portal’a Gönderilmeyi Bekleyen Onaylı Faturalar'}
-      icon={integratorAvailable ? 'pen' : 'bank'}
-      className="mt-4"
-      actions={<Link className="btn btn-sm btn-outline-secondary" to="/invoices?status=Approved">Tümünü gör</Link>}
-    >
+    <Card title="Sertifika geçerlilik durumu ve firma eşleşmesi" icon="shield-check" className="mb-4" actions={<BusyButton className="btn btn-sm btn-outline-primary" onClick={check}>Kamu SM'den denetle</BusyButton>}>
       <ErrorAlert error={error} />
-      {loading && !data ? <Spinner /> : items.length ? (
+      {rows ? (
+        <>
+          <dl className="kv mb-0">{rows.map(([label, [text, tone]]) => <Fragment key={label}><dt>{label}</dt><dd><span className={`badge text-bg-${tone}`}>{text}</span></dd></Fragment>)}</dl>
+          {report.problems.length > 0 && <div className="alert alert-warning small mt-3 mb-0" role="alert">{report.problems.join(' ')}</div>}
+        </>
+      ) : !error && <p className="small text-body-secondary mb-0">Etkin sertifikanın süresini, kökünü, OCSP veya iptal listesi durumunu ve firmanın VKN/TCKN'siyle eşleşmesini denetler.</p>}
+    </Card>
+  );
+}
+
+function ConnectCard({ status, reload }) {
+  const [source, setSource] = useState('store');
+  const sources = [['store', 'usb-drive', 'Sunucuya takılı kart (Windows deposu)'], ['pfx', 'file-earmark-lock', 'PFX / P12 sertifikası']];
+  return (
+    <Card title="Sertifika bağla" icon="usb-symbol">
+      <ul className="nav nav-tabs mb-3">
+        {sources.map(([key, icon, label]) => <li className="nav-item" key={key}><button type="button" className={`nav-link ${source === key ? 'active' : ''}`} onClick={() => setSource(key)}><i className={`bi bi-${icon} me-1`} />{label}</button></li>)}
+      </ul>
+      {source === 'store' ? <WindowsStoreTab status={status} onConnected={reload} /> : <PfxUploadTab status={status} onConnected={reload} />}
+    </Card>
+  );
+}
+
+function PortalInvoices() {
+  const toast = useToast();
+  const { data, loading, error, reload } = useLoad(() => api.get('/v3/api/invoices/page?status=Approved&take=20'), []);
+  const items = data?.items || [];
+  const send = (invoice) => async () => {
+    const portal = invoice.documentType === 'EFatura' ? 'efatura-portal' : 'gib-portal';
+    const connection = await api.get(`/v3/api/${portal}/status`);
+    if (!connection?.connected) throw new Error('GİB Portal oturumu bağlı değil. Önce portala bağlanın; resmî ETTN yalnız GİB\'den alınır.');
+    const reply = await api.post(`/v3/api/${portal}/invoices/${invoice.id}/draft`);
+    toast(`GİB Portal'a gönderildi (${reply.portalDocumentNumber || reply.ettn}).`);
+    await reload();
+  };
+  return (
+    <Card title="GİB Portal’a gönderilmeyi bekleyen onaylı faturalar" icon="bank" className="mt-4" actions={<Link className="btn btn-sm btn-outline-secondary" to="/invoices?status=Approved">Tümünü gör</Link>}>
+      <ErrorAlert error={error} />
+      {loading ? <Spinner /> : items.length ? (
         <div className="table-responsive">
           <table className="table table-hover align-middle mb-0">
-            <thead className="table-light">
-              <tr>
-                <th>Taslak / Belge No</th>
-                <th>Tür</th>
-                <th>Alıcı</th>
-                <th>Tarih</th>
-                <th className="text-end">Tutar</th>
-                <th className="text-end">{integratorAvailable ? 'E-İmza İşlemi' : 'GİB Gönderimi'}</th>
+            <thead className="table-light"><tr><th>Belge</th><th>Tür</th><th>Alıcı</th><th>Tarih</th><th className="text-end">Tutar</th><th className="text-end">İşlem</th></tr></thead>
+            <tbody>{items.map((i) => (
+              <tr key={i.id}>
+                <td className="mono small"><Link to={`/invoices/${i.id}`}>{i.documentNumber || i.draftNumber}</Link></td>
+                <td><DocTypeBadge type={i.documentType} /></td>
+                <td>{i.customerTitle || i.customerTaxId}</td>
+                <td className="small">{fmtDate(i.issueDate)}</td>
+                <td className="text-end fw-semibold">{fmtMoney(i.payableAmount, i.currency)}</td>
+                <td className="text-end"><BusyButton className="btn btn-sm btn-primary" onClick={send(i)}><i className="bi bi-bank me-1" />GİB Portal’a gönder</BusyButton></td>
               </tr>
-            </thead>
-            <tbody>
-              {items.map((inv) => (
-                <tr key={inv.id}>
-                  <td className="mono small"><Link to={`/invoices/${inv.id}`}>{inv.documentNumber || inv.draftNumber}</Link></td>
-                  <td><DocTypeBadge type={inv.documentType} /></td>
-                  <td>{inv.customerTitle || inv.customerTaxId}</td>
-                  <td className="small">{fmtDate(inv.issueDate)}</td>
-                  <td className="text-end fw-semibold">{fmtMoney(inv.payableAmount, inv.currency)}</td>
-                  <td className="text-end text-nowrap">
-                    {(integratorAvailable ? canSign : canPortal) && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        disabled={(integratorAvailable && !connected) || signingId === inv.id}
-                        title={integratorAvailable
-                          ? (!connected ? 'Önce yukarıdan E-İmza / Mali Mühür bağlayın.' : 'XAdES-BES ile İmzala ve GİB’e Gönder')
-                          : 'Faturayı doğrudan GİB Portal’a gönder ve resmî ETTN al'}
-                        onClick={() => signOne(inv)}
-                      >
-                        <i className={`bi bi-${integratorAvailable ? 'patch-check' : 'bank'} me-1`} />
-                        {signingId === inv.id
-                          ? (integratorAvailable ? 'İmzalanıyor…' : 'GİB’e gönderiliyor…')
-                          : (integratorAvailable ? 'E-İmza ile İmzala' : 'GİB Portal’a Gönder')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
+            ))}</tbody>
           </table>
         </div>
-      ) : (
-        <Empty icon="check2-circle">Gönderim veya imza bekleyen onaylı fatura bulunmuyor.</Empty>
-      )}
+      ) : !error && <Empty icon="check2-circle">Gönderilmeyi bekleyen onaylı fatura yok.</Empty>}
     </Card>
   );
 }
@@ -608,16 +429,31 @@ export function ESignPage() {
 }
 
 function ESignWorkspace() {
+  const { tenant, permissions, can } = useSession();
+  const [params, setParams] = useSearchParams();
   const { data: status, loading, error, reload } = useLoad(() => api.get('/v3/api/esign/status'), []);
-  const [tab, setTab] = useState('store'); // store | bridge | pfx
+  const readsPolicy = Boolean(tenant?.id) && can('InvoiceRead');
+  const { data: policy, error: policyError, setData: setPolicy } = useLoad(() => (readsPolicy ? api.get('/v3/api/esign/policy') : Promise.resolve(null)), [readsPolicy]);
+  const [deviceVersion, setDeviceVersion] = useState(0);
+  const devicesChanged = useCallback(() => setDeviceVersion((v) => v + 1), []);
 
-  const isConnected = Boolean(status?.session?.connected || status?.serverDefault?.configured);
+  const signs = Boolean(tenant?.id) && Boolean(status?.canSign) && can('InvoiceSign');
+  const integrator = Boolean(permissions?.integratorAvailable);
+  const connected = Boolean(status?.session?.connected || status?.serverDefault?.configured || (policy?.method === 'Server' && policy.serverKey));
+  const sections = [
+    ['overview', 'patch-check', 'Genel bakış', true],
+    ['devices', 'pc-display', 'Cihazlar', signs],
+    ['queue', 'pen', 'Bekleyen imzalar', signs && integrator],
+    ['history', 'clock-history', 'Geçmiş ve hatalar', signs],
+    ['settings', 'sliders', 'İmzalama ayarları', readsPolicy],
+  ].filter(([, , , visible]) => visible);
+  const section = sections.some(([key]) => key === params.get('bolum')) ? params.get('bolum') : 'overview';
 
   return (
     <SettingsLayout
       icon="patch-check"
-      title="E-İmza / Mali Mühür Bağlantısı"
-      subtitle="Web üzerinden USB Mali Mühür, E-İmza (NES) veya PFX sertifikanızı bağlayın ve UBL-TR belgelerini XAdES-BES ile imzalayın."
+      title="E-İmza ve Mali Mühür Merkezi"
+      subtitle="Sertifikaları, imza cihazlarını, bekleyen imzaları ve firmanın imzalama ayarlarını yönetin."
       actions={(
         <div className="d-flex flex-wrap gap-2">
           <Link className="btn btn-sm btn-outline-primary" to="/gib-portal"><i className="bi bi-bank me-1" />GİB Portal</Link>
@@ -625,42 +461,39 @@ function ESignWorkspace() {
         </div>
       )}
     >
-      <ErrorAlert error={error} />
+      <ErrorAlert error={error || policyError} />
       {loading && !status ? <Spinner /> : status && (
         <>
-          <ActiveSessionCard status={status} onReload={reload} />
+          <ul className="nav nav-tabs mb-4" aria-label="E-İmza Merkezi bölümleri">
+            {sections.map(([key, icon, label]) => (
+              <li className="nav-item" key={key}>
+                <button type="button" className={`nav-link ${section === key ? 'active' : ''}`} aria-current={section === key ? 'page' : undefined} onClick={() => setParams(key === 'overview' ? {} : { bolum: key }, { replace: true })}>
+                  <i className={`bi bi-${icon} me-1`} />{label}
+                </button>
+              </li>
+            ))}
+          </ul>
 
-          {status.canSign ? (
-            <Card title="E-İmza / Mali Mühür Bağlantı Yöntemi Seçin" icon="usb-symbol">
-              <ul className="nav nav-tabs mb-3" role="tablist">
-                <li className="nav-item">
-                  <button type="button" className={`nav-link ${tab === 'store' ? 'active' : ''}`} onClick={() => setTab('store')}>
-                    <i className="bi bi-usb-drive me-1" />Akıllı Kart / USB Token (Windows Deposu)
-                  </button>
-                </li>
-                <li className="nav-item">
-                  <button type="button" className={`nav-link ${tab === 'bridge' ? 'active' : ''}`} onClick={() => setTab('bridge')}>
-                    <i className="bi bi-pc-display me-1" />Yerel PC USB Köprüsü & GİB Aracı
-                  </button>
-                </li>
-                <li className="nav-item">
-                  <button type="button" className={`nav-link ${tab === 'pfx' ? 'active' : ''}`} onClick={() => setTab('pfx')}>
-                    <i className="bi bi-file-earmark-lock me-1" />PFX / P12 Sertifika ile Bağlan
-                  </button>
-                </li>
-              </ul>
-
-              {tab === 'store' && <WindowsStoreTab status={status} onConnected={reload} />}
-              {tab === 'bridge' && <LocalBridgeTab status={status} onConnected={reload} />}
-              {tab === 'pfx' && <PfxUploadTab status={status} onConnected={reload} />}
-            </Card>
-          ) : (
-            <div className="alert alert-info small">
-              E-İmza / Mali Mühür bağlantısı ve imzalama işlemleri için fatura imzalama yetkisi (<code>InvoiceSign</code>) gereklidir.
-            </div>
+          {section === 'overview' && (
+            <>
+              <ActiveSessionCard status={status} onReload={reload} />
+              {signs && connected && <CertificateCheckCard />}
+              {status.canSign ? <ConnectCard status={status} reload={reload} /> : (
+                <div className="alert alert-info small">Sertifika bağlamak ve imzalamak için fatura imzalama yetkisi gerekir.</div>
+              )}
+              {tenant?.id && !integrator && permissions?.portalEnabled && can('GibPortal') && <PortalInvoices />}
+            </>
           )}
-
-          <PendingSignInvoices canSign={Boolean(status.canSign)} connected={isConnected} />
+          {section === 'devices' && <><DesktopBridgeCard status={status} onConnected={reload} onDevices={devicesChanged} /><DevicesCard version={deviceVersion} /></>}
+          {section === 'queue' && <QueueCard connected={connected} method={policy?.method} />}
+          {section === 'history' && <HistoryCard />}
+          {section === 'settings' && (
+            <>
+              <PolicyCard policy={policy} setPolicy={setPolicy} />
+              <ServerKeyCard policy={policy} setPolicy={setPolicy} isPlatformAdmin={status.isPlatformAdmin} />
+              {status.isPlatformAdmin && <TimestampCard />}
+            </>
+          )}
         </>
       )}
     </SettingsLayout>

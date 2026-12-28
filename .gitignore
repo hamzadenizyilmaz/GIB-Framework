@@ -510,3 +510,6 @@ GIBFramework/DAL/Gib/
 /artifacts/
 /GIBFramework/App_Data/
 /GIBFramework/efatura-directory/
+
+# Güncelleme yardımcısının geliştirme sırasında oluşturabildiği ortak dizin
+/gibframework-updates/

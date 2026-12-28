@@ -50,6 +50,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | [`GIBF-SIGN-002`](#gibf-sign-002) | İmzalama işlemi tamamlanamadı | 422 | High |
 | [`GIBF-SIGN-003`](#gibf-sign-003) | Sertifika veya hesap düzenleyici firma ile uyuşmuyor | 403 | High |
 | [`GIBF-SIGN-004`](#gibf-sign-004) | e-Arşiv raporunun uzun dönemli imzası oluşturulamadı | 422 | High |
+| [`GIBF-SIGN-005`](#gibf-sign-005) | İmza sertifikası veya cihazı kullanılamıyor | 403 | High |
 | [`GIBF-EFAT-001`](#gibf-efat-001) | e-Fatura işlemi GİB tarafından reddedildi | 422 | High |
 | [`GIBF-EARS-001`](#gibf-ears-001) | e-Arşiv işlemi, iptali veya raporu hatalı | 422 | High |
 | [`GIBF-EARS-002`](#gibf-ears-002) | e-Arşiv raporu veya raporun istediği bilgi hazır değil | 422 | High |
@@ -61,6 +62,10 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | [`GIBF-NOTIFY-001`](#gibf-notify-001) | Bildirim (e-posta / SMS) teslimi başarısız | 422 | Medium |
 | [`GIBF-CARGO-001`](#gibf-cargo-001) | Kargo işlemi tamamlanamadı | 422 | Medium |
 | [`GIBF-UPD-001`](#gibf-upd-001) | Veri paketi doğrulanamadı | 422 | High |
+| [`GIBF-UPD-002`](#gibf-upd-002) | Yeni sürüm bilgisi alınamadı | 503 | Low |
+| [`GIBF-UPD-003`](#gibf-upd-003) | Güncelleme paketi doğrulanamadı | 422 | High |
+| [`GIBF-UPD-004`](#gibf-upd-004) | Güncelleme başlatılamadı veya tamamlanamadı | 422 | High |
+| [`GIBF-UPD-005`](#gibf-upd-005) | Sistem güncelleme için bakımda | 503 | Low |
 | [`GIBF-SETUP-001`](#gibf-setup-001) | Bu bilgisayar kurulum için uygun değil | - | Medium |
 | [`GIBF-SETUP-002`](#gibf-setup-002) | Bilgisayarda daha yeni bir sürüm kurulu | - | Medium |
 | [`GIBF-SETUP-003`](#gibf-setup-003) | Uygulama açık olduğu için kurulum sürdürülemedi | - | Medium |
@@ -95,7 +100,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** Warning / Information
 - **Bileşen:** Yetki politikaları, SecurityShieldMiddleware, IpAccessPolicy
 - **Test kimliği:** `QA02_PlatformEndpointsRejectEveryTenantRole`
-- **Çalışma zamanı kodları:** `ACCESS_DENIED`, `MAKER_CHECKER`, `IP_ACCESS_DENIED`, `TENANT_IP_ACCESS_DENIED`, `IP_ACCESS_ADMIN_REQUIRED`, `SELF_BAN_FORBIDDEN`, `ONLY_LOCAL_LOCKOUT`, `AUDIT_PLATFORM_SCOPE`, `RULE_FOUR_EYES`, `SNAPSHOT_FOUR_EYES`, `FORBIDDEN`, `METHOD_NOT_ALLOWED`, `SCANNER_BLOCKED`, `SCRAPER_BLOCKED`, `WEBCOPY_BLOCKED`, `USER_RANK`, `USER_ROLE_ESCALATION`, `USER_TENANT_SCOPE`, `USER_SELF_DEACTIVATE`, `TOKEN_ROLE`, `API_KEY_ROLES`, `SECURITY_POLICY_MFA_FIRST`, `SNAPSHOT_STATUS`
+- **Çalışma zamanı kodları:** `ACCESS_DENIED`, `MAKER_CHECKER`, `IP_ACCESS_DENIED`, `TENANT_IP_ACCESS_DENIED`, `IP_ACCESS_ADMIN_REQUIRED`, `SELF_BAN_FORBIDDEN`, `ONLY_LOCAL_LOCKOUT`, `AUDIT_PLATFORM_SCOPE`, `RULE_FOUR_EYES`, `SNAPSHOT_FOUR_EYES`, `FORBIDDEN`, `METHOD_NOT_ALLOWED`, `SCANNER_BLOCKED`, `SCRAPER_BLOCKED`, `WEBCOPY_BLOCKED`, `USER_RANK`, `USER_ROLE_ESCALATION`, `USER_TENANT_SCOPE`, `USER_SELF_DEACTIVATE`, `TOKEN_ROLE`, `API_KEY_ROLES`, `SECURITY_POLICY_MFA_FIRST`, `SNAPSHOT_STATUS`, `ESIGN_DEV_FORBIDDEN`, `ESIGN_SERVER_DEFAULT_FORBIDDEN`
 
 ### GIBF-TENANT-001
 
@@ -170,7 +175,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** Medium / Information
 - **Bileşen:** ProviderProfileService, PortalAutomationPolicy, InvoiceService
 - **Test kimliği:** `TC_PORTAL_GATE_01_PortalAutomation_IsBlockedOutsideExplicitDevelopmentLab`, `QA05_PortalAutomationIsBlocked_ButStatusAndOfficialLinksWork`
-- **Çalışma zamanı kodları:** `PROVIDER_OPERATION_UNSUPPORTED`, `GIB_PORTAL_UNSUPPORTED`, `CARGO_CONFIRM_UNSUPPORTED`, `EFATURA_PORTAL_SIGN_EXTERNAL`, `CANCEL_VIA_GIB_PORTAL`, `CANCEL_NOT_SUPPORTED`, `GIB_PORTAL_AUTOMATION_UNSUPPORTED`, `INVOICE_CHANNEL`
+- **Çalışma zamanı kodları:** `PROVIDER_OPERATION_UNSUPPORTED`, `GIB_PORTAL_UNSUPPORTED`, `CARGO_CONFIRM_UNSUPPORTED`, `EFATURA_PORTAL_SIGN_EXTERNAL`, `CANCEL_VIA_GIB_PORTAL`, `CANCEL_NOT_SUPPORTED`, `GIB_PORTAL_AUTOMATION_UNSUPPORTED`, `INVOICE_CHANNEL`, `GIB_PORTAL_TEST_SIGN_RESTRICTED`
 
 ### GIBF-PRV-002
 
@@ -185,7 +190,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** High / Warning
 - **Bileşen:** GibDirectSoapClient, GibPortalService, DesktopApiClient
 - **Test kimliği:** `TC_GIB_DIRECT_02_SendFaults_NeverTurnAnUncertainResultIntoRejection`
-- **Çalışma zamanı kodları:** `GIB_PORTAL_ERROR`, `GIB_PORTAL_SESSION_EXPIRED`, `GIB_PORTAL_NOT_CONNECTED`, `EFATURA_PORTAL_NOT_CONNECTED`, `GIB_PORTAL_EVIDENCE_INVALID`, `GIB_DIRECT_SOAP_FAULT`, `GIB_DIRECT_CONTRACT_ERROR`, `INVALID_RESPONSE`, `GIB_USERLIST_FORMAT`
+- **Çalışma zamanı kodları:** `GIB_PORTAL_ERROR`, `GIB_PORTAL_SESSION_EXPIRED`, `GIB_PORTAL_NOT_CONNECTED`, `EFATURA_PORTAL_NOT_CONNECTED`, `GIB_PORTAL_EVIDENCE_INVALID`, `GIB_DIRECT_SOAP_FAULT`, `GIB_DIRECT_CONTRACT_ERROR`, `INVALID_RESPONSE`, `GIB_USERLIST_FORMAT`, `EFATURA_PORTAL_SESSION_EXPIRED`
 
 ### GIBF-PRV-003
 
@@ -260,7 +265,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** Medium / Information
 - **Bileşen:** EFaturaDirectory
 - **Test kimliği:** `ProductionRoutingUsesCurrentInvoiceMailboxes`
-- **Çalışma zamanı kodları:** `EFATURA_ALIAS`
+- **Çalışma zamanı kodları:** `EFATURA_ALIAS`, `EFATURA_ALIAS_MISSING`
 
 ### GIBF-INV-001
 
@@ -275,7 +280,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** High / Warning
 - **Bileşen:** InvoiceRepository, OrderService, TenantRepository
 - **Test kimliği:** `QA08_QA14_InvoiceLifecycle_Idempotency_And_DoubleSend`
-- **Çalışma zamanı kodları:** `INVOICE_DUPLICATE`, `INVOICE_NUMBER_DUPLICATE`, `INCOMING_DUPLICATE`, `ORDER_ALREADY_INVOICED`, `ORDER_DUPLICATE`, `ORDER_CARGO_EXISTS`, `USER_EXISTS`, `TENANT_EXISTS`, `CARGO_ALREADY_CONFIRMED`, `INTEGRATION_ORDER_LINK`, `INTEGRATION_LEGACY_ORDER`, `TAX_OFFICE_DUPLICATE`
+- **Çalışma zamanı kodları:** `INVOICE_DUPLICATE`, `INVOICE_NUMBER_DUPLICATE`, `INCOMING_DUPLICATE`, `ORDER_ALREADY_INVOICED`, `ORDER_POSSIBLY_INVOICED`, `ORDER_DUPLICATE`, `ORDER_CARGO_EXISTS`, `USER_EXISTS`, `TENANT_EXISTS`, `CARGO_ALREADY_CONFIRMED`, `INTEGRATION_ORDER_LINK`, `INTEGRATION_LEGACY_ORDER`, `TAX_OFFICE_DUPLICATE`
 
 ### GIBF-INV-002
 
@@ -335,7 +340,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** Low / Information
 - **Bileşen:** Denetleyiciler, InvoiceService, ComplianceEngine
 - **Test kimliği:** `QA07_CustomerAndProductConcurrency_And_Validation`, `QA20_ErrorsCarryCatalogCodeAndCorrelation_WithoutInternals`
-- **Çalışma zamanı kodları:** `INVOICE_VALIDATION`, `CUSTOMER_TAX_ID`, `CUSTOMER_TAX_ID_CHANGE`, `VKN_CHECKSUM`, `TCKN_CHECKSUM`, `VUK-230-001`, `VUK-230-002`, `VUK-230-003`, `VUK-230-004`, `VUK-231-001`, `DATE_RANGE`, `GIB_PORTAL_RANGE`, `DOCNO_FORMAT`, `DOCNO_PREFIX`, `INVOICE_PREFIX_RESERVED`, `ETTN_FORMAT`, `GIB_PORTAL_ETTN`, `EFATURA_UUID`, `INVOICE_STATUS_INVALID`, `INVALID_HTTP_REQUEST`, `IP_INVALID`, `REQUEST_INVALID`, `UNSUPPORTED_MEDIA_TYPE`, `ANNOUNCEMENT_INVALID`, `API_KEY_EXPIRY`, `CATALOG_EXT_KIND`, `CATALOG_EXT_NAME`, `CUSTOMER_ANONYMOUS`, `DOCNO_SEQUENCE`, `DOCNO_YEAR`, `INCOMING_UUID`, `INTEGRATION_INVALID`, `INTEGRATION_KIND`, `INTEGRATION_NOT_MARKETPLACE`, `LEDGER_FIELDS`, `ORDER_CUSTOMER`, `ORDER_ITEMS`, `ORDER_LINE`, `ORDER_RANGE`, `TAXID_EMPTY`, `TAXID_LENGTH`, `TAXID_NOT_NUMERIC`, `TCKN_LEADING_ZERO`, `TEMPLATE_CHANNEL`, `TEMPLATE_LIMIT`, `TENANT_KIND`, `TENANT_PERSON_NAME`, `TENANT_PREFIX`, `TENANT_TAX_ID`, `OBJECTION_METHOD`, `OBJECTION_REFERENCE`, `OBJECTION_DATE`, `USER_CODE`, `USER_EMAIL`, `USER_PHONE`, `USER_ROLES`, `USER_ROLE_SCOPE`, `USER_TENANT`, `SEND_CHANNEL`, `TAX_OFFICE_UNKNOWN`, `BACKUP_NAME`, `BACKUP_SCOPE`
+- **Çalışma zamanı kodları:** `INVOICE_VALIDATION`, `CUSTOMER_TAX_ID`, `CUSTOMER_TAX_ID_CHANGE`, `VKN_CHECKSUM`, `TCKN_CHECKSUM`, `VUK-230-001`, `VUK-230-002`, `VUK-230-003`, `VUK-230-004`, `VUK-231-001`, `DATE_RANGE`, `GIB_PORTAL_RANGE`, `DOCNO_FORMAT`, `DOCNO_PREFIX`, `INVOICE_PREFIX_RESERVED`, `GIB_PORTAL_ETTN`, `EFATURA_UUID`, `INVOICE_STATUS_INVALID`, `INVALID_HTTP_REQUEST`, `IP_INVALID`, `REQUEST_INVALID`, `UNSUPPORTED_MEDIA_TYPE`, `ANNOUNCEMENT_INVALID`, `API_KEY_EXPIRY`, `CATALOG_EXT_KIND`, `CATALOG_EXT_NAME`, `CUSTOMER_ANONYMOUS`, `DOCNO_SEQUENCE`, `DOCNO_YEAR`, `INCOMING_UUID`, `INTEGRATION_INVALID`, `INTEGRATION_KIND`, `INTEGRATION_NOT_MARKETPLACE`, `LEDGER_FIELDS`, `ORDER_CUSTOMER`, `ORDER_ITEMS`, `ORDER_LINE`, `ORDER_RANGE`, `TAXID_EMPTY`, `TAXID_LENGTH`, `TAXID_NOT_NUMERIC`, `TCKN_LEADING_ZERO`, `TEMPLATE_CHANNEL`, `TEMPLATE_LIMIT`, `TENANT_KIND`, `TENANT_PERSON_NAME`, `TENANT_PREFIX`, `TENANT_TAX_ID`, `OBJECTION_METHOD`, `OBJECTION_REFERENCE`, `OBJECTION_DATE`, `USER_CODE`, `USER_EMAIL`, `USER_PHONE`, `USER_ROLES`, `USER_ROLE_SCOPE`, `USER_TENANT`, `SEND_CHANNEL`, `TAX_OFFICE_UNKNOWN`, `BACKUP_NAME`, `BACKUP_SCOPE`
 
 ### GIBF-CALC-001
 
@@ -408,9 +413,9 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Kullanıcı çözümü:** Mali Mühür / e-İmza sertifikasının kurulu, erişilebilir ve geçerli olduğunu doğrulayın.
 - **Yönetici/geliştirici çözümü:** Sertifikayı hizmet hesabının deposunda ve sürücüsüyle birlikte doğrulayın; özel anahtarı dışa aktarmayın.
 - **Önem ve günlük düzeyi:** High / Warning
-- **Bileşen:** WindowsStoreCertificateProvider, XadesSigner, WsSecurity
+- **Bileşen:** WindowsSigningProvider, Pkcs11SigningProvider, XadesSigner
 - **Test kimliği:** `DynamicSigningProviderReturnsDomainErrorAndRecoversOnModeChange`
-- **Çalışma zamanı kodları:** `CERTIFICATE_NOT_CONFIGURED`, `SIGN_CERT_NOT_CONFIGURED`, `SIGN_CERT_NOT_FOUND`, `SIGN_NO_KEY`, `SIGN_NO_PRIVATE_KEY`, `SIGN_PKCS11_UNSUPPORTED`, `SIGN_STORE_INVALID`
+- **Çalışma zamanı kodları:** `CERTIFICATE_NOT_CONFIGURED`, `SIGN_CERT_NOT_CONFIGURED`, `SIGN_CERT_NOT_FOUND`, `SIGN_NO_KEY`, `SIGN_NO_PRIVATE_KEY`, `SIGN_PKCS11_LIBRARY`, `SIGN_PKCS11_MODULE`, `SIGN_PKCS11_PIN`, `SIGN_KEY_UNSUPPORTED`, `SIGN_STORE_INVALID`, `SIGN_SERVER_KEY_REQUIRED`, `SIGN_POLICY_INVALID`, `ESIGN_NOT_CONNECTED`, `ESIGN_BRIDGE_URL`, `SIGN_NO_PUBLIC_KEY`, `SIGN_USE_LOCAL_BRIDGE`, `ESIGN_THUMBPRINT`
 
 ### GIBF-SIGN-002
 
@@ -425,7 +430,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** High / Warning
 - **Bileşen:** XadesSigner, GibPortalService
 - **Test kimliği:** `TC_OTP_LIFECYCLE_01_PendingSms_Scoped_SingleUse_And_TenantIsolated`
-- **Çalışma zamanı kodları:** `INVOICE_SIGN_FAILED`, `SIGN_ALREADY_SIGNED`, `SIGN_NO_EXTENSION`, `GIB_PORTAL_SMS_CODE`, `GIB_PORTAL_SMS_EXPIRED`, `GIB_PORTAL_SMS_INVALID`, `GIB_PORTAL_TEST_NO_SMS`
+- **Çalışma zamanı kodları:** `INVOICE_SIGN_FAILED`, `SIGN_ALREADY_SIGNED`, `SIGN_NO_EXTENSION`, `GIB_PORTAL_SMS_CODE`, `GIB_PORTAL_SMS_EXPIRED`, `GIB_PORTAL_SMS_INVALID`, `GIB_PORTAL_TEST_NO_SMS`, `ESIGN_BRIDGE_CERT`, `ESIGN_CERT_INVALID`, `ESIGN_PAYLOAD_INVALID`, `ESIGN_PAYLOAD_REQUIRED`, `ESIGN_PFX_INVALID`, `ESIGN_PFX_SIZE`, `ESIGN_PREPARE_MISSING`, `SIGN_BUILD_ERROR`, `SIGN_TOKEN_ERROR`, `SIGN_VERIFY_FAILED`, `SIGN_BULK_SIZE`, `SIGN_QUEUE_VIEW`, `SIGN_DEVICE_INVALID`, `EFATURA_DRAFT_NOT_APPROVED`
 
 ### GIBF-SIGN-003
 
@@ -440,7 +445,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** High / Warning
 - **Bileşen:** XadesSigner, InvoiceService
 - **Test kimliği:** `SIGN_CertificateOwnerMustBeTheSupplier`
-- **Çalışma zamanı kodları:** `SIGN_CERT_TAXID_MISMATCH`, `GIB_PORTAL_IDENTITY`
+- **Çalışma zamanı kodları:** `SIGN_CERT_TAXID_MISMATCH`, `GIB_PORTAL_IDENTITY`, `ESIGN_DOCUMENT_MISMATCH`
 
 ### GIBF-SIGN-004
 
@@ -456,6 +461,21 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Bileşen:** TimestampService, CertificateEvidenceSource, ArchiveSigner
 - **Test kimliği:** `TC_EARSIV_03`, `TC_EARSIV_04`
 - **Çalışma zamanı kodları:** `EARSIV_TIMESTAMP_REQUIRED`, `EARSIV_TIMESTAMP_FAILED`, `EARSIV_CERTIFICATE_CHAIN`, `EARSIV_REVOCATION_UNAVAILABLE`, `EARSIV_CERTIFICATE_REVOKED`, `EARSIV_SIGNATURE_INVALID`
+
+### GIBF-SIGN-005
+
+**İmza sertifikası veya cihazı kullanılamıyor**
+
+- **Kategori:** İmza Güvenliği
+- **Teknik anlam:** Sertifikanın süresi, zinciri veya iptal durumu imzaya uygun değil ya da imza cihazının kaydı kaldırılmış.
+- **Tetikleyen koşul:** Sertifikanın süresi doldu, iptal edildi veya askıya alındı; kökü güvenilenler arasında değil; masaüstü cihazı kaldırıldı.
+- **HTTP:** 403 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** E-İmza Merkezi'nde sertifika geçerlilik durumunu denetleyin; kaldırılmış cihazı yeniden eşleştirin.
+- **Yönetici/geliştirici çözümü:** Sunucunun Kamu SM OCSP ve iptal listesi adreslerine çıkışını doğrulayın. İptal edilmiş sertifika için Kamu SM'den yenisini alın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** CertificateValidationService, SigningDeviceService
+- **Test kimliği:** `CERT_ValidationChecksChainOwnerPeriodAndRevocation`, `ESIGN_01_QueueBulkSigningDevicesAndTenantIsolation`
+- **Çalışma zamanı kodları:** `SIGN_CERT_INVALID`, `SIGN_DEVICE_REVOKED`
 
 ### GIBF-EFAT-001
 
@@ -622,6 +642,66 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Test kimliği:** `TC_ERR_CONTRACT_EveryCatalogCodeFollowsTheSharedResponseContract`
 - **Çalışma zamanı kodları:** `SNAPSHOT_DIFF`, `SNAPSHOT_NOT_APPROVED`
 
+### GIBF-UPD-002
+
+**Yeni sürüm bilgisi alınamadı**
+
+- **Kategori:** Sistem Güncellemesi
+- **Teknik anlam:** GitHub yayın bilgisi veya paket dosyası okunamadı. Son başarılı denetim korunur.
+- **Tetikleyen koşul:** Ağ, DNS veya TLS hatası; GitHub istek sınırı; beklenmeyen yanıt.
+- **HTTP:** 503 · **Geçici:** Evet · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Daha sonra yeniden denetleyin; mevcut sürüm çalışmayı sürdürür.
+- **Yönetici/geliştirici çözümü:** Sunucunun api.github.com ve github.com adreslerine HTTPS çıkışını denetleyin. İstek sınırında panelde yazan zamana kadar bekleyin.
+- **Önem ve günlük düzeyi:** Low / Information
+- **Bileşen:** GitHubReleaseClient, UpdateService
+- **Test kimliği:** `UPD_SourceErrorsAreDistinctAndKeepTheLastSuccess`
+- **Çalışma zamanı kodları:** `UPDATE_SOURCE_NOT_FOUND`, `UPDATE_SOURCE_FORBIDDEN`, `UPDATE_SOURCE_RATE_LIMITED`, `UPDATE_SOURCE_UNAVAILABLE`, `UPDATE_SOURCE_INVALID`, `UPDATE_SOURCE_DNS`, `UPDATE_SOURCE_TLS`, `UPDATE_SOURCE_NETWORK`, `UPDATE_SOURCE_TIMEOUT`, `UPDATE_DOWNLOAD_INTERRUPTED`
+
+### GIBF-UPD-003
+
+**Güncelleme paketi doğrulanamadı**
+
+- **Kategori:** Sistem Güncellemesi
+- **Teknik anlam:** İmza, yayın kimliği, dosya özeti, içerik veya veritabanı şeması beklenen değerle uyuşmuyor.
+- **Tetikleyen koşul:** Eksik ya da değiştirilmiş dosya, güvenilmeyen anahtar, yanlış platform, uyumsuz şema veya tehlikeli ZIP yolu.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Paketi kurmayın. Yayın düzeltildiğinde yeniden indirin.
+- **Yönetici/geliştirici çözümü:** Yayın sahibine bildirin. Doğrulamayı atlamak için ayar yoktur; gerekiyorsa docs/guncelleme.md içindeki elle dağıtımı kullanın.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** UpdateVerifier, PackageArchive
+- **Test kimliği:** `UPD_VerifierRejectsEveryMismatch`, `UPD_PackageRejectsUnsafeContent`
+- **Çalışma zamanı kodları:** `UPDATE_MANIFEST_INVALID`, `UPDATE_MANIFEST_MISMATCH`, `UPDATE_SIGNATURE_INVALID`, `UPDATE_KEY_UNKNOWN`, `UPDATE_TRUST_INVALID`, `UPDATE_TRUST_MISSING`, `UPDATE_PACKAGE_SIZE`, `UPDATE_PACKAGE_HASH`, `UPDATE_PACKAGE_INVALID`, `UPDATE_PACKAGE_PATH`, `UPDATE_PACKAGE_CONTENT`, `UPDATE_PACKAGE_VERSION`, `UPDATE_PACKAGE_TOO_LARGE`, `UPDATE_PACKAGE_MISSING`, `UPDATE_REDIRECT_REJECTED`, `UPDATE_PLATFORM`, `UPDATE_NO_PACKAGE`, `UPDATE_TAG_INVALID`, `UPDATE_NOT_NEWER`, `UPDATE_SCHEMA_INCOMPATIBLE`, `UPDATE_MIGRATION_REQUIRED`
+
+### GIBF-UPD-004
+
+**Güncelleme başlatılamadı veya tamamlanamadı**
+
+- **Kategori:** Sistem Güncellemesi
+- **Teknik anlam:** Kurulum ön koşulu sağlanmadı ya da yeni sürüm açılmadığı için önceki sürüme dönüldü.
+- **Tetikleyen koşul:** Yardımcı uygulama çalışmıyor; işler zamanında bitmedi; disk veya yetki yetersiz; veritabanı yedeklenemedi veya güncellenemedi; sağlık denetimi başarısız.
+- **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** İşlem kaydındaki açıklamayı izleyin. Önceki sürüm geri yüklendiyse sistemi kullanmayı sürdürebilirsiniz.
+- **Yönetici/geliştirici çözümü:** Yardımcı uygulama günlüğünü ve docs/guncelleme.md içindeki kurtarma adımlarını inceleyin.
+- **Önem ve günlük düzeyi:** High / Warning
+- **Bileşen:** UpdateService, UpdateEngine
+- **Test kimliği:** `UPD_FailedStartRestoresThePreviousVersion`, `UPD_FailedRollbackKeepsMaintenance`
+- **Çalışma zamanı kodları:** `UPDATE_DISABLED`, `UPDATE_CONFIG_INVALID`, `UPDATE_POLICY_INVALID`, `UPDATE_NOTIFY_ONLY`, `UPDATE_IN_PROGRESS`, `UPDATE_HELPER_UNAVAILABLE`, `UPDATE_REQUEST_INVALID`, `UPDATE_DISK_SPACE`, `UPDATE_FILE_ACCESS`, `UPDATE_TARGET_NOT_EMPTY`, `UPDATE_SITE_INVALID`, `UPDATE_SITE_CHANGED`, `UPDATE_SITE_UNHEALTHY`, `UPDATE_FOREIGN_MAINTENANCE`, `UPDATE_PREVIOUSLY_FAILED`, `UPDATE_WINDOW_MISSED`, `UPDATE_DRAIN_TIMEOUT`, `UPDATE_STOP_TIMEOUT`, `UPDATE_INTERRUPTED`, `UPDATE_HEALTH_FAILED`, `UPDATE_NOT_READY`, `UPDATE_WRONG_VERSION`, `UPDATE_NO_PREVIOUS`, `UPDATE_ROLLBACK_INCOMPATIBLE`, `UPDATE_ROLLED_BACK`, `UPDATE_RESTORE_INCOMPLETE`, `UPDATE_ROLLBACK_FAILED`, `UPDATE_UNEXPECTED`, `UPDATE_DATABASE_ACCESS`, `UPDATE_DATABASE_BACKUP`, `UPDATE_DATABASE_FAILED`
+
+### GIBF-UPD-005
+
+**Sistem güncelleme için bakımda**
+
+- **Kategori:** Sistem Güncellemesi
+- **Teknik anlam:** Kurulumdan önce yeni yazma işlemleri durduruldu; başlamış işlemler tamamlanıyor.
+- **Tetikleyen koşul:** Yönetici onaylı veya zamanlanmış bir güncelleme başladı.
+- **HTTP:** 503 · **Geçici:** Evet · **Güvenli otomatik tekrar:** Hayır
+- **Kullanıcı çözümü:** Birkaç dakika bekleyip işlemi yeniden deneyin. Okuma ekranları çalışmayı sürdürür.
+- **Yönetici/geliştirici çözümü:** Bakım uzun sürerse Sistem durumu ekranındaki işlem kaydını inceleyin.
+- **Önem ve günlük düzeyi:** Low / Information
+- **Bileşen:** MaintenanceGate
+- **Test kimliği:** `UPD_MaintenanceBlocksNewWorkAndLetsStartedWorkFinish`
+- **Çalışma zamanı kodları:** `MAINTENANCE_MODE`
+
 ### GIBF-SETUP-001
 
 **Bu bilgisayar kurulum için uygun değil**
@@ -697,7 +777,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Test kimliği:** `QA20_ErrorsCarryCatalogCodeAndCorrelation_WithoutInternals`
 - **Çalışma zamanı kodları:** `INTERNAL_ERROR`, `PDF_ENCODING`, `PDF_GLYPH`, `CERTIFICATE_READ_FAILED`
 
-## 3. Çalışma zamanı kodları (313)
+## 3. Çalışma zamanı kodları (384)
 
 | Kod | Kanonik kod | Kaynak |
 |---|---|---|
@@ -747,7 +827,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `CATALOG_CONCURRENCY` | `GIBF-INV-004` | `GIBFramework/DAL/Catalog/CatalogRepositories.cs` |
 | `CATALOG_EXT_KIND` | `GIBF-VAL-001` | `GIBFramework/Controllers/CatalogExtController.cs` |
 | `CATALOG_EXT_NAME` | `GIBF-VAL-001` | `GIBFramework/Controllers/CatalogExtController.cs` |
-| `CERTIFICATE_NOT_CONFIGURED` | `GIBF-SIGN-001` | `GIBFramework/Controllers/PlatformControllers.cs` |
+| `CERTIFICATE_NOT_CONFIGURED` | `GIBF-SIGN-001` | `GIBFramework/Controllers/ESignController.cs` |
 | `CRAWL_RATE_LIMITED` | `GIBF-NET-002` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs` |
 | `CUSTOMER_ANONYMOUS` | `GIBF-VAL-001` | `GIBFramework/Controllers/CatalogControllers.cs` |
 | `CUSTOMER_TAX_ID` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
@@ -762,7 +842,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `EARSIV_CERTIFICATE_CHAIN` | `GIBF-SIGN-004` | `GIBFramework/Services/Signing/CertificateEvidence.cs` |
 | `EARSIV_CERTIFICATE_REVOKED` | `GIBF-SIGN-004` | `GIBFramework/Services/Signing/CertificateEvidence.cs` |
 | `EARSIV_CONNECTION_REQUIRED` | `GIBF-EARS-002` | `GIBFramework/Services/EArchive/EArchiveReportService.cs` |
-| `EARSIV_INTERNET_PREFIX_REQUIRED` | `GIBF-EARS-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `EARSIV_INTERNET_PREFIX_REQUIRED` | `GIBF-EARS-002` | `GIBFramework/Services/Invoices/InvoiceService.ClientSign.cs` |
 | `EARSIV_INTERNET_SALE_INCOMPLETE` | `GIBF-EARS-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
 | `EARSIV_PACKAGE_CORRUPT` | `GIBF-ARCH-002` | `GIBFramework/Services/EArchive/EArchiveReportService.cs` |
 | `EARSIV_PACKAGE_MISSING` | `GIBF-EARS-002` | `GIBFramework/Services/EArchive/EArchiveReportValidator.cs` |
@@ -776,19 +856,33 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `EARSIV_TIMESTAMP_FAILED` | `GIBF-SIGN-004` | `GIBFramework/Services/Signing/ArchiveSigner.cs` |
 | `EARSIV_TIMESTAMP_REQUIRED` | `GIBF-SIGN-004` | `GIBFramework/Services/Signing/TimestampService.cs` |
 | `EFATURA_ALIAS` | `GIBF-DIR-002` | `GIBFramework/Services/Compliance/EFaturaDirectory.cs` |
+| `EFATURA_ALIAS_MISSING` | `GIBF-DIR-002` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `EFATURA_BUYER_NOT_REGISTERED` | `GIBF-DIR-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `EFATURA_DRAFT_NOT_APPROVED` | `GIBF-SIGN-002` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `EFATURA_ONLY` | `GIBF-DIR-001` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `EFATURA_PORTAL_CREDENTIALS` | `GIBF-CFG-001` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `EFATURA_PORTAL_DRAFT_RECONCILIATION` | `GIBF-PRV-003` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `EFATURA_PORTAL_LOGIN_FAILED` | `GIBF-EFAT-001` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `EFATURA_PORTAL_NOT_CONNECTED` | `GIBF-PRV-002` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
+| `EFATURA_PORTAL_SESSION_EXPIRED` | `GIBF-PRV-002` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `EFATURA_PORTAL_SIGN_EXTERNAL` | `GIBF-PRV-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
 | `EFATURA_PORTAL_STATE` | `GIBF-INV-003` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
-| `EFATURA_PORTAL_TEST_ISSUANCE_DISABLED` | `GIBF-CFG-003` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `EFATURA_PROD_REQUIRES_CERT` | `GIBF-CFG-003` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `EFATURA_UUID` | `GIBF-VAL-001` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `EFFECTIVE_PERIOD_INVALID` | `GIBF-CALC-002` | `GIBFramework/Base/EffectivePeriod.cs` |
-| `ETTN_FORMAT` | `GIBF-VAL-001` | `GIBFramework/Models/Documents/Ettn.cs` |
+| `ESIGN_BRIDGE_CERT` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/WebSigningSessionStore.cs` |
+| `ESIGN_BRIDGE_URL` | `GIBF-SIGN-001` | `GIBFramework/Services/Signing/WebSigningSessionStore.cs` |
+| `ESIGN_CERT_INVALID` | `GIBF-SIGN-002` | `GIBFramework/Controllers/ESignController.cs` |
+| `ESIGN_DEV_FORBIDDEN` | `GIBF-AUTHZ-001` | `GIBFramework/Controllers/ESignController.cs` |
+| `ESIGN_DOCUMENT_MISMATCH` | `GIBF-SIGN-003` | `GIBFramework/Services/Invoices/InvoiceService.ClientSign.cs` |
+| `ESIGN_NOT_CONNECTED` | `GIBF-SIGN-001` | `GIBFramework/Services/Signing/WebSigningSessionStore.cs` |
+| `ESIGN_PAYLOAD_INVALID` | `GIBF-SIGN-002` | `GIBFramework/Controllers/ESignController.cs` |
+| `ESIGN_PAYLOAD_REQUIRED` | `GIBF-SIGN-002` | `GIBFramework/Services/Invoices/InvoiceService.ClientSign.cs` |
+| `ESIGN_PFX_INVALID` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/WebSigningSessionStore.cs` |
+| `ESIGN_PFX_SIZE` | `GIBF-SIGN-002` | `GIBFramework/Controllers/ESignController.cs` |
+| `ESIGN_PREPARE_MISSING` | `GIBF-SIGN-002` | `GIBFramework/Services/Invoices/InvoiceService.ClientSign.cs` |
+| `ESIGN_SERVER_DEFAULT_FORBIDDEN` | `GIBF-AUTHZ-001` | `GIBFramework/Controllers/ESignController.cs` |
+| `ESIGN_THUMBPRINT` | `GIBF-SIGN-001` | `GIBFramework/Services/Signing/WebSigningSessionStore.cs` |
 | `EXPORT_CHANGED` | `GIBF-IMPORT-001` | `GIBFramework/Controllers/InvoicesController.cs` |
 | `EXPORT_LIMIT` | `GIBF-IMPORT-001` | `GIBFramework/Services/Documents/ExportService.cs` |
 | `GIB_DIRECT_CONTRACT_ERROR` | `GIBF-PRV-002` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
@@ -808,7 +902,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `GIB_PORTAL_EVIDENCE_INVALID` | `GIBF-PRV-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
 | `GIB_PORTAL_LOGIN_FAILED` | `GIBF-EARS-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
 | `GIB_PORTAL_NOT_CONNECTED` | `GIBF-PRV-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
-| `GIB_PORTAL_PRODUCTION_DISABLED` | `GIBF-CFG-003` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_PRODUCTION_DISABLED` | `GIBF-CFG-003` | `GIBFramework/Infrastructure/GibPortal/PortalAutomationPolicy.cs` |
 | `GIB_PORTAL_RANGE` | `GIBF-VAL-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
 | `GIB_PORTAL_RECONCILIATION` | `GIBF-PRV-003` | `GIBFramework/Controllers/InvoicesController.cs` |
 | `GIB_PORTAL_SESSION_EXPIRED` | `GIBF-PRV-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
@@ -816,8 +910,8 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `GIB_PORTAL_SMS_EXPIRED` | `GIBF-SIGN-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
 | `GIB_PORTAL_SMS_INVALID` | `GIBF-SIGN-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
 | `GIB_PORTAL_TAXID_MISMATCH` | `GIBF-TENANT-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
-| `GIB_PORTAL_TEST_ISSUANCE_DISABLED` | `GIBF-CFG-003` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
 | `GIB_PORTAL_TEST_NO_SMS` | `GIBF-SIGN-002` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
+| `GIB_PORTAL_TEST_SIGN_RESTRICTED` | `GIBF-PRV-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
 | `GIB_PORTAL_UNSUPPORTED` | `GIBF-PRV-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
 | `GIB_USERLIST_FORMAT` | `GIBF-PRV-002` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
 | `IDEMPOTENCY_CONFLICT` | `GIBF-INV-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
@@ -836,7 +930,6 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `INTEGRATION_ORDER_LINK` | `GIBF-INV-001` | `GIBFramework/DAL/Messaging/MessagingRepositories.cs` |
 | `INTEGRATION_TOTAL_MISMATCH` | `GIBF-CALC-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
 | `INVALID_CREDENTIALS` | `GIBF-AUTH-001` | `GIBFramework/Controllers/AuthController.cs` |
-| `INVALID_RESPONSE` | `GIBF-PRV-002` | `GIBFrameworkDeskop/Core/ApiClient.cs` |
 | `INVALID_URL` | `GIBF-CFG-002` | `GIBFramework/Services/Cargo/CargoService.cs` |
 | `INVOICE_CHANNEL` | `GIBF-PRV-001` | `GIBFramework/Services/GibPortal/GibPortalService.cs` |
 | `INVOICE_CONCURRENCY` | `GIBF-INV-004` | `GIBFramework/DAL/Invoices/InvoiceRepository.cs` |
@@ -846,7 +939,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `INVOICE_NOT_ISSUED` | `GIBF-INV-003` | `GIBFramework/Controllers/IntegrationControllers.cs` |
 | `INVOICE_NUMBER_DUPLICATE` | `GIBF-INV-001` | `GIBFramework/DAL/Invoices/InvoiceRepository.cs` |
 | `INVOICE_PAPER` | `GIBF-CALC-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
-| `INVOICE_PREFIX_RESERVED` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `INVOICE_PREFIX_RESERVED` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.ClientSign.cs` |
 | `INVOICE_ROUTE_CHANGED` | `GIBF-DIR-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
 | `INVOICE_STATE` | `GIBF-INV-003` | `GIBFramework/Services/GibPortal/EFaturaPortalService.cs` |
 | `INVOICE_STATUS_INVALID` | `GIBF-VAL-001` | `GIBFramework/Controllers/InvoicesController.cs` |
@@ -866,13 +959,13 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `LOGO_EMPTY` | `GIBF-IMPORT-001` | `GIBFramework/Controllers/MessagingControllers.cs` |
 | `LOGO_SIZE` | `GIBF-IMPORT-001` | `GIBFramework/Controllers/MessagingControllers.cs` |
 | `LOGO_TYPE` | `GIBF-IMPORT-001` | `GIBFramework/Controllers/MessagingControllers.cs` |
+| `MAINTENANCE_MODE` | `GIBF-UPD-005` | `GIBFramework/Program.cs` |
 | `MAKER_CHECKER` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
 | `MESSAGING_INVALID` | `GIBF-NOTIFY-001` | `GIBFramework/Services/Messaging/MessagingSettingsService.cs` |
 | `MESSAGING_TEST` | `GIBF-NOTIFY-001` | `GIBFramework/Controllers/MessagingControllers.cs` |
 | `METHOD_NOT_ALLOWED` | `GIBF-AUTHZ-001` | `GIBFramework/Middleware/SecurityShieldMiddleware.cs` |
 | `MFA_REQUIRED` | `GIBF-AUTH-001` | `GIBFramework/Middleware/PasswordChangeMiddleware.cs` |
 | `NETGSM_NOT_CONFIGURED` | `GIBF-CFG-001` | `GIBFramework/Controllers/MessagingControllers.cs` |
-| `NOT_FOUND` | `GIBF-ARCH-001` | `GIBFrameworkDeskop/Modules/ModuleCatalog.Settings.cs` |
 | `OBJECTION_DATE` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
 | `OBJECTION_METHOD` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
 | `OBJECTION_REFERENCE` | `GIBF-VAL-001` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
@@ -886,10 +979,10 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `ORDER_DUPLICATE` | `GIBF-INV-001` | `GIBFramework/Services/Orders/OrderService.cs` |
 | `ORDER_ITEMS` | `GIBF-VAL-001` | `GIBFramework/Services/Orders/OrderService.cs` |
 | `ORDER_LINE` | `GIBF-VAL-001` | `GIBFramework/Services/Orders/OrderService.cs` |
+| `ORDER_POSSIBLY_INVOICED` | `GIBF-INV-001` | `GIBFramework/Services/Orders/OrderService.cs` |
 | `ORDER_RANGE` | `GIBF-VAL-001` | `GIBFramework/Services/Orders/OrderService.cs` |
 | `ORDER_REFUNDED` | `GIBF-INV-003` | `GIBFramework/Services/Orders/OrderService.cs` |
 | `PASSWORD_CHANGE_REQUIRED` | `GIBF-AUTH-001` | `GIBFramework/Middleware/PasswordChangeMiddleware.cs` |
-| `PASSWORD_MISMATCH` | `GIBF-AUTH-001` | `GIBFrameworkDeskop/Forms/AccountDialogs.cs` |
 | `PASSWORD_POLICY` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
 | `PASSWORD_WRONG` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
 | `PDF_ENCODING` | `GIBF-SYS-001` | `GIBFramework/Services/Documents/Pdf/PdfBuilder.cs` |
@@ -909,7 +1002,6 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `QR_NO_NUMBER` | `GIBF-UBL-002` | `GIBFramework/Services/Qr/QrCodeService.cs` |
 | `RESTORE_MERGE_CONFIRMATION` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `RESTORE_SCOPE` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
-| `RESULT_UNKNOWN` | `GIBF-PRV-003` | `GIBFrameworkDeskop/Core/ApiClient.cs` |
 | `RULE_ALREADY_APPROVED` | `GIBF-INV-003` | `GIBFramework/Services/Compliance/RuleReviewStore.cs` |
 | `RULE_FOUR_EYES` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Compliance/RuleReviewStore.cs` |
 | `RULE_NOT_REVIEWED` | `GIBF-CALC-002` | `GIBFramework/Services/Compliance/RuleReviewStore.cs` |
@@ -922,19 +1014,30 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `SECURITY_POLICY_MFA_FIRST` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/SecurityPolicyService.cs` |
 | `SELF_BAN_FORBIDDEN` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Security/SecurityShieldService.cs` |
 | `SEND_CHANNEL` | `GIBF-VAL-001` | `GIBFramework/Controllers/IntegrationControllers.cs` |
-| `SERVER_ADDRESS_INVALID` | `GIBF-CFG-002` | `GIBFrameworkDeskop/Forms/LoginForm.cs` |
-| `SESSION_CLOSED` | `GIBF-AUTH-001` | `GIBFrameworkDeskop/Core/ApiClient.cs` |
-| `SESSION_USER_MISMATCH` | `GIBF-AUTH-001` | `GIBFrameworkDeskop/Core/ApiClient.cs` |
 | `SETTINGS_INVALID` | `GIBF-CFG-001` | `GIBFramework/Controllers/CatalogControllers.cs` |
 | `SIGN_ALREADY_SIGNED` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/XadesSigner.cs` |
+| `SIGN_BUILD_ERROR` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/XadesSigner.cs` |
+| `SIGN_BULK_SIZE` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/SigningQueueService.cs` |
 | `SIGN_CERT_NOT_CONFIGURED` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
 | `SIGN_CERT_NOT_FOUND` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/CertificateProviders.cs` |
-| `SIGN_CERT_TAXID_MISMATCH` | `GIBF-SIGN-003` | `GIBFramework/Services/Signing/XadesSigner.cs` |
+| `SIGN_CERT_TAXID_MISMATCH` | `GIBF-SIGN-003` | `GIBFramework/Services/Invoices/InvoiceService.ClientSign.cs` |
+| `SIGN_DEVICE_INVALID` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/SigningDeviceService.cs` |
+| `SIGN_DEVICE_REVOKED` | `GIBF-SIGN-005` | `GIBFramework/Services/Signing/SigningDeviceService.cs` |
+| `SIGN_KEY_UNSUPPORTED` | `GIBF-SIGN-001` | `GIBFramework/Services/Signing/SigningAlgorithms.cs` |
 | `SIGN_NO_EXTENSION` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/XadesSigner.cs` |
-| `SIGN_NO_KEY` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Providers/WsSecurity.cs` |
+| `SIGN_NO_KEY` | `GIBF-SIGN-001` | `GIBFramework/Services/Signing/SigningCredential.cs` |
 | `SIGN_NO_PRIVATE_KEY` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/CertificateProviders.cs` |
-| `SIGN_PKCS11_UNSUPPORTED` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/CertificateProviders.cs` |
+| `SIGN_NO_PUBLIC_KEY` | `GIBF-SIGN-001` | `GIBFramework/Services/Signing/SigningAlgorithms.cs` |
+| `SIGN_PKCS11_LIBRARY` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/Pkcs11Module.cs` |
+| `SIGN_PKCS11_MODULE` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/Pkcs11SigningProvider.cs` |
+| `SIGN_PKCS11_PIN` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/Pkcs11SigningProvider.cs` |
+| `SIGN_POLICY_INVALID` | `GIBF-SIGN-001` | `GIBFramework/Services/Signing/SigningPolicyService.cs` |
+| `SIGN_QUEUE_VIEW` | `GIBF-SIGN-002` | `GIBFramework/DAL/Signing/SigningRepository.cs` |
+| `SIGN_SERVER_KEY_REQUIRED` | `GIBF-SIGN-001` | `GIBFramework/Controllers/SigningCenterController.cs` |
 | `SIGN_STORE_INVALID` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/CertificateProviders.cs` |
+| `SIGN_TOKEN_ERROR` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/SigningAlgorithms.cs` |
+| `SIGN_USE_LOCAL_BRIDGE` | `GIBF-SIGN-001` | `GIBFramework/Services/Signing/WebSigningSessionStore.cs` |
+| `SIGN_VERIFY_FAILED` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/SigningAlgorithms.cs` |
 | `SNAPSHOT_DIFF` | `GIBF-UPD-001` | `GIBFramework/Services/TaxOffices/TaxOfficeImportService.cs` |
 | `SNAPSHOT_FOUR_EYES` | `GIBF-AUTHZ-001` | `GIBFramework/Models/TaxOffices/TaxOfficeSourceSnapshot.cs` |
 | `SNAPSHOT_NOT_APPROVED` | `GIBF-UPD-001` | `GIBFramework/Models/TaxOffices/TaxOfficeCatalog.cs` |
@@ -981,7 +1084,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `TOTP_INVALID` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
 | `TOTP_NOT_STARTED` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
 | `TOTP_REQUIRED` | `GIBF-AUTH-001` | `GIBFramework/Controllers/AuthController.cs` |
-| `UBL-SCHEMATRON` | `GIBF-UBL-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `UBL-SCHEMATRON` | `GIBF-UBL-002` | `GIBFramework/Services/Invoices/InvoiceService.ClientSign.cs` |
 | `UBL-SCHEMATRON-ERROR` | `GIBF-UBL-002` | `GIBFramework/Services/Ubl/UblValidator.cs` |
 | `UBL-SCHEMATRON-LOAD-FAILED` | `GIBF-UBL-002` | `GIBFramework/Services/Ubl/UblValidator.cs` |
 | `UBL-SCHEMATRON-NOT-CONFIGURED` | `GIBF-UBL-002` | `GIBFramework/Services/Ubl/UblValidator.cs` |
@@ -992,7 +1095,55 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `UBL_EMPTY` | `GIBF-UBL-001` | `GIBFramework/Services/Ubl/UblInvoiceReader.cs` |
 | `UBL_NOT_INVOICE` | `GIBF-UBL-001` | `GIBFramework/Services/Ubl/UblInvoiceReader.cs` |
 | `UBL_NO_NUMBER` | `GIBF-UBL-001` | `GIBFramework/Services/Ubl/UblInvoiceWriter.cs` |
-| `UBL_SCHEMATRON_FAILED` | `GIBF-UBL-002` | `GIBFramework/Services/Invoices/InvoiceService.cs` |
+| `UBL_SCHEMATRON_FAILED` | `GIBF-UBL-002` | `GIBFramework/Services/Invoices/InvoiceService.ClientSign.cs` |
+| `UPDATE_CONFIG_INVALID` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/GitHubReleaseClient.cs` |
+| `UPDATE_DATABASE_ACCESS` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/DatabaseUpgrade.cs` |
+| `UPDATE_DATABASE_BACKUP` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/DatabaseUpgrade.cs` |
+| `UPDATE_DATABASE_FAILED` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/DatabaseUpgrade.cs` |
+| `UPDATE_DISABLED` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/UpdateEnvironment.cs` |
+| `UPDATE_DISK_SPACE` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_DOWNLOAD_INTERRUPTED` | `GIBF-UPD-002` | `GIBFramework/Services/Updates/GitHubReleaseClient.cs` |
+| `UPDATE_DRAIN_TIMEOUT` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_FOREIGN_MAINTENANCE` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/ApplicationControl.cs` |
+| `UPDATE_HELPER_UNAVAILABLE` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/UpdateService.cs` |
+| `UPDATE_IN_PROGRESS` | `GIBF-UPD-004` | `GIBFramework/Controllers/UpdatesController.cs` |
+| `UPDATE_KEY_UNKNOWN` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/UpdateTrust.cs` |
+| `UPDATE_MANIFEST_INVALID` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/UpdateManifest.cs` |
+| `UPDATE_MANIFEST_MISMATCH` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_MIGRATION_REQUIRED` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_NOTIFY_ONLY` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/UpdateService.cs` |
+| `UPDATE_NOT_NEWER` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/UpdateVerifier.cs` |
+| `UPDATE_NO_PACKAGE` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/UpdateService.cs` |
+| `UPDATE_NO_PREVIOUS` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_PACKAGE_CONTENT` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/PackageArchive.cs` |
+| `UPDATE_PACKAGE_HASH` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/PackageArchive.cs` |
+| `UPDATE_PACKAGE_INVALID` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/PackageArchive.cs` |
+| `UPDATE_PACKAGE_MISSING` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_PACKAGE_PATH` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/Installer/SiteFiles.cs` |
+| `UPDATE_PACKAGE_SIZE` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/GitHubReleaseClient.cs` |
+| `UPDATE_PACKAGE_VERSION` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/PackageArchive.cs` |
+| `UPDATE_PLATFORM` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/UpdateVerifier.cs` |
+| `UPDATE_POLICY_INVALID` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/UpdatePolicy.cs` |
+| `UPDATE_PREVIOUSLY_FAILED` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_REDIRECT_REJECTED` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/GitHubReleaseClient.cs` |
+| `UPDATE_REQUEST_INVALID` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_RESTORE_INCOMPLETE` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/SiteFiles.cs` |
+| `UPDATE_ROLLBACK_INCOMPATIBLE` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_SCHEMA_INCOMPATIBLE` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/DatabaseIdentity.cs` |
+| `UPDATE_SIGNATURE_INVALID` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/UpdateTrust.cs` |
+| `UPDATE_SITE_CHANGED` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_SITE_INVALID` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_SITE_UNHEALTHY` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
+| `UPDATE_SOURCE_DNS` | `GIBF-UPD-002` | `GIBFramework/Services/Updates/GitHubReleaseClient.cs` |
+| `UPDATE_SOURCE_NETWORK` | `GIBF-UPD-002` | `GIBFramework/Services/Updates/GitHubReleaseClient.cs` |
+| `UPDATE_SOURCE_TIMEOUT` | `GIBF-UPD-002` | `GIBFramework/Services/Updates/GitHubReleaseClient.cs` |
+| `UPDATE_SOURCE_TLS` | `GIBF-UPD-002` | `GIBFramework/Services/Updates/GitHubReleaseClient.cs` |
+| `UPDATE_STOP_TIMEOUT` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/ApplicationControl.cs` |
+| `UPDATE_TAG_INVALID` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/UpdateWorkspace.cs` |
+| `UPDATE_TARGET_NOT_EMPTY` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/PackageArchive.cs` |
+| `UPDATE_TRUST_INVALID` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/UpdateTrust.cs` |
+| `UPDATE_TRUST_MISSING` | `GIBF-UPD-003` | `GIBFramework/Services/Updates/UpdateService.cs` |
+| `UPDATE_WINDOW_MISSED` | `GIBF-UPD-004` | `GIBFramework/Services/Updates/Installer/UpdateEngine.cs` |
 | `USER_CODE` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
 | `USER_CONCURRENCY` | `GIBF-INV-004` | `GIBFramework/DAL/Identity/UserRepository.cs` |
 | `USER_EMAIL` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |

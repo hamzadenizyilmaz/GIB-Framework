@@ -2,23 +2,12 @@ namespace GIBFramework.Models.Invoices;
 
 public enum EArchiveReportStatus
 {
-    /// <summary>Kayıtlar rapora ayrıldı; imza ve zaman damgası bekliyor.</summary>
     Preparing,
-
-    /// <summary>İmzalı paket saklandı, gönderilmeye hazır.</summary>
     Ready,
-
-    /// <summary>GİB çağrısı başladı, sonucu henüz yazılmadı.</summary>
     Sending,
-
-    /// <summary>Paket GİB'e ulaşmış olabilir; sonuç durum sorgusuyla kesinleşir.</summary>
     Unknown,
-
-    /// <summary>GİB paketi kaydetti, işliyor.</summary>
     Processing,
     Accepted,
-
-    /// <summary>GİB reddetti veya kullanıcı vazgeçti; kayıtlar yeni rapor için serbesttir.</summary>
     Rejected,
 }
 
@@ -31,7 +20,6 @@ public enum EArchiveItemKind
 
 public sealed class EArchiveReport
 {
-    /// <summary>Hem raporNo hem GİB paket kimliği.</summary>
     public Guid Id { get; init; }
 
     public Guid TenantId { get; init; }
@@ -78,11 +66,9 @@ public sealed class EArchiveReport
 
     public DateTimeOffset UpdatedAt { get; set; }
 
-    /// <summary>GİB'e bildirim için son gün: raporun ait olduğu günü izleyen gün.</summary>
     public DateOnly Deadline => PeriodDate.AddDays(1);
 }
 
-/// <summary>Rapora girecek belge olayı: düzenlenen fatura, iptal veya itiraz.</summary>
 public sealed record EArchiveEvent(EArchiveItemKind Kind, Guid InvoiceId, Guid? ActionId, DateOnly Day, string? DocumentNumber, bool PreviouslyRejected);
 
 public sealed record EArchivePendingDay(DateOnly Date, DateOnly Deadline, bool Overdue, int Invoices, int Cancellations, int Objections, bool RequiresManualReport);

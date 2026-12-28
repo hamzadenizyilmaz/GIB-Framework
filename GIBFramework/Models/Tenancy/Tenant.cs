@@ -12,7 +12,6 @@ public sealed class Tenant
 
     public string EArsivPrefix { get; set; } = "EAR";
 
-    /// <summary>İnternet satışlarında kullanılan ayrı e-Arşiv serisi; tanımlı değilse internet satışı faturası numara alamaz.</summary>
     public string? EArsivInternetPrefix { get; set; }
 
     public bool IsActive { get; set; } = true;

@@ -28,14 +28,16 @@ public sealed record ConnectLocalBridgeRequest(
     [StringLength(128)] string? SerialNumber,
     [StringLength(11)] string? OwnerTaxId,
     DateTimeOffset ValidFrom,
-    DateTimeOffset ValidTo);
+    DateTimeOffset ValidTo,
+    [MaxLength(64 * 1024)] byte[]? Certificate = null);
 
 public sealed record PrepareClientSignRequest(
     [Required] string CertificateBase64);
 
 public sealed record CompleteClientSignRequest(
     string? SignatureValueBase64 = null,
-    string? SignedXmlBase64 = null);
+    string? SignedXmlBase64 = null,
+    Guid? DeviceId = null);
 
 [ApiController]
 [Route("v3/api/esign")]
@@ -49,6 +51,7 @@ public sealed class ESignController(
     ITenantContext context,
     IAuditTrail audit,
     IClock clock,
+    Infrastructure.Background.MaintenanceGate maintenance,
     IHostEnvironment environment) : ControllerBase
 {
     private const string LocalBridgeDefaultUrl = "http://127.0.0.1:18543";
@@ -66,7 +69,7 @@ public sealed class ESignController(
             ? sessions.GetStatus(activeTenant, userId, tenantTaxId)
             : new WebSigningSessionView(false, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
-        object? serverDefault = null;
+        object serverDefault;
         try
         {
             var cert = certificates.GetSigningCertificate();
@@ -227,7 +230,8 @@ public sealed class ESignController(
                 request.SerialNumber ?? string.Empty,
                 request.OwnerTaxId,
                 request.ValidFrom,
-                request.ValidTo),
+                request.ValidTo,
+                request.Certificate),
             tenant?.Profile.TaxId);
 
         await audit.AppendActorAsync(tenantId, new AuditEntry("ESIGN_CONNECTED", "ESignSession", status.Thumbprint ?? "bridge", Data: new
@@ -271,7 +275,7 @@ public sealed class ESignController(
         var userId = context.RequireUser();
         var verifiedAt = sessions.TestSignActiveSession(tenantId, userId);
         await audit.AppendActorAsync(tenantId, new AuditEntry("ESIGN_TEST_VERIFIED", "ESignSession", userId), ct);
-        return Ok(new { ok = true, verifiedAt, message = "RSA-SHA256 imza testi ve doğrulaması başarılı. E-İmza / Mali Mühür hazır." });
+        return Ok(new { ok = true, verifiedAt, message = "İmza testi ve doğrulaması başarılı. E-İmza / Mali Mühür hazır." });
     }
 
     [HttpPost("disconnect")]
@@ -296,7 +300,7 @@ public sealed class ESignController(
     [HttpPost("invoices/{id:guid}/sign")]
     [Authorize(Policy = Policies.InvoiceSign)]
     public async Task<IActionResult> SignInvoice(Guid id, CancellationToken ct) =>
-        Ok((await invoices.SignWithWebCertificateAsync(id, ct)).ToView(maskPersonalData: false));
+        Ok((await invoices.SignAsync(id, ct)).ToView(maskPersonalData: false));
 
     [HttpPost("invoices/{id:guid}/prepare")]
     [Authorize(Policy = Policies.InvoiceSign)]
@@ -314,10 +318,14 @@ public sealed class ESignController(
 
         var allowDev = environment.IsDevelopment() || environment.IsEnvironment(ServiceCollectionExtensions.DemoEnvironment);
         var prep = await invoices.PrepareClientSignAsync(id, certBytes, skipTaxIdCheck: allowDev, ct);
+        maintenance.Hold(SignKey(id), TimeSpan.FromMinutes(10));
         return Ok(prep);
     }
 
+    private static string SignKey(Guid invoiceId) => $"client-sign:{invoiceId:N}";
+
     [HttpPost("invoices/{id:guid}/complete")]
+    [Infrastructure.Background.AllowDuringMaintenance]
     [Authorize(Policy = Policies.InvoiceSign)]
     [RequestSizeLimit(25 * 1024 * 1024)]
     public async Task<IActionResult> CompleteClientSign(Guid id, [FromBody] CompleteClientSignRequest request, CancellationToken ct)
@@ -342,15 +350,18 @@ public sealed class ESignController(
         }
 
         var allowDev = environment.IsDevelopment() || environment.IsEnvironment(ServiceCollectionExtensions.DemoEnvironment);
-        var updated = await invoices.CompleteClientSignAsync(id, sigBytes, xmlBytes, allowDev, ct);
+        var updated = await invoices.CompleteClientSignAsync(id, sigBytes, xmlBytes, allowDev, ct, request.DeviceId);
+        maintenance.Release(SignKey(id));
         return Ok(updated.ToView(maskPersonalData: false));
     }
 
     [HttpPost("invoices/{id:guid}/cancel-prepare")]
+    [Infrastructure.Background.AllowDuringMaintenance]
     [Authorize(Policy = Policies.InvoiceSign)]
     public async Task<IActionResult> CancelClientSign(Guid id, [FromBody] DTOs.ReasonRequest? request, CancellationToken ct)
     {
         var updated = await invoices.CancelClientSignAsync(id, request?.Reason, ct);
+        maintenance.Release(SignKey(id));
         return Ok(updated.ToView(maskPersonalData: false));
     }
 }

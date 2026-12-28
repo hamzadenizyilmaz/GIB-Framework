@@ -1,11 +1,12 @@
 {
   "name": "gibframework-panel",
   "private": true,
-  "version": "7.5.1",
+  "version": "7.5.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "test:smoke": "node tests/ivory-smoke.cjs"
   },
   "dependencies": {
     "react": "19.3.1",
@@ -14,6 +15,10 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "6.3.0",
+    "playwright-core": "1.66.1",
     "vite": "8.3.8"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

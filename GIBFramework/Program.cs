@@ -7,6 +7,13 @@ using GIBFramework.DAL;
 using GIBFramework.Infrastructure.Swagger;
 using GIBFramework.Middleware;
 using GIBFramework.Services.Auth;
+using GIBFramework.Services.Updates.Installer;
+
+if (args is [UpdaterCommand.Name, .. var updaterArgs])
+{
+    Environment.ExitCode = await UpdaterCommand.RunAsync(updaterArgs);
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
@@ -155,7 +162,6 @@ app.Use(async (context, next) =>
         var problem = ApiProblem.Create(context, StatusCodes.Status403Forbidden, "IP_ACCESS_DENIED", "Bu IP adresinden erişime izin verilmiyor.");
         if (context.Request.Path.StartsWithSegments("/v3/api/hooks", StringComparison.OrdinalIgnoreCase))
         {
-            // Eklenti kurulumunu yapan kişi hangi adresin engellendiğini görebilmelidir.
             problem.Extensions["clientIp"] = checkedIp;
             problem.Extensions["reason"] = rejection;
         }
@@ -221,6 +227,25 @@ app.Use(async (context, next) =>
         await ApiProblem.WriteAsync(context, StatusCodes.Status503ServiceUnavailable, "DATABASE_NOT_READY", "Veritabanı başlangıç işlemi tamamlanmadı.");
         return;
     }
+    await next(context);
+});
+var maintenance = app.Services.GetRequiredService<GIBFramework.Infrastructure.Background.MaintenanceGate>();
+app.Use(async (context, next) =>
+{
+    if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method) || HttpMethods.IsOptions(context.Request.Method))
+    {
+        await next(context);
+        return;
+    }
+
+    using var lease = maintenance.TryEnter(context.GetEndpoint()?.Metadata.GetMetadata<GIBFramework.Infrastructure.Background.AllowDuringMaintenanceAttribute>() is not null);
+    if (lease is null)
+    {
+        context.Response.Headers.RetryAfter = "60";
+        await ApiProblem.WriteAsync(context, StatusCodes.Status503ServiceUnavailable, "MAINTENANCE_MODE", "Sistem güncelleniyor. Yeni işlemler kısa süreliğine durduruldu; birkaç dakika sonra yeniden deneyin.");
+        return;
+    }
+
     await next(context);
 });
 app.UseRateLimiter();

@@ -4,11 +4,6 @@ namespace GibFramework\WooCommerce;
 
 defined('ABSPATH') || exit;
 
-/**
- * WooCommerce siparişini (WC_Order — HPOS ve klasik uyumlu) GIB Framework'ün
- * genel webhook JSON şemasına (/v3/api/hooks/{id}) dönüştürür.
- * Dövizli siparişlerde TL çevrimi yapar (birim fiyat 4 ondalık korunur), KDV/indirim/tutar mutabakatını doğrular.
- */
 final class InvoicePayload
 {
     private const VAT_RATES = [0, 1, 8, 10, 18, 20];
@@ -247,7 +242,6 @@ final class InvoicePayload
         return $body;
     }
 
-    /** @return list<array<string, mixed>> */
     private static function lines(\WC_Order $order, float $netTotal): array
     {
         $lines = [];
@@ -340,7 +334,6 @@ final class InvoicePayload
             ];
         }
 
-        // Eksi tutarlı fee (özel eklenti indirimi) varsa net pozitif satıra indirim olarak yansıt
         if ($negFeeDiscount > 0 && $lines !== []) {
             $remaining = round($negFeeDiscount, 2);
             foreach ($lines as $idx => &$line) {
@@ -374,7 +367,6 @@ final class InvoicePayload
         return $lines;
     }
 
-    /** @return array{0: string, 1: string} */
     private static function resolveCityAndDistrict(string $country, string $state, string $city): array
     {
         if ($country === 'TR') {

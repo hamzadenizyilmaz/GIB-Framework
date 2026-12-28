@@ -19,8 +19,6 @@ public sealed record ExemptionDefinition(string Code, string Name);
 public sealed class TaxCatalog
 {
     public const string VatTaxTypeCode = "0015";
-    public const string VatWithholdingTaxTypeCode = "9015";
-
     public required IReadOnlyList<VatRateDefinition> VatRates { get; init; }
 
     public required IReadOnlyList<TaxTypeDefinition> TaxTypes { get; init; }

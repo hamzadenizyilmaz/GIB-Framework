@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, download } from '../api.js';
-import { fmtAuditAction, fmtAuditResult, fmtDate, fmtEntityType, fmtMoney } from '../format.js';
+import { ettnInfo, fmtAuditAction, fmtAuditResult, fmtDate, fmtEntityType, fmtMoney } from '../format.js';
 import { useSession } from '../session.jsx';
 import { BusyButton, Card, Empty, ErrorAlert, Modal, PageHeader, Spinner, StatusBadge, useLoad, useToast } from '../components/ui.jsx';
 import { TenantRequired } from './settings/SettingsLayout.jsx';
@@ -17,6 +17,12 @@ const VIEWS = [
   ['xslt', 'filetype-html', 'XSLT Tasarımları'],
   ['history', 'clock-history', 'İşlem Geçmişi'],
 ];
+
+const documentEttn = (d) => {
+  if (d.source !== 'Outgoing') return d.ettn;
+  const { value, label, verified } = ettnInfo(d);
+  return value ? (verified ? value : `${value} (${label})`) : label;
+};
 
 export const DocumentsHub = () => <TenantRequired><DocumentsHubView /></TenantRequired>;
 
@@ -111,7 +117,7 @@ function DocumentsHubView() {
                               <td><span className={`badge text-bg-${d.source === 'Outgoing' ? 'primary' : 'info'}`}>{d.source === 'Outgoing' ? 'Giden' : 'Gelen'}</span></td>
                               <td>
                                 <div className="font-monospace fw-semibold small">{d.documentNumber || '—'}</div>
-                                <div className="font-monospace small text-body-secondary">{d.ettn}</div>
+                                <div className="font-monospace small text-body-secondary">{documentEttn(d)}</div>
                               </td>
                               <td>
                                 <div className="fw-semibold">{d.partyTitle}</div>
@@ -149,7 +155,7 @@ function DocumentsHubView() {
         </>
       )}
       {detail && (
-        <Modal title={`Belge Detayı — ${detail.documentNumber || detail.ettn}`} size="md" onClose={() => setDetail(null)}
+        <Modal title={`Belge Detayı — ${detail.documentNumber || documentEttn(detail)}`} size="md" onClose={() => setDetail(null)}
           footer={(
             <div className="modal-footer">
               {detail.source === 'Outgoing' && (
@@ -165,7 +171,7 @@ function DocumentsHubView() {
             <dl className="row mb-0">
               <dt className="col-4">Kaynak</dt><dd className="col-8">{detail.source === 'Outgoing' ? 'Giden Belge' : 'Gelen Belge'}</dd>
               <dt className="col-4">Belge No</dt><dd className="col-8 font-monospace fw-semibold">{detail.documentNumber || '—'}</dd>
-              <dt className="col-4">ETTN</dt><dd className="col-8 font-monospace">{detail.ettn}</dd>
+              <dt className="col-4">ETTN</dt><dd className="col-8 font-monospace">{documentEttn(detail)}</dd>
               <dt className="col-4">Taraf</dt><dd className="col-8 fw-semibold">{detail.partyTitle} ({detail.partyTaxId || '—'})</dd>
               <dt className="col-4">Tür</dt><dd className="col-8">{detail.documentType}</dd>
               <dt className="col-4">Durum</dt><dd className="col-8"><StatusBadge status={detail.status} /></dd>

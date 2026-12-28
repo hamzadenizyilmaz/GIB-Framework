@@ -66,7 +66,6 @@ export function EArchiveReports() {
     return { overview, reports };
   }, [page, status]);
 
-  // İşlem yarıda kalsa da sunucudaki son durum ekrana gelir.
   const run = async (work) => { try { await work(); } finally { await reload(); } };
   const create = (day) => run(async () => {
     if (day.requiresManualReport && !await dialogs.confirm('Raporu yeniden oluştur', `${fmtDate(day.date)} raporu daha önce reddedildi. Ret nedenini giderdiyseniz kayıtlar yeni bir bölümle raporlanır.`, 'Yeniden oluştur')) return;

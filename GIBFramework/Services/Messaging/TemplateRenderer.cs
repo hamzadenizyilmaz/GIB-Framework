@@ -4,8 +4,6 @@ using System.Text.RegularExpressions;
 
 namespace GIBFramework.Services.Messaging;
 
-public sealed record RenderedEmail(string Subject, string Html, string Text);
-
 public sealed record EmailBranding(string CompanyName, string? CompanyLines, string? Footer, string BrandColor, bool HasLogo);
 
 public static partial class TemplateRenderer

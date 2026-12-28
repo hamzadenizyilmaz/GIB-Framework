@@ -34,17 +34,6 @@ public static class FinancialCalculator
 {
     public static decimal RoundMoney(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
 
-    public static (decimal NetAmount, decimal VatAmount) SplitVatInclusive(decimal grossInclVat, decimal vatRate)
-    {
-        if (grossInclVat <= 0m || vatRate <= 0m)
-            return (RoundMoney(Math.Max(0m, grossInclVat)), 0m);
-
-        var divisor = 1m + (vatRate / 100m);
-        var net = RoundMoney(grossInclVat / divisor);
-        var vat = RoundMoney(grossInclVat - net);
-        return (net, vat);
-    }
-
     public static ProfitAndLossSummary CalculateProfitAndLoss(ProfitAndLossInput input)
     {
         var grossSales = RoundMoney(Math.Max(0m, input.GrossSalesExclVat));

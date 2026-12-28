@@ -53,11 +53,10 @@ public sealed class IncomingInvoiceService(
         }
 
         var tenant = await tenants.GetAsync(tenantId, ct) ?? throw new NotFoundException("Kiracı bulunamadı.");
-        var signature = signer.Verify(doc);
+        var signature = await signer.VerifyAsync(doc, ct);
         var findings = validator.Validate(doc, requireSignature: true);
         if (findings.FirstOrDefault(f => f.Severity == FindingSeverity.Error && UblValidator.IsEnvironmentProblem(f.Code)) is { } broken)
         {
-            // Sunucudaki paket sorunu belgenin kusuru değildir; kaydedilirse ETTN tekilliği düzeltilmiş sunucuda yeniden almayı engeller.
             throw new ProviderUnavailableException($"Belge denetlenemedi, kaydedilmedi. {broken.Message}");
         }
 

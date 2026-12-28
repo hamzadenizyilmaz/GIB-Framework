@@ -48,10 +48,6 @@ public sealed class AuthService(
     public Task<LoginResult> LoginAsync(string userCode, string password, string? totpCode, IPAddress? address, CancellationToken ct) =>
         WithFreshUserAsync(() => TryLoginAsync(userCode, password, totpCode, address, ct), ct);
 
-    /// <summary>
-    /// Aynı kullanıcı web ve masaüstünden aynı anda işlem yapabilir. Kayıt arada değiştiyse işlem güncel kayıtla baştan
-    /// değerlendirilir; böylece hatalı deneme sayacı ve tek kullanımlık kod denetimi atlanmaz.
-    /// </summary>
     private static async Task<T> WithFreshUserAsync<T>(Func<Task<T>> action, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
@@ -145,7 +141,6 @@ public sealed class AuthService(
         return new LoginResult(LoginOutcome.Success, tokens.IssueForUser(user, user.TotpEnabled, lifetime), UserView.From(user, now), null);
     }
 
-    /// <summary>Tanıtım sitesinde ziyaretçiyi parolasız olarak örnek firmaya alır. Hesap ortaktır; kaydı değiştirilmez.</summary>
     public async Task<LoginResult> LoginVisitorAsync(IPAddress? address, CancellationToken ct)
     {
         var user = await demo.FindVisitorAsync(ct) ?? throw new NotFoundException("Bu sitede tanıtım girişi kapalı.");
@@ -182,12 +177,41 @@ public sealed class AuthService(
         await AuditAsync(user, "AUTH_PASSWORD_CHANGED", user.UserCode, "Success", null, ct);
     }
 
+    public Task ReauthenticateAsync(string password, string? totpCode, CancellationToken ct) => WithFreshUserAsync(async () =>
+    {
+        var user = await CurrentUserAsync(ct);
+        var now = clock.UtcNow;
+        if (!user.IsActive || user.IsLockedOut(now)) throw new ForbiddenOperationException("ACCOUNT_LOCKED", "Hesap geçici olarak kilitlendi. Lütfen daha sonra tekrar deneyin.");
+        if (hasher.VerifyHashedPassword(user, user.PasswordHash, password) == PasswordVerificationResult.Failed)
+        {
+            await FailAsync(user, "Yeniden doğrulamada hatalı şifre", ct);
+            throw new ForbiddenOperationException("PASSWORD_WRONG", "Mevcut şifre hatalı.");
+        }
+
+        if (user.TotpEnabled)
+        {
+            if (string.IsNullOrWhiteSpace(totpCode)) throw new ValidationFailedException("TOTP_REQUIRED", "İki adımlı doğrulama kodu gerekli.", []);
+            if (Totp.Verify(UnprotectSecret(user), totpCode, now, user.TotpLastStep) is not { } step)
+            {
+                await FailAsync(user, "Yeniden doğrulamada hatalı kod", ct);
+                throw new ForbiddenOperationException("TOTP_INVALID", "Doğrulama kodu hatalı.");
+            }
+
+            user.TotpLastStep = step;
+        }
+
+        user.FailedLoginCount = 0;
+        user.UpdatedAt = now;
+        await users.UpdateAsync(user, ct);
+        await AuditAsync(user, "AUTH_REAUTHENTICATED", user.UserCode, "Success", null, ct);
+        return true;
+    }, ct);
+
     public Task LogoutEverywhereAsync(CancellationToken ct) => WithFreshUserAsync(async () =>
     {
         var user = await CurrentUserAsync(ct);
         if (await demo.FindVisitorAsync(ct) is { } visitor && visitor.Id == user.Id)
         {
-            // Hesap ortaktır: bir ziyaretçinin çıkışı ötekilerin oturumunu kapatmaz.
             await AuditAsync(user, "AUTH_LOGOUT", user.UserCode, "Success", "Tanıtım girişi", ct);
             return true;
         }

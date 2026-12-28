@@ -327,7 +327,6 @@ public sealed class BackupService(
     private async Task<(int Tables, long Rows)> ExportDatabaseAsync(ZipArchive zip, DateTimeOffset? sinceUtc, CancellationToken ct)
     {
         await using var conn = await connections.OpenSystemAsync(ct);
-        // Başvuran tablolar önce okunur; okuma sürerken eklenen kayıtların üst kaydı yedekte eksik kalmaz.
         var tables = await ListTablesParentsFirstAsync(conn, ct);
         tables.Remove("BackupRuns");
         tables.Reverse();
@@ -392,7 +391,6 @@ public sealed class BackupService(
             if (pkCols.Count == 0) continue;
 
             tableCount++;
-            // Sıra numaralı birincil anahtarlar aynen geri yazılır; yoksa geçmiş kayıtları her geri yüklemede çoğalır.
             var keepIdentity = cols.Any(c => c.IsIdentity && pkCols.Contains(c.Name));
             var qTable = $"[dbo].{Quote(table)}";
             try
@@ -430,7 +428,6 @@ public sealed class BackupService(
 
     private static string Quote(string name) => $"[{name.Replace("]", "]]", StringComparison.Ordinal)}]";
 
-    /// <summary>Değer metin olarak verilir, dönüşümü sütunun kendi türüyle SQL Server yapar; GUID'e benzeyen metinler değişmez.</summary>
     private static void AddValue(SqlCommand cmd, string name, JsonElement value, ColMeta column)
     {
         if (column.Type is "varbinary" or "binary")
@@ -451,7 +448,6 @@ public sealed class BackupService(
         };
     }
 
-    /// <summary>Tabloları yabancı anahtar sırasına dizer: önce başvurulan, sonra başvuran.</summary>
     private static async Task<List<string>> ListTablesParentsFirstAsync(SqlConnection conn, CancellationToken ct)
     {
         var parents = new SortedDictionary<string, HashSet<string>>(StringComparer.Ordinal);
@@ -473,7 +469,7 @@ public sealed class BackupService(
         while (parents.Count > 0)
         {
             var ready = parents.Where(p => p.Value.All(x => !parents.ContainsKey(x))).Select(p => p.Key).ToList();
-            if (ready.Count == 0) ready = [.. parents.Keys]; // Döngüsel ilişki: kalanlar ada göre
+            if (ready.Count == 0) ready = [.. parents.Keys];
             ordered.AddRange(ready);
             ready.ForEach(name => parents.Remove(name));
         }
@@ -586,7 +582,6 @@ public sealed class BackupService(
             }
 
             if (target is null) continue;
-            // Belge arşivi değişmezdir: var olan dosya korunur, yalnız eksik olan geri gelir.
             var archived = target.StartsWith(vaultRoot, StringComparison.OrdinalIgnoreCase);
             if (archived && File.Exists(target)) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);

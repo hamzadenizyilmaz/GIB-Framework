@@ -148,7 +148,6 @@ public static class Policies
         [MessagingManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin],
         [OrderManage] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.InvoiceCreator, Roles.IntegratorManager, Roles.ApiClient],
         [OrderRead] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.InvoiceCreator, Roles.IntegratorManager, Roles.ArchiveAuditor, Roles.ReadOnlyAuditor, Roles.ApiClient],
-        // Platform politikaları bütün firmaları etkiler; hiçbir firma rolü bu satırlarda yer alamaz.
         [PlatformAdmin] = [Roles.PlatformSuperAdmin],
         [ReportExport] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.SecurityOfficer, Roles.ArchiveAuditor],
         [ReportRead] = [Roles.PlatformSuperAdmin, Roles.TenantOwner, Roles.CompanyAdmin, Roles.AccountingManager, Roles.Accountant, Roles.SecurityOfficer, Roles.ComplianceOfficer, Roles.ArchiveAuditor, Roles.ReadOnlyAuditor],

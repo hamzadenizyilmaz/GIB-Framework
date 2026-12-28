@@ -17,7 +17,6 @@ public sealed partial class UblValidator(UblOptions options, IHostEnvironment en
     private readonly Lazy<XmlSchemaSet?> _schemas = new(() => LoadSchemas(options, environment));
     private readonly Lazy<XslCompiledTransform?> _schematron = new(() => LoadSchematron(options, environment));
 
-    /// <summary>Bulgu belgeden değil, sunucudaki eksik veya bozuk doğrulama paketinden kaynaklanıyor.</summary>
     public static bool IsEnvironmentProblem(string code) =>
         code is "UBL-XSD-NOT-CONFIGURED" or "UBL-XSD-LOAD-FAILED" or "UBL-SCHEMATRON-NOT-CONFIGURED" or "UBL-SCHEMATRON-LOAD-FAILED";
 
@@ -118,7 +117,6 @@ public sealed partial class UblValidator(UblOptions options, IHostEnvironment en
             }
             catch (Exception ex) when (ex is XsltException or XPathException or RegexMatchTimeoutException or ArgumentException or FormatException)
             {
-                // Resmî kural değerlendirilemiyorsa belge geçerli sayılamaz.
                 issues.Add(new UblIssue("UBL-SCHEMATRON-ERROR", FindingSeverity.Error, $"GİB Schematron kuralı bu belgede değerlendirilemedi: {(ex.InnerException ?? ex).Message}"));
             }
         }
@@ -130,7 +128,6 @@ public sealed partial class UblValidator(UblOptions options, IHostEnvironment en
         return issues;
     }
 
-    /// <summary>Gönderim zarfını (SBDH) resmî Schematron kurallarıyla doğrular; kurallar yüklenemiyorsa zarf geçerli sayılmaz.</summary>
     public IReadOnlyList<UblIssue> ValidateEnvelope(byte[] envelopeXml)
     {
         try
@@ -176,11 +173,6 @@ public sealed partial class UblValidator(UblOptions options, IHostEnvironment en
             .ToList();
     }
 
-    /// <summary>
-    /// Resmî GİB UBL-TR Schematron kurallarının kullandığı XPath 2.0 işlevlerini XSLT 1.0 motoruna sağlar.
-    /// Değerlendirilemeyen girdi (geçersiz tarih, bozuk desen, birden çok düğüm) XPath 2.0'daki gibi hatadır;
-    /// "geçti" veya "kaldı" olarak yorumlanmaz.
-    /// </summary>
     public sealed partial class SchematronXPathExtensions
     {
         private const int TurkeyOffsetMinutes = 180;
@@ -198,7 +190,6 @@ public sealed partial class UblValidator(UblOptions options, IHostEnvironment en
         public bool isTime(object? input) =>
             SingleString(input) is { } text && TimePattern().IsMatch(text.Trim(XmlWhitespace));
 
-        /// <summary>xs:date karşılaştırma değeri (UTC'ye indirgenmiş dakika). Boş dizi NaN verir; NaN ile karşılaştırma daima yanlıştır.</summary>
         public double dateNum(object? input)
         {
             if (SingleString(input) is not { } text) return double.NaN;

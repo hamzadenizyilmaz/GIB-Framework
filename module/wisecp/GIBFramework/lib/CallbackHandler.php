@@ -4,9 +4,6 @@ namespace GibFramework\Wisecp;
 
 defined('CORE_FOLDER') || defined('COREMIO') || defined('ROOTDIR') || exit;
 
-/**
- * GIB Framework panelinden WISECP'e gönderilen imzalı durum ve erişim kodu bildirimlerini işler.
- */
 final class CallbackHandler
 {
     public static function handle(): void

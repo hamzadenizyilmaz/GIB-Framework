@@ -32,7 +32,6 @@ img{max-width:100%!important;height:auto!important;}
 export function preparePreviewHtml(raw) {
   if (!raw) return '';
   let out = String(raw)
-    // Decode Cloudflare Email Obfuscation (<a class="__cf_email__" data-cfemail="...">) inside sandboxed iframe
     .replace(/<a\b[^>]*data-cfemail=["']([0-9a-fA-F]+)["'][^>]*>[\s\S]*?<\/a>/gi, (_, hex) => escapeHtml(decodeCfEmail(hex)))
     .replace(/<span\b[^>]*data-cfemail=["']([0-9a-fA-F]+)["'][^>]*>[\s\S]*?<\/span>/gi, (_, hex) => escapeHtml(decodeCfEmail(hex)))
     .replace(/<script\b[^>]*\/cdn-cgi\/scripts\/[^>]*>[\s\S]*?<\/script>/gi, '');

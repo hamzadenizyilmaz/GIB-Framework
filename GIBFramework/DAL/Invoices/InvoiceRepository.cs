@@ -36,7 +36,8 @@ public sealed record InvoiceSummary(
     IssuanceChannel IssuanceChannel,
     string CreatedBy,
     DateTimeOffset UpdatedAt,
-    InvoiceTypeCode TypeCode = InvoiceTypeCode.SATIS);
+    InvoiceTypeCode TypeCode = InvoiceTypeCode.SATIS,
+    EttnStatus EttnStatus = EttnStatus.LocalDraft);
 
 public sealed record InvoicePage(IReadOnlyList<InvoiceSummary> Items, int Total);
 public sealed record InvoiceOverviewRow(DateOnly? Month, EDocumentType DocumentType, DocumentStatus Status, string Currency, int Count, decimal Amount);
@@ -173,8 +174,6 @@ public sealed class InvoiceRepository : IInvoiceRepository
     public async Task<InvoicePage> ListAsync(SqlConnection connection, Guid tenantId, InvoiceQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        // Sayfa önce dar dizinden seçilir; belge içeriği yalnız gösterilecek satırlar için okunur.
-        // Aramada satır karşılaştırması pahalıdır: eşleşenler bir kez bulunur, sayım ve sayfa onlardan çıkar.
         var search = SqlExtensions.LikePattern(query.Search);
         var source = search is null ? "dbo.Invoices " + InvoiceFilterSql : "#hits";
         var find = search is null ? "" : $"SELECT IssueDate, ClusterKey INTO #hits FROM dbo.Invoices {InvoiceFilterSql};";
@@ -185,7 +184,8 @@ public sealed class InvoiceRepository : IInvoiceRepository
                 SELECT IssueDate, ClusterKey FROM {{source}}
                  ORDER BY IssueDate DESC, ClusterKey DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY)
             SELECT i.Id, i.Ettn, i.DocumentNumber, i.DraftNumber, i.DocumentType, i.Profile, i.TypeCode, i.Status, i.IssueDate, i.CustomerTaxId,
-                   i.PayableAmount, i.Currency, i.CreatedBy, i.UpdatedAt, i.CustomerTitle, JSON_VALUE(i.ContentJson, '$.issuanceChannel') AS Channel
+                   i.PayableAmount, i.Currency, i.CreatedBy, i.UpdatedAt, i.CustomerTitle, JSON_VALUE(i.ContentJson, '$.issuanceChannel') AS Channel,
+                   {{EttnColumns}}
               FROM page p INNER LOOP JOIN dbo.Invoices i ON i.ClusterKey = p.ClusterKey
              ORDER BY p.IssueDate DESC, p.ClusterKey DESC;
             """);
@@ -199,6 +199,8 @@ public sealed class InvoiceRepository : IInvoiceRepository
         await r.NextResultAsync(cancellationToken);
         while (await r.ReadAsync(cancellationToken))
         {
+            var channel = ReadChannel(r);
+            var status = Enum.Parse<DocumentStatus>(r.Get<string>("Status"));
             list.Add(new InvoiceSummary(
                 r.Get<Guid>("Id"),
                 r.Get<Guid>("Ettn"),
@@ -206,20 +208,38 @@ public sealed class InvoiceRepository : IInvoiceRepository
                 r.GetNullableString("DraftNumber"),
                 Enum.Parse<EDocumentType>(r.Get<string>("DocumentType")),
                 Enum.Parse<InvoiceProfile>(r.Get<string>("Profile")),
-                Enum.Parse<DocumentStatus>(r.Get<string>("Status")),
+                status,
                 DateOnly.FromDateTime(r.Get<DateTime>("IssueDate")),
                 r.Get<string>("CustomerTaxId"),
                 r.GetNullableString("CustomerTitle"),
                 r.Get<decimal>("PayableAmount"),
                 r.Get<string>("Currency"),
-                Enum.TryParse<IssuanceChannel>(r.GetNullableString("Channel"), out var channel) ? channel : IssuanceChannel.Integrator,
+                channel,
                 r.Get<string>("CreatedBy"),
                 r.Get<DateTimeOffset>("UpdatedAt"),
-                Enum.TryParse<InvoiceTypeCode>(r.Get<string>("TypeCode"), out var tc) ? tc : InvoiceTypeCode.SATIS));
+                Enum.TryParse<InvoiceTypeCode>(r.Get<string>("TypeCode"), out var tc) ? tc : InvoiceTypeCode.SATIS,
+                ReadEttnStatus(r, channel, status)));
         }
 
         return new InvoicePage(list, total);
     }
+
+    internal const string EttnColumns = """
+        i.ProviderReference, JSON_VALUE(i.ContentJson, '$.portalEnvironment') AS PortalEnvironment,
+                           JSON_VALUE(i.ContentJson, '$.gibConnection.environment') AS ConnectionEnvironment,
+                           JSON_VALUE(i.ContentJson, '$.portalEvidenceVerified') AS EvidenceVerified,
+                           JSON_VALUE(i.ContentJson, '$.portalSignatureRequested') AS SignatureRequested,
+                           JSON_VALUE(i.ContentJson, '$.portalApprovalPending') AS ApprovalPending
+        """;
+
+    internal static IssuanceChannel ReadChannel(SqlDataReader r) =>
+        Enum.TryParse<IssuanceChannel>(r.GetNullableString("Channel"), out var channel) ? channel : IssuanceChannel.Integrator;
+
+    internal static EttnStatus ReadEttnStatus(SqlDataReader r, IssuanceChannel channel, DocumentStatus status) =>
+        Ettn.StatusOf(channel, status, r.GetNullableString("ProviderReference"),
+            Enum.TryParse<GibPortalEnvironment>(r.GetNullableString(channel == IssuanceChannel.Integrator ? "ConnectionEnvironment" : "PortalEnvironment"), out var environment) ? environment : null,
+            r.GetNullableString("EvidenceVerified") == "true",
+            r.GetNullableString("SignatureRequested") == "true" || r.GetNullableString("ApprovalPending") == "true");
 
     private static void AddFilters(SqlCommand cmd, Guid tenantId, InvoiceQuery query, string? search) =>
         cmd.With("@t", tenantId).With("@s", query.Status?.ToString()).With("@outOnly", query.OutgoingOnly)
@@ -227,7 +247,6 @@ public sealed class InvoiceRepository : IInvoiceRepository
             .With("@tc", query.TypeCode?.ToString())
             .With("@from", query.From?.ToDateTime(TimeOnly.MinValue)).With("@to", query.To?.ToDateTime(TimeOnly.MinValue))
             .With("@c", query.CustomerTaxId).With("@q", search)
-            // Belge ve vergi numaraları yalnız harf ve rakamdır; başka karakter içeren aramada bu alanlara bakılmaz.
             .With("@code", query.Search?.Trim() is { Length: > 0 } text && text.All(char.IsAsciiLetterOrDigit) ? search : null).With("@task", query.Task).With("@actor", query.Actor);
 
     public async Task<IReadOnlyList<InvoiceOverviewRow>> OverviewAsync(SqlConnection connection, Guid tenantId, DateOnly from, DateOnly through, CancellationToken ct)

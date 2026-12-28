@@ -6,10 +6,6 @@ using System.Xml.Xsl;
 
 namespace GIBFramework.Services.EArchive;
 
-/// <summary>
-/// e-Arşiv raporunu GİB'in yayımladığı eArsiv.xsd ve Schematron dosyasıyla doğrular. Paket kurulu değilse veya
-/// dosyaların özeti kurulum manifestiyle uyuşmuyorsa rapor geçerli sayılmaz.
-/// </summary>
 public sealed class EArchiveReportValidator(IHostEnvironment host)
 {
     private readonly Lazy<(XmlSchemaSet Schemas, XslCompiledTransform Rules)> _package = new(() => Load(Path.Combine(host.ContentRootPath, "DAL", "Gib")));
@@ -45,7 +41,6 @@ public sealed class EArchiveReportValidator(IHostEnvironment host)
         });
 
         using var output = new StringWriter();
-        // Resmî dönüşüm düz ileti yazar ama çıktı türünü XML bırakır; bildirim satırı ihlal sayılmaz.
         using (var writer = XmlWriter.Create(output, new XmlWriterSettings { OmitXmlDeclaration = true, ConformanceLevel = ConformanceLevel.Fragment }))
         {
             package.Rules.Transform(document, null, writer);
@@ -85,7 +80,6 @@ public sealed class EArchiveReportValidator(IHostEnvironment host)
         return (schemas, rules);
     }
 
-    /// <summary>Şema içe aktarmalarını yalnız özeti doğrulanan paket dosyalarından karşılar; ağa ve başka dizine çıkmaz.</summary>
     private sealed class PackageResolver(Func<string, byte[]> read) : XmlResolver
     {
         public static readonly Uri Base = new("gibpaket://earsiv/");

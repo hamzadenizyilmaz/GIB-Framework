@@ -2,11 +2,9 @@
     const root = document.getElementById("gibframework-app");
     if (!root) return;
 
-    // Tam sayfa: modül ekranını <body>'nin doğrudan altına taşı.
     if (root.parentElement !== document.body) document.body.appendChild(root);
     document.documentElement.classList.add("gf-open");
 
-    // Gönderim sırasında düğmeyi kilitle (çift tıklamayı önler).
     for (const form of root.querySelectorAll("form[data-gib-busy]")) {
         const button = form.querySelector("button[type='submit']");
         if (!button) continue;
@@ -22,7 +20,6 @@
         });
     }
 
-    // Bildirim adresini panoya kopyala.
     for (const button of root.querySelectorAll("[data-gib-copy]")) {
         button.addEventListener("click", async () => {
             const input = root.querySelector(button.dataset.gibCopy);
@@ -39,7 +36,6 @@
         });
     }
 
-    // Çoklu ödeme yöntemi seçimi & özel değer ekleme
     for (const box of root.querySelectorAll("[data-gf-multi]")) {
         const hidden = box.querySelector("input[type='hidden']");
         const chipsEl = box.querySelector("[data-gf-chips]");
@@ -138,7 +134,6 @@
         render();
     }
 
-    // Etiketleme Kuralları oluşturucu
     for (const box of root.querySelectorAll("[data-gf-tagrules]")) {
         const hidden = box.querySelector("input[type='hidden']");
         const listEl = box.querySelector("[data-gf-rules-list]");

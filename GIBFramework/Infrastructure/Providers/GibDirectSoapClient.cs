@@ -58,14 +58,6 @@ public sealed record GibDirectUserListResult(
     int? FaultCode,
     string? FaultMessage);
 
-/// <summary>
-/// Resmî GİB Doğrudan Entegrasyon SOAP 1.2 istemcisi.
-/// Sözleşme kaynakları:
-/// - e-FaturaPaketi.zip -> EFatura_Test.wsdl / EFatura_Canlı.wsdl (tns: http://gib.gov.tr/vedop3/eFatura)
-/// - e-Fatura Uygulaması Ek-3 v1.4 (MTOM, zarf adı/özeti, hata kodları) ve Ek-2 v1.5 (sistem yanıtı durum kodları)
-/// - earsiv_paket_v1.21.zip -> EArsivWs.wsdl (tns: http://earsiv.vedop3.ggm.gov.org/)
-/// - e-Arşiv Teknik Kılavuzu v1.19 (web servis dönüş/durum kodları, WS-Security)
-/// </summary>
 public sealed class GibDirectSoapClient(
     IHttpClientFactory httpFactory,
     ProviderOptions options,
@@ -119,11 +111,6 @@ public sealed class GibDirectSoapClient(
         return ValidateOfficialGibSuffix(overrideUrl.Trim());
     }
 
-    /// <summary>
-    /// İmzalı UBL-TR faturasını GİB Ek-3 StandardBusinessDocument (SBDH) zarfına sarar,
-    /// {envelopeId}.xml olarak ZIP'ler ve küçük harf MD5 özetini hesaplar.
-    /// İmzalı XML baytları üzerinde hiçbir değişiklik yapılmaz.
-    /// </summary>
     public static (string FileName, byte[] ZipBytes, string Md5Hex, byte[] SbdhXmlBytes) PackageSenderEnvelope(
         Guid envelopeId,
         string senderVkn,
@@ -141,7 +128,6 @@ public sealed class GibDirectSoapClient(
         // Ek-1 zarf örneklerinde saat dilimi bulunmaz; değer Türkiye yerel saatidir.
         var creation = createdAtUtc.ToOffset(TimeSpan.FromHours(3)).ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
 
-        // İmzalı XML baytlarını canonical yapıyı bozmadan doğrudan göm (XML declaration varsa yalnızca prolog ayıklanır).
         var rawXmlText = Encoding.UTF8.GetString(signedUblXml).TrimStart('\uFEFF').Trim();
         if (rawXmlText.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase))
         {
@@ -222,7 +208,6 @@ public sealed class GibDirectSoapClient(
             ?? throw new DomainException("GIB_DIRECT_CONTRACT_ERROR", "GİB sendDocument yanıtında beklenen documentResponse öğesi bulunamadı.");
         var msg = ChildValue(respEl, "msg");
         var respHash = ChildValue(respEl, "hash");
-        // Ek-3: yanıttaki özet gönderilen dosyanınkiyle aynı değilse aktarımın doğru tamamlandığı kabul edilemez.
         var outcome = string.Equals(respHash, md5Hex, StringComparison.OrdinalIgnoreCase) ? SendOutcome.Accepted : SendOutcome.Unknown;
         return new GibDirectSendDocumentResult(outcome, envelopeId, fileName, md5Hex,
             outcome == SendOutcome.Accepted ? msg : "GİB yanıtındaki dosya özeti gönderilen zarfla uyuşmuyor; durum sorgulanmalı.",
@@ -404,10 +389,6 @@ public sealed class GibDirectSoapClient(
         return new GibDirectUserListResult(fn, bytes, null, null);
     }
 
-    /// <summary>
-    /// GİB e-Fatura Ek-2 sistem yanıtı durum kodlarını eşler.
-    /// Sistem zarf teslimi (1300) asla ticari kabul/ret ile karıştırılmaz; bilinmeyen kodlar Unknown olarak ayrılır.
-    /// </summary>
     public static (ProviderDocumentState State, bool IsUnknown) MapGibSystemResponseCode(string? responseCode)
     {
         if (string.IsNullOrWhiteSpace(responseCode)) return (ProviderDocumentState.Unknown, true);
@@ -440,9 +421,9 @@ public sealed class GibDirectSoapClient(
 
     private string Secure(XDocument soap)
     {
-        var certificate = certificates?.GetSigningCertificate()
+        using var credential = certificates?.GetSigningCredential()
             ?? throw new DomainException("SIGN_CERT_NOT_CONFIGURED", "e-Arşiv web servisi için mali mühür veya NES sertifikası yapılandırılmamış.");
-        return WsSecurity.Sign(Serialize(soap), certificate, clock?.UtcNow ?? DateTimeOffset.UtcNow);
+        return WsSecurity.Sign(Serialize(soap), credential, clock?.UtcNow ?? DateTimeOffset.UtcNow);
     }
 
     private async Task<(byte[] ReqBytes, byte[] RespBytes, XDocument RespDoc)> PostAsync(
@@ -537,7 +518,6 @@ public sealed class GibDirectSoapClient(
         return multipart;
     }
 
-    /// <summary>Düz SOAP veya MTOM (multipart/related) yanıtı okur; xop:Include öğelerini base64 içerikle değiştirir.</summary>
     internal static XDocument ParseSoapResponse(byte[] body, MediaTypeHeaderValue? contentType)
     {
         if (!string.Equals(contentType?.MediaType, "multipart/related", StringComparison.OrdinalIgnoreCase))

@@ -97,7 +97,6 @@ public sealed class FileSystemEvidenceVault(string rootPath, IClock clock) : IEv
         }
     }
 
-    /// <summary>Virüs tarayıcı veya dizin oluşturucu yeni dosyayı kısa süre açık tutabilir; Windows bu sırada klasörü taşıtmaz.</summary>
     private static async Task PublishAsync(string pending, string target, CancellationToken ct)
     {
         var wait = System.Diagnostics.Stopwatch.StartNew();

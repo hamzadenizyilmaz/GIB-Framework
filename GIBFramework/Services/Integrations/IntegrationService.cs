@@ -57,6 +57,7 @@ public sealed partial class IntegrationService(
     Infrastructure.OutboundNetwork network,
     IEnumerable<IMarketplaceClient> marketplaces,
     IAuditTrail audit,
+    Services.Signing.SigningPolicyService signingPolicies,
     AppOptions app,
     IClock clock,
     ILogger<IntegrationService> logger)
@@ -507,6 +508,7 @@ public sealed partial class IntegrationService(
                     }
                 }
             }
+            await using var orderLock = await connections.AcquireTenantLockAsync(integration.TenantId, Orders.OrderService.InvoiceLock(order.OrderNumber ?? externalId), ct, 15_000);
             var draft = await BuildDraftAsync(integration, order, ct);
             var (invoice, created) = await invoices.CreateDraftAsync(draft, key, ct,
                 new CustomerCardOptions(
@@ -520,11 +522,18 @@ public sealed partial class IntegrationService(
                 try
                 {
                     invoice = await invoices.SubmitAsync(invoice.Id, ct);
-                    if (order.Formalize == true)
+                    var approve = order.Formalize == true;
+                    if (!approve && invoice.Status == DocumentStatus.AwaitingApproval)
+                    {
+                        warning = await AutoApprovalObstacleAsync(invoice, order, ct);
+                        approve = warning is null;
+                    }
+
+                    if (approve)
                     {
                         requestContext.SetUser(
                             integration.TenantId,
-                            $"entegrasyon:{integration.Name}:resmilestirme",
+                            $"entegrasyon:{integration.Name}:{(order.Formalize == true ? "resmilestirme" : "otomatik-onay")}",
                             prior.Ip,
                             $"GIBFramework-{integration.Kind}",
                             prior.CorrelationId,
@@ -533,7 +542,7 @@ public sealed partial class IntegrationService(
                         {
                             invoice = await invoices.ApproveAsync(invoice.Id, ct);
                         }
-                        if (invoice.Status == DocumentStatus.Approved)
+                        if (order.Formalize == true && invoice.Status == DocumentStatus.Approved)
                         {
                             invoice = await invoices.SignAsync(invoice.Id, ct);
                         }
@@ -557,6 +566,23 @@ public sealed partial class IntegrationService(
             if (prior.IsSystem) requestContext.UseSystem(prior.TenantId, prior.CorrelationId);
             else requestContext.SetUser(prior.TenantId, prior.UserId, prior.Ip, prior.UserAgent, prior.CorrelationId, prior.Roles);
         }
+    }
+
+    private async Task<string?> AutoApprovalObstacleAsync(Invoice invoice, InboundOrder order, CancellationToken ct)
+    {
+        var policy = await signingPolicies.GetAsync(invoice.TenantId, ct);
+        var obstacle = !policy.AutoApprove ? "Otomatik onay kapalı; fatura onay bekliyor."
+            : !order.PaymentVerified ? "Kaynak ödemenin alındığını bildirmedi; fatura onay bekliyor."
+            : policy.AutoApproveLimit is { } limit && (invoice.Currency != "TRY" || invoice.Totals.PayableAmount > limit) ? "Tutar otomatik onay sınırının dışında; fatura onay bekliyor."
+            : string.IsNullOrWhiteSpace(invoice.OrderNumber) ? "Sipariş numarası yok; mükerrer kontrolü yapılamadığı için fatura onay bekliyor."
+            : await repository.SimilarInvoiceAsync(invoice.TenantId, invoice.IdempotencyKey, invoice.OrderNumber, invoice.Customer.TaxId, invoice.Totals.PayableAmount, invoice.Currency, clock.UtcNow.AddDays(-90), ct) is { } similar ? $"Aynı sipariş numarası, alıcı ve tutarla {similar} faturası var; olası mükerrer kayıt onay bekliyor."
+            : null;
+        if (policy.AutoApprove && obstacle is not null)
+        {
+            await audit.AppendAsync(new AuditEntry("INVOICE_AUTO_APPROVAL_SKIPPED", "Invoice", invoice.Id.ToString(), Data: new { reason = obstacle }), null, ct);
+        }
+
+        return obstacle;
     }
 
     private static ImportResult Imported(Invoice invoice, bool created, string? warning) =>
@@ -636,8 +662,6 @@ public sealed partial class IntegrationService(
 
         return count;
     }
-
-    public static bool IsAnonymousConsumer(string taxId) => taxId == AnonymousConsumer;
 
     private static bool IsHosting(IntegrationKind kind) => kind is IntegrationKind.Whmcs or IntegrationKind.WiseCp or IntegrationKind.WooCommerce;
 
@@ -826,6 +850,7 @@ public sealed partial class IntegrationService(
             taxExclusiveAmount = i.Totals.TaxExclusiveAmount,
             vatTotal = i.Totals.VatTotal,
             ettn = i.Uuid,
+            ettnStatus = Ettn.StatusOf(i).ToString(),
             orderNumber = i.OrderNumber,
             externalOrderId = orderId,
             accessCode,

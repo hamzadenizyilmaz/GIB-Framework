@@ -1,9 +1,9 @@
 # GIB Framework Yol Haritası (Roadmap)
 
-Bu belge, **GIB Framework** platformunun **v7.5.0** sonrasında planlanan ürün, masaüstü uygulaması, mevzuat, entegrasyon ve altyapı gelişim aşamalarını hedef sürümler ve takvimlerle birlikte tanımlar.
+Bu belge, **GIB Framework** platformunun **v7.5.5** sonrasında planlanan ürün, masaüstü uygulaması, mevzuat, entegrasyon ve altyapı gelişim aşamalarını hedef sürümler ve takvimlerle birlikte tanımlar.
 
 > **Son güncelleme:** 24 Aralık 2026  
-> **Güncel kararlı sürüm:** `v7.5.0` (Şema 10)  
+> **Güncel kararlı sürüm:** `v7.5.5` (Şema 12)\
 > **Planlama dönemi:** Ocak 2027 – Mart 2028
 
 ---
@@ -13,7 +13,7 @@ Bu belge, **GIB Framework** platformunun **v7.5.0** sonrasında planlanan ürün
 | Faz | Hedef Sürüm | Planlanan Dönem | Hedef Yayın Tarihi | Odak Alanı | Durum |
 |---|---|---|---|---|---|
 | Temel | **v7.5.0** | Aralık 2026 | **24 Aralık 2026** | e-Fatura/e-Arşiv ayrımı, canlı PK dizini, DB kargo kataloğu, Güvenlik Kalkanı & IP Erişimi | Tamamlandı |
-| Faz 1 | **v7.6.0** | Ocak – Şubat 2027 | **15 Şubat 2027** | Canlı GİB kabul testleri, yerel PKCS#11 / Mali Mühür imzalama aracısı, otomatik PK eşitleme | Planlandı |
+| Faz 1 | **v7.6.0** | Ocak – Şubat 2027 | **15 Şubat 2027** | Canlı GİB kabul testleri, otomatik PK eşitleme | Planlandı |
 | Faz 2 | **v8.0.0** | Mart – Mayıs 2027 | **15 Mayıs 2027** | **GIB Framework Desktop** (Windows, macOS, Linux), USB akıllı kart imzalama, termal yazıcı & çevrimdışı çalışma | Planlandı |
 | Faz 3 | **v8.1.0** | Haziran – Temmuz 2027 | **31 Temmuz 2027** | e-İrsaliye (UBL-TR 1.2), e-SMM, e-Müstahsil (e-MM) ve ticari fatura Kabul/Red yanıt iş akışı | Planlandı |
 | Faz 4 | **v8.2.0** | Ağustos – Eylül 2027 | **30 Eylül 2027** | Dinamik kargo yönetim ekranı, yeni pazaryerleri, banka ekstresi eşleştirme ve muhasebe fiş aktarımı | Planlandı |
@@ -24,6 +24,10 @@ Bu belge, **GIB Framework** platformunun **v7.5.0** sonrasında planlanan ürün
 
 ## Tamamlanan Temel Sürüm
 
+### v7.5.5 — 28 Aralık 2026
+- EC 384 mali mühür, PKCS#11 / HSM imzası, kalıcı imza kuyruğu ve toplu imza.
+- Eşleştirmeli masaüstü imza köprüsü, sistem tepsisi ve ödeme koşullu otomatik faturalama.
+
 ### v7.5.0 — 24 Aralık 2026 (Yayında)
 
 - GİB doğrudan entegrasyon istemcisi (resmî WSDL sözleşmeleri), başarısızlıkta kapalı (fail-closed) belge türü yönlendirmesi ve VUK m.230 doğrulamaları.
@@ -31,24 +35,20 @@ Bu belge, **GIB Framework** platformunun **v7.5.0** sonrasında planlanan ürün
 - Windows Forms masaüstü uygulaması ve Setup.exe.
 - Kargo taşıyıcı tanımlarının tamamen `dbo.CargoCarrierDefinitions` SQL Server tablosuna taşınması.
 - `SecurityShield`, `IpAccess` ve salt yerel modda (`/f/...`) müşteri fatura bağlantısı istisnasının eksiksiz hale getirilmesi.
-- `GIBFramework-Install-v7.5.0.sql` ve `GIBFramework-Update-v7.5.0.sql` (Şema 10) kurulum/yükseltme paketleri.
+- Kurulum ve yükseltme betikleri (Şema 11) kurulum/yükseltme paketleri.
 
 ---
 
 ## Faz 1 — v7.6.0 (1 Ocak – 15 Şubat 2027)
 
-### Canlı GİB Kabulü, Yerel Mali Mühür Köprüsü ve Otomatik PK Eşitleme
+### Canlı GİB Kabulü ve Otomatik PK Eşitleme
 
 **Hedef tarih:** 15 Şubat 2027
 
 1. **GİB Resmî Test Planı ve Canlı Geçiş Doğrulaması (1–20 Ocak 2027)**
    - e-Fatura Uygulaması Test Planı senaryolarının (Temel/Ticari fatura, iade, tevkifat, istisna, ihracat, zarf durum kodları `1000`–`1300`) uçtan uca kanıt arşiviyle doğrulanması.
    - GİB UBL-TR 1.2 XSD ve Schematron paketlerinin sürüm/özet doğrulamalı otomatik güncellenmesi.
-2. **Yerel Akıllı Kart / Mali Mühür İmzalama Aracısı (`GIB Signer Agent`) (15 Ocak – 5 Şubat 2027)**
-   - Tarayıcı tabanlı web panelinden yerel USB token (TÜBİTAK KamuSM Mali Mühür, AKİS, e-İmza / PKCS#11) ile güvenli XAdES-BES imzalama yapabilen hafif yerel köprü servisi.
-   - Sadece `127.0.0.1` üzerinde, tek kullanımlık eşleştirme anahtarı ve imzalanacak özet onayıyla çalışan güvenli protokol.
-   - İmza sertifikası geçerlilik süresi, CRL/OCSP iptal kontrolü ve zaman damgası (TSA) entegrasyonu.
-3. **Zamanlanmış GİB PK Dizini İşçisi (1–15 Şubat 2027)**
+2. **Zamanlanmış GİB PK Dizini İşçisi (1–15 Şubat 2027)**
    - Belirlenen aralıklarla (ör. saatlik) GİB PK listesini güncelleyen, eklenen/silinen mükellefleri fark kaydı olarak tutan ve kaynak erişim hatasında yöneticileri uyaran arka plan işçisi (`EFaturaDirectorySyncWorker`).
 
 ---

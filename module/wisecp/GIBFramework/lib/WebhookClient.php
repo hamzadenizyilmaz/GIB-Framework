@@ -6,10 +6,6 @@ use RuntimeException;
 
 defined('CORE_FOLDER') || defined('COREMIO') || defined('ROOTDIR') || exit;
 
-/**
- * Bir faturanın gönderilemediğini anlatan hata.
- * PHP 7.4+ ile tam uyumludur.
- */
 final class DeliveryException extends RuntimeException
 {
     public string $reason;
@@ -34,10 +30,6 @@ final class DeliveryException extends RuntimeException
     }
 }
 
-/**
- * GIB Framework panelindeki "WISECP" entegrasyonunun gelen adresine (POST /v3/api/hooks/{id})
- * X-GibFramework-Signature: sha256=HMAC_SHA256(imza anahtarı, gövde) başlığıyla imzalı JSON gönderir.
- */
 final class WebhookClient
 {
     public const SIGNATURE_HEADER = 'X-GibFramework-Signature';
@@ -81,7 +73,6 @@ final class WebhookClient
         return preg_match(self::URL_PATTERN, rtrim(trim($url), '/')) === 1 && filter_var(rtrim(trim($url), '/'), FILTER_VALIDATE_URL) !== false;
     }
 
-    /** Panelin kök adresi (ör. https://panel.ornek.com). */
     public static function panelOrigin(string $url): string
     {
         if (!self::isWebhookUrl($url)) {
@@ -253,7 +244,6 @@ final class WebhookClient
         return $data;
     }
 
-    /** WISECP sunucusunun internete çıktığı IP adresini panelin /cdn-cgi/trace adresinden okur. */
     public static function outboundIp(string $webhookUrl): ?string
     {
         $origin = self::panelOrigin($webhookUrl);

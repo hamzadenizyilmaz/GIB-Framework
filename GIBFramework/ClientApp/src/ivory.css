@@ -326,7 +326,6 @@ h1, h2, h3, h4, h5, h6 { font-family: var(--ivory-heading); }
   .mega-grid { grid-template-columns: 1fr; gap: 12px; }
 }
 .app-navbar .user-chip { border-radius: 10px; min-height: 39px; padding: 5px 9px; }
-.app-navbar .theme-toggle { min-width: 39px; }
 .app-account-icon { display: grid; place-items: center; background: var(--ivory-rose); border-radius: 50%; width: 25px; height: 25px; }
 .app-search { position: relative; width: clamp(78px, 10vw, 155px); }
 .app-search .ivory-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; }

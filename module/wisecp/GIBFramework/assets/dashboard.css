@@ -1,8 +1,3 @@
-/*
- * GIB Framework WHMCS modülü · GIB Framework panelinin "ivory" açık teması.
- * WHMCS yönetim paneli (Bootstrap 3) kök yazı boyutunu 10px yaptığı için tüm ölçüler px'tir; rem kullanılmaz.
- * Modül ekranı WHMCS arayüzünün üzerinde tam sayfa açılır.
- */
 .gibframework-app {
     --gf-heading: Manrope, "Segoe UI", system-ui, sans-serif;
     --gf-font: "DM Sans", "Segoe UI", system-ui, sans-serif;
@@ -52,7 +47,6 @@
 
 html.gf-open, html.gf-open body { overflow: hidden !important; }
 
-/* WHMCS / Bootstrap 3 stillerini modül içinde sıfırla */
 .gibframework-app *, .gibframework-app *::before, .gibframework-app *::after { box-sizing: border-box; }
 .gibframework-app :is(h1, h2, h3, p, ol, ul, dl, dd, figure, form) { margin: 0; padding: 0; }
 .gibframework-app :is(h1, h2, h3) { color: var(--gf-ink); font-family: var(--gf-heading); }
@@ -74,7 +68,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 .gibframework-app :where(a, button, input, [tabindex]):focus-visible { outline: 2px solid var(--gf-focus); outline-offset: 2px; }
 .gibframework-app .gf-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* Üst çubuk (panelin app-navbar'ı) */
 .gibframework-app .gf-navbar {
     position: sticky;
     top: 0;
@@ -122,7 +115,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 
 .gibframework-app .gf-nav-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; justify-self: end; }
 
-/* Düğmeler */
 .gibframework-app .gf-btn, .gibframework-app .gf-chip {
     display: inline-flex;
     align-items: center;
@@ -149,7 +141,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 .gibframework-app .gf-btn-sm { min-height: 38px; padding: 7px 12px; font-size: 14px; }
 .gibframework-app .gf-form-inline { display: inline-flex; }
 
-/* İçerik */
 .gibframework-app .gf-content { display: grid; align-content: start; gap: 20px; width: 100%; padding: 30px var(--gf-gutter) 42px; flex: 1 0 auto; }
 
 .gibframework-app .gf-page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
@@ -182,7 +173,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 .gibframework-app .gf-status-strip span { color: var(--gf-muted); font-size: 14px; }
 .gibframework-app .gf-status-strip strong { font: 700 16px/1.3 var(--gf-heading); }
 
-/* Uyarılar */
 .gibframework-app .gf-alert {
     display: flex;
     align-items: center;
@@ -202,7 +192,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 .gibframework-app .gf-alert .gf-btn-light { background: var(--gf-surface); }
 .gibframework-app .gf-alert code { background: rgb(255 255 255 / 65%); }
 
-/* KPI kartları (ivory-kpi) */
 .gibframework-app .gf-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
 .gibframework-app .gf-kpi {
     display: grid;
@@ -226,7 +215,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 .gibframework-app .gf-kpi.is-warning .gf-kpi-icon { background: #f6dcc6; color: var(--gf-warning-text); }
 .gibframework-app .gf-kpi.is-warning strong { color: var(--gf-warning-text); }
 
-/* Kartlar */
 .gibframework-app .gf-card {
     display: grid;
     gap: 16px;
@@ -265,7 +253,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 .gibframework-app .gf-list li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; font-size: 16px; }
 .gibframework-app .gf-list li > .bi { margin-top: 3px; color: var(--gf-forest); font-size: 18px; }
 
-/* Formlar */
 .gibframework-app .gf-input {
     width: 100%;
     min-height: 44px;
@@ -289,7 +276,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 .gibframework-app .gf-input-icon img { position: absolute; top: 50%; left: 13px; transform: translateY(-50%); pointer-events: none; }
 .gibframework-app .gf-input-icon .gf-input { padding-left: 40px; }
 
-/* Sekmeler ve araç çubuğu */
 .gibframework-app .gf-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 14px 20px 0; border-bottom: 1px solid var(--gf-line); }
 .gibframework-app .gf-tabs a {
     padding: 10px 14px;
@@ -308,7 +294,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 .gibframework-app .gf-segmented a { padding: 7px 16px; border-radius: 8px; color: var(--gf-ink); font-size: 15px; font-weight: 500; }
 .gibframework-app .gf-segmented a.active { background: var(--gf-surface); color: var(--gf-active); font-weight: 650; box-shadow: var(--gf-shadow); }
 
-/* Tablo */
 .gibframework-app .gf-table-wrap { overflow-x: auto; }
 .gibframework-app .gf-table { width: 100%; min-width: 860px; margin: 0; border-collapse: collapse; background: var(--gf-surface); font-size: 15.5px; }
 .gibframework-app .gf-table th, .gibframework-app .gf-table td { padding: 14px 18px; border: 0; border-bottom: 1px solid var(--gf-line); text-align: left; vertical-align: top; }
@@ -334,7 +319,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 .gibframework-app .gf-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--gf-line); color: var(--gf-muted); font-size: 15px; }
 .gibframework-app .gf-pagination > div { display: flex; gap: 8px; }
 
-/* Rozetler */
 .gibframework-app .gf-badge {
     display: inline-flex;
     align-items: center;
@@ -354,7 +338,6 @@ html.gf-open, html.gf-open body { overflow: hidden !important; }
 
 .gibframework-app .gf-footer { padding: 18px var(--gf-gutter); border-top: 1px solid var(--gf-line); background: var(--gf-surface); color: var(--gf-muted); font-size: 14px; }
 
-/* Duyarlı */
 @media (max-width: 1199.98px) {
     .gibframework-app .gf-navbar { grid-template-columns: 1fr auto; }
     .gibframework-app .gf-primary-nav { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; }

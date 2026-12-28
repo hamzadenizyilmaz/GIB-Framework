@@ -30,14 +30,12 @@ use GibFramework\WooCommerce\Config;
 use GibFramework\WooCommerce\InvoicePayload;
 use GibFramework\WooCommerce\Queue;
 
-// WooCommerce HPOS (Custom Order Tables) ve Checkout Blocks uyumluluğunu bildir
 add_action('before_woocommerce_init', static function (): void {
     if (class_exists('\Automattic\WooCommerce\Utilities\FeaturesUtil')) {
         \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('custom_order_tables', GIBFRAMEWORK_WOO_FILE, true);
     }
 });
 
-// Eklenti etkinleştirildiğinde tabloları kur ve 5 dakikalık WP-Cron görevini başlat
 register_activation_hook(__FILE__, static function (): void {
     Queue::install();
     if (!wp_next_scheduled('gibframework_woo_cron')) {
@@ -85,14 +83,12 @@ add_action('plugins_loaded', static function (): void {
     }
 });
 
-// Panelden gelen imzalı callback isteklerini (?gibframework_callback=1) yakala
 add_action('init', static function (): void {
     if (isset($_GET['gibframework_callback']) && (string) $_GET['gibframework_callback'] === '1') {
         CallbackHandler::handle();
     }
 }, 1);
 
-// Alternatif REST callback adresi (/wp-json/gibframework/v1/callback)
 add_action('rest_api_init', static function (): void {
     register_rest_route('gibframework/v1', '/callback', [
         'methods'             => 'POST',
@@ -103,7 +99,6 @@ add_action('rest_api_init', static function (): void {
     ]);
 });
 
-// Zamanlanmış kuyruk çalıştırıcısı
 add_action('gibframework_woo_cron', static function (): void {
     try {
         $settings = Config::all(true);
@@ -115,7 +110,6 @@ add_action('gibframework_woo_cron', static function (): void {
     }
 });
 
-// Sipariş ödendiğinde kuyruğa al ve ayar açıksa hemen gönder
 $gibframeworkOnPaid = static function ($orderId): void {
     static $handled = [];
     $id = (int) $orderId;
@@ -154,7 +148,6 @@ add_action('woocommerce_payment_complete', $gibframeworkOnPaid, 20, 1);
 add_action('woocommerce_order_status_processing', $gibframeworkOnPaid, 20, 1);
 add_action('woocommerce_order_status_completed', $gibframeworkOnPaid, 20, 1);
 
-// Admin menüsü: WooCommerce > GIB Framework
 add_action('admin_menu', static function (): void {
     add_submenu_page(
         'woocommerce',
@@ -180,7 +173,6 @@ add_filter('plugin_action_links_' . plugin_basename(__FILE__), static function (
     return array_merge($custom, $links);
 });
 
-// Müşteri tarafı stilleri (Hesabım > Siparişler, Sipariş Detayı ve Sipariş Alındı sayfaları)
 add_action('wp_enqueue_scripts', static function (): void {
     if (!function_exists('is_account_page') || !function_exists('is_wc_endpoint_url')) {
         return;
@@ -190,7 +182,6 @@ add_action('wp_enqueue_scripts', static function (): void {
     }
 });
 
-// Hesabım > Siparişler tablosuna "Resmi Fatura" işlem düğmesi ekle
 add_filter('woocommerce_my_account_my_orders_actions', static function (array $actions, $order): array {
     if (!($order instanceof \WC_Order)) {
         return $actions;
@@ -209,7 +200,6 @@ add_filter('woocommerce_my_account_my_orders_actions', static function (array $a
     return $actions;
 }, 20, 2);
 
-// Sipariş Detayı ve Teşekkür sayfasında Resmi Fatura ve 8 haneli erişim kodu kutusu
 add_action('woocommerce_order_details_after_order_table', static function ($order): void {
     if (!($order instanceof \WC_Order) || !$order->is_paid()) {
         return;
@@ -258,7 +248,6 @@ add_action('woocommerce_order_details_after_order_table', static function ($orde
     <?php
 }, 20, 1);
 
-// WP Admin sipariş düzenleme ekranında (HPOS ve klasik) GIB Framework bilgi kutusu
 add_action('add_meta_boxes', static function (): void {
     if (!current_user_can('manage_woocommerce')) {
         return;

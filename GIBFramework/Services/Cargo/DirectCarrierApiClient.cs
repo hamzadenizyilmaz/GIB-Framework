@@ -542,7 +542,6 @@ public sealed class DirectCarrierApiClient(IHttpClientFactory httpFactory, ILogg
         bool forceRefresh,
         CancellationToken ct)
     {
-        // Belirteç yalnız aynı adres ve aynı kimlik bilgisi için paylaşılır; parolası yanlış olan firma başkasının belirtecini kullanamaz.
         var cacheKey = Hashing.Sha256Hex(Encoding.UTF8.GetBytes(string.Join('\n', carrierCode, root, accountCode, apiKey, apiSecret)));
         if (!forceRefresh && _tokenCache.TryGetValue(cacheKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(2))
             return (true, 200, cached.Token);

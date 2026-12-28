@@ -168,20 +168,17 @@ public sealed record CreateInvoiceRequest
     [RegularExpression("^(ELEKTRONIK|KAGIT)$")]
     public string SendingType { get; init; } = "ELEKTRONIK";
 
-    /// <summary>İnternet satışıysa doldurulur; alanlar imzadan önce tamamlanmalıdır.</summary>
     public InternetSaleDto? InternetSale { get; init; }
 
     public bool SaveCustomer { get; init; }
 
     public bool? CustomerIsEFaturaRegistered { get; init; }
 
-    /// <summary>Taslak düzenlemede formun açıldığı sürüm. Taslak arada değiştiyse istek 409 ile reddedilir.</summary>
     public DateTimeOffset? ExpectedUpdatedAt { get; init; }
 }
 
 public sealed record ReasonRequest([Required, StringLength(1000, MinimumLength = 3)] string Reason);
 
-/// <summary>Kayıt oluşturmadan tutar hesabı. İstemciler vergi kuralını kopyalamaz, sonucu buradan alır.</summary>
 public sealed record CalculateInvoiceRequest
 {
     public InvoiceTypeCode TypeCode { get; init; } = InvoiceTypeCode.SATIS;
@@ -219,6 +216,8 @@ public sealed record InvoiceView
     public Guid Id { get; init; }
 
     public Guid Ettn { get; init; }
+
+    public EttnStatus EttnStatus { get; init; }
 
     public string? DocumentNumber { get; init; }
 

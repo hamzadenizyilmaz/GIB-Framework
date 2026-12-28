@@ -3,13 +3,8 @@ using Microsoft.Data.SqlClient;
 
 namespace GIBFramework.DAL.EArchive;
 
-/// <summary>e-Arşiv raporları ile raporlara ayrılan belge olaylarının kayıtları.</summary>
 public sealed class EArchiveReportRepository
 {
-    /// <summary>
-    /// GİB doğrudan e-Arşiv bağlantısıyla düzenlenen belgelerin fatura, iptal ve itiraz olayları; etkin bir rapora ayrılanlar hariç.
-    /// Gün, belgenin düzenlenme tarihi; iptal ve itirazda kaydın Türkiye tarihidir.
-    /// </summary>
     private const string PendingEvents = """
         WITH Issued AS (
             SELECT i.Id, i.TenantId, i.DocumentNumber, i.IssueDate
@@ -160,7 +155,6 @@ public sealed class EArchiveReportRepository
         return items;
     }
 
-    /// <summary>Zamanı gelen açık raporlar; sistem bağlantısı ister.</summary>
     public async Task<IReadOnlyList<(Guid TenantId, Guid Id)>> DueAsync(SqlConnection system, DateTimeOffset now, CancellationToken ct)
     {
         await using var cmd = system.Command("""
@@ -170,7 +164,6 @@ public sealed class EArchiveReportRepository
         return await PairsAsync(cmd, ct);
     }
 
-    /// <summary>GİB e-Arşiv bağlantısı olan firmalar; sistem bağlantısı ister.</summary>
     public async Task<IReadOnlyList<Guid>> TenantsAsync(SqlConnection system, CancellationToken ct)
     {
         await using var cmd = system.Command("SELECT DISTINCT TenantId, TenantId FROM dbo.ApiProviderProfiles WHERE Provider = N'GibDirectEArsiv' AND IsActive = 1 AND IsDefault = 1 AND OwnerUserId IS NULL");

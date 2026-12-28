@@ -22,8 +22,6 @@ public sealed class TaxOfficeCatalog
         return catalog;
     }
 
-    public IReadOnlyList<TaxOfficeVersion> Versions => _versions;
-
     public IReadOnlyList<TaxOfficeRecord> CurrentRecords(DateOnly date) => [.. ActiveOn(date).Select(v => v.Data)];
 
     public IEnumerable<TaxOfficeVersion> ActiveOn(DateOnly date) => _versions.Where(v => v.Period.Contains(date));

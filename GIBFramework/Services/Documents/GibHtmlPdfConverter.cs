@@ -110,7 +110,6 @@ public sealed partial class GibHtmlPdfConverter(IHostEnvironment host, IConfigur
             psi.ArgumentList.Add("--disable-crash-reporter");
             psi.ArgumentList.Add("--crash-dumps-dir=" + crashDir);
             psi.ArgumentList.Add("--user-data-dir=" + profileDir);
-            // Belge içeriği güvenilmezdir; dönüştürücü ağa çıkmaz.
             psi.ArgumentList.Add("--host-resolver-rules=MAP * ~NOTFOUND");
             psi.ArgumentList.Add("--no-pdf-header-footer");
             psi.ArgumentList.Add("--print-to-pdf=" + pdfPath);
@@ -240,7 +239,6 @@ public sealed partial class GibHtmlPdfConverter(IHostEnvironment host, IConfigur
         html = html.Replace("<!--email_off-->", string.Empty, StringComparison.OrdinalIgnoreCase)
                    .Replace("<!--/email_off-->", string.Empty, StringComparison.OrdinalIgnoreCase);
 
-        // Belge file:// adresinden açılır: çerçeve, bağlantı ve yerel dosya yükleyemez. Karekodu üreten satır içi betik çalışabilir.
         const string policy = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">""";
         html = RefreshRegex().Replace(html, string.Empty);
         var head = HeadRegex().Match(html);

@@ -47,9 +47,6 @@ public sealed record Registration(bool Registered, string[] Aliases, string Sour
 
 public sealed record LivePkEntry(string Identifier, string Alias, string? Title, DateTimeOffset CreatedAt);
 
-// A trusted operator publishes the complete PK snapshot and then its manifest atomically,
-// OR an authenticated GİB e-Fatura Portal session syncs the live INVOICE PK list (Test/Portal).
-// The registered population is common to all tenants. Customer data is never cached here.
 public sealed class EFaturaDirectory(
     EFaturaOptions options, IHostEnvironment host, IClock clock, ILogger<EFaturaDirectory> logger) : BackgroundService
 {

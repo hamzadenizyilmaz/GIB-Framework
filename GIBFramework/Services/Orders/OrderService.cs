@@ -91,6 +91,7 @@ public sealed class OrderService(
     SqlConnectionFactory connections,
     InvoiceService invoiceService,
     CargoService cargoService,
+    DAL.Messaging.IntegrationRepository integrationOrders,
     IClock clock)
 {
     public static OrderTotalsResult CalculateTotals(
@@ -130,8 +131,6 @@ public sealed class OrderService(
         return new OrderTotalsResult(decimal.Round(sub, 2), decimal.Round(tax, 2), decimal.Round(disc, 2), decimal.Round(cost, 2), payable, profit);
     }
 
-    // All stored cancellations/returns refund the tax-inclusive amount. Only the net
-    // goods revenue belongs in the profit calculation. Costs and commissions stay booked.
     private static decimal NetRefund(decimal refund, decimal payable, decimal net)
         => refund <= 0 || payable <= 0 ? 0m
             : refund >= payable ? net : decimal.Round(net * refund / payable, 2, MidpointRounding.AwayFromZero);
@@ -342,6 +341,8 @@ public sealed class OrderService(
         return await GetAsync(tenantId, id, ct);
     }
 
+    internal static string InvoiceLock(string orderNumber) => "order-invoice:" + Hashing.Sha256Hex(orderNumber);
+
     public async Task<(OrderView Order, Guid InvoiceId)> CreateInvoiceAsync(Guid tenantId, Guid orderId, bool autoApprove, string actor, CancellationToken ct)
     {
         var order = await GetAsync(tenantId, orderId, ct);
@@ -418,7 +419,11 @@ public sealed class OrderService(
             Notes = string.IsNullOrWhiteSpace(order.Notes) ? [] : [order.Notes],
         };
 
-        var (inv, _) = await invoiceService.CreateDraftAsync(draft, $"order:{order.Id:N}", ct);
+        var key = $"order:{order.Id:N}";
+        await using var orderLock = await connections.AcquireTenantLockAsync(tenantId, InvoiceLock(order.OrderNumber), ct, 15_000);
+        if (await integrationOrders.SimilarInvoiceAsync(tenantId, key, order.OrderNumber, taxId, order.PayableAmount, order.Currency, clock.UtcNow.AddDays(-90), ct) is { } similar)
+            throw new ConflictException("ORDER_POSSIBLY_INVOICED", $"Aynı sipariş numarası, alıcı ve tutarla {similar} faturası var. Mükerrer kesilmemesi için sipariş faturaya çevrilmedi.");
+        var (inv, _) = await invoiceService.CreateDraftAsync(draft, key, ct);
         if (autoApprove)
         {
             await invoiceService.SubmitAsync(inv.Id, ct);

@@ -113,7 +113,6 @@ async function readResponse(response, path, responseType, version, tenant, quiet
       storage.clear();
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
-    // Okunmayan gövde isteği tarayıcıda açık tutar ve bağlantı yuvasını doldurur.
     await response.text().catch(() => null);
     throw new ApiError(401, 'UNAUTHORIZED', 'Oturumunuz sona erdi; lütfen yeniden giriş yapın.');
   }

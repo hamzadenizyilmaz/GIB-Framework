@@ -186,7 +186,6 @@ public sealed class EFaturaPortalService(
         sessions.Save(new EFaturaPortalSession(tenantId, userId, environment, login.UserCode, login.TaxId, login.Title, now, userId, actorName), login.Token);
         await AuditAsync("EFATURA_PORTAL_CONNECTED", tenantId.ToString(), "Success", new { environment, user = MaskCode(login.UserCode), portalTaxId = login.TaxId, connectedBy = userId, connectedAt = now }, null, ct);
 
-        // Immediately sync GİB's live INVOICE PK directory when connecting so taxpayer lookups use real GİB data.
         if (!directory.HasVerifiedSnapshot)
         {
             try
@@ -744,7 +743,6 @@ public sealed class EFaturaPortalService(
         }
         catch (GibPortalException)
         {
-            // Token expired after IIS recycle or GİB idle timeout; retry once with saved DB credentials.
             sessions.Remove(session.TenantId);
             var stored = await credentials.GetAsync(session.TenantId, GibPortalCredentialRepository.ChannelEFatura, ct);
             if (stored is null)

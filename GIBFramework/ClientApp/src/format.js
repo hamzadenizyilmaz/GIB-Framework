@@ -50,6 +50,20 @@ export const fromLocalInput = (value) => {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 };
 
+export const ETTN_STATUS = {
+  LocalDraft: ['GİB’e iletilmedi', 'secondary', false],
+  PortalDraft: ['GİB portal taslağı, imza bekliyor', 'warning', true],
+  Pending: ['GİB onayı bekleniyor', 'info', true],
+  Test: ['Test ortamı, mali değeri yok', 'warning', true],
+  Verified: ['GİB tarafından doğrulandı', 'success', true],
+  Rejected: ['Reddedildi', 'danger', false],
+};
+
+export const ettnInfo = (row) => {
+  const [label, tone, known] = ETTN_STATUS[row?.ettnStatus] || ETTN_STATUS.LocalDraft;
+  return { label, tone, known, verified: row?.ettnStatus === 'Verified', value: known ? row.ettn : null };
+};
+
 export const STATUS = {
   Draft: ['Taslak', 'secondary'],
   Validating: ['Doğrulanıyor', 'info'],
@@ -154,6 +168,16 @@ export const AUDIT_ACTION_LABELS = {
   TOTP_REQUIRED: 'Doğrulama kodu istendi',
   PASSWORD_CHANGE_REQUIRED: 'Parola değişikliği istendi',
   CARGO_SHIPMENT_CREATED: 'Kargo gönderisi oluşturuldu',
+  SIGNING_POLICY_UPDATED: 'İmzalama ayarları değiştirildi',
+  SIGNING_KEY_ASSIGNED: 'Sunucu imza anahtarı atandı',
+  SIGNING_KEY_REMOVED: 'Sunucu imza anahtarı kaldırıldı',
+  SIGNING_KEY_TESTED: 'Sunucu imza anahtarı denendi',
+  SIGNING_DEVICE_REGISTERED: 'İmza cihazı kaydedildi',
+  SIGNING_DEVICE_REVOKED: 'İmza cihazı kaldırıldı',
+  SIGNING_DEVICE_RESTORED: 'İmza cihazına yeniden izin verildi',
+  SIGNING_QUEUE_RETRIED: 'İmza kuyruğu yeniden denendi',
+  INVOICE_BULK_SIGN: 'Toplu imza yapıldı',
+  INVOICE_AUTO_APPROVAL_SKIPPED: 'Otomatik onay atlandı',
   CARGO_SHIPMENT_CONFIRMED: 'Kargo fiyatı onaylandı ve barkod üretildi',
   CARGO_SHIPMENT_CANCELLED: 'Kargo gönderisi iptal edildi',
   CARGO_TRACKING_SYNCED: 'Kargo takibi senkronize edildi',

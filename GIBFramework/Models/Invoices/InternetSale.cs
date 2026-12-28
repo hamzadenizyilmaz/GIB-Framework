@@ -2,12 +2,10 @@ using System.Globalization;
 
 namespace GIBFramework.Models.Invoices;
 
-/// <summary>İnternet satışında faturada ve e-Arşiv raporunun internetSatisBilgi alanında zorunlu olan bilgiler.</summary>
 public sealed class InternetSale
 {
     public const string OtherPayment = "DIGER";
 
-    /// <summary>Resmî eArsiv.xsd odemeTip değerleri; anahtarlar API'de kullanılan sade adlardır.</summary>
     public static IReadOnlyDictionary<string, (string Official, string Label)> PaymentMethods { get; } =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
@@ -22,7 +20,6 @@ public sealed class InternetSale
 
     public string? PaymentMethod { get; set; }
 
-    /// <summary>Ödeme yöntemi "Diğer" ise açıklaması.</summary>
     public string? PaymentDescription { get; set; }
 
     public string? PaymentAgent { get; set; }
@@ -38,7 +35,6 @@ public sealed class InternetSale
     [System.Text.Json.Serialization.JsonIgnore]
     public string OfficialPaymentMethod => PaymentMethods[PaymentMethod!].Official + (PaymentMethod == OtherPayment ? PaymentDescription!.Trim() : string.Empty);
 
-    /// <summary>Resmî şema ve Schematron koşulları; boş liste bilgilerin rapora yazılabileceğini gösterir.</summary>
     public IReadOnlyList<string> Problems()
     {
         var problems = new List<string>();
@@ -53,7 +49,6 @@ public sealed class InternetSale
         return problems;
     }
 
-    /// <summary>Faturanın üzerinde gösterilecek satırlar.</summary>
     public IEnumerable<string> Notes()
     {
         static string Date(DateOnly value) => value.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);

@@ -28,12 +28,12 @@ public sealed class EFaturaPortalSessionStore(IMemoryCache cache, IDataProtectio
         });
     }
 
-    public (EFaturaPortalSession Session, string Token)? Get(Guid tenantId, string? userId = null) =>
+    public (EFaturaPortalSession Session, string Token)? Get(Guid tenantId) =>
         cache.TryGetValue<Entry>(Key(tenantId), out var entry) && entry is not null
             ? (entry.Session, _protector.Unprotect(entry.ProtectedToken))
             : null;
 
-    public void Remove(Guid tenantId, string? userId = null) => cache.Remove(Key(tenantId));
+    public void Remove(Guid tenantId) => cache.Remove(Key(tenantId));
 
     private static string Key(Guid tenantId) => $"efaturaportal:{tenantId:N}";
 

@@ -381,9 +381,3 @@ export function DocTypeBadge({ type }) {
   const color = { EFatura: 'primary', EArsiv: 'info', PaperInvoice: 'secondary', Undetermined: 'danger' }[type] || 'secondary';
   return <span className={`badge rounded-pill text-bg-${color}`}>{DOC_TYPES[type] || type}</span>;
 }
-
-export function SeverityBadge({ severity }) {
-  const color = { Error: 'danger', Warning: 'warning', Info: 'info' }[severity] || 'secondary';
-  const label = { Error: 'Hata', Warning: 'Uyarı', Info: 'Bilgi' }[severity] || severity;
-  return <span className={`badge text-bg-${color}`}>{label}</span>;
-}

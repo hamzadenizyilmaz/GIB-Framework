@@ -283,7 +283,8 @@ public sealed class TrendyolClient(IHttpClientFactory httpFactory, MarketplaceOp
         var orderNumber = Str(p, "orderNumber") ?? id;
         decimal? total = Has(p, "packageTotalPrice") ? Dec(p, "packageTotalPrice") : null;
         return new InboundOrder(id, orderNumber, Str(p, "currencyCode") ?? "TRY", true, customer, lines,
-            [$"Trendyol sipariş no: {orderNumber}", $"Trendyol paket no: {id}"], total);
+            [$"Trendyol sipariş no: {orderNumber}", $"Trendyol paket no: {id}"], total,
+            PaymentVerified: (Str(p, "status") ?? Str(p, "shipmentPackageStatus")) is { } state && !state.Equals("Awaiting", StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<string> SendInvoiceLinkAsync(Integration integration, IReadOnlyDictionary<string, string> secrets, MarketplaceInvoiceLink link, CancellationToken ct)
@@ -426,7 +427,7 @@ public sealed class HepsiburadaClient(IHttpClientFactory httpFactory, Marketplac
         }).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (currencies.Length > 1) throw new MarketplaceException("Siparişte birden fazla para birimi var.");
         var currency = currencies.FirstOrDefault()?.ToUpperInvariant() ?? "TRY";
-        return new InboundOrder(packageNumber, orderNumber, currency, true, customer, mapped, [$"Hepsiburada sipariş no: {orderNumber}", $"Hepsiburada paket no: {packageNumber}"]);
+        return new InboundOrder(packageNumber, orderNumber, currency, true, customer, mapped, [$"Hepsiburada sipariş no: {orderNumber}", $"Hepsiburada paket no: {packageNumber}"], PaymentVerified: true);
     }
 
     public async Task<string> SendInvoiceLinkAsync(Integration integration, IReadOnlyDictionary<string, string> secrets, MarketplaceInvoiceLink link, CancellationToken ct)
@@ -538,7 +539,7 @@ public sealed class N11Client(IHttpClientFactory httpFactory, MarketplaceOptions
             return new InboundLine(Str(l, "productName") ?? "Ürün", qty, price, Rate(l, integration, "vatRate"), discount, null);
         }).ToList();
         var externalId = id ?? orderNumber!;
-        return new InboundOrder(externalId, orderNumber ?? externalId, Str(p, "currencyCode", "currency") ?? "TRY", true, customer, lines, [$"n11 sipariş no: {orderNumber ?? externalId}", $"n11 paket no: {externalId}"]);
+        return new InboundOrder(externalId, orderNumber ?? externalId, Str(p, "currencyCode", "currency") ?? "TRY", true, customer, lines, [$"n11 sipariş no: {orderNumber ?? externalId}", $"n11 paket no: {externalId}"], PaymentVerified: true);
     }
 
     public async Task<string> SendInvoiceLinkAsync(Integration integration, IReadOnlyDictionary<string, string> secrets, MarketplaceInvoiceLink link, CancellationToken ct)

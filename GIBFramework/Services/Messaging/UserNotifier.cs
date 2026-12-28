@@ -82,9 +82,18 @@ public sealed class MessagingWorker(IServiceScopeFactory scopes, MessagingOption
 
     protected override async Task RunOnceAsync(IServiceProvider services, CancellationToken ct)
     {
-        await services.GetRequiredService<EventRouter>().ProcessPendingAsync(ct);
-        await services.GetRequiredService<MessageDeliveryService>().SendDueAsync(ct);
-        await services.GetRequiredService<IntegrationService>().SendDueAsync(ct);
-        await services.GetRequiredService<IntegrationService>().SyncDueAsync(ct);
+        var maintenance = services.GetRequiredService<GIBFramework.Infrastructure.Background.MaintenanceGate>();
+        Func<CancellationToken, Task>[] steps =
+        [
+            token => services.GetRequiredService<EventRouter>().ProcessPendingAsync(token),
+            token => services.GetRequiredService<MessageDeliveryService>().SendDueAsync(token),
+            token => services.GetRequiredService<IntegrationService>().SendDueAsync(token),
+            token => services.GetRequiredService<IntegrationService>().SyncDueAsync(token),
+        ];
+        foreach (var step in steps)
+        {
+            if (maintenance.IsClosed) return;
+            await step(ct);
+        }
     }
 }

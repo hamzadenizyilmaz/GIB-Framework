@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using GIBFramework.Infrastructure.Signing;
 
 namespace GIBFramework.Services.Signing;
 
@@ -21,6 +22,7 @@ public sealed record DiscoveredCertificateDto(
     string SerialNumber,
     string? OwnerTaxId,
     string Category,
+    string Algorithm,
     DateTimeOffset ValidFrom,
     DateTimeOffset ValidTo,
     bool HasPrivateKey,
@@ -58,10 +60,12 @@ public sealed record LocalBridgeCertificateRegistration(
     string SerialNumber,
     string? OwnerTaxId,
     DateTimeOffset ValidFrom,
-    DateTimeOffset ValidTo);
+    DateTimeOffset ValidTo,
+    byte[]? Certificate = null);
 
 public sealed class WebSigningSessionStore(IClock clock) : IDisposable
 {
+    private readonly WindowsSigningProvider windows = new();
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(30);
 
     private sealed class Entry : IDisposable
@@ -84,6 +88,7 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
         public DateTimeOffset? LastVerifiedAt { get; set; }
         public DateTimeOffset LastUsedAt { get; set; }
         public X509Certificate2? InMemoryCertificate { get; init; }
+        public byte[]? BridgeCertificate { get; init; }
 
         public void Dispose() => InMemoryCertificate?.Dispose();
     }
@@ -142,45 +147,31 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
         return true;
     }
 
-    public bool TryResolveActiveCertificate(Guid tenantId, string userId, out SigningMode mode, out X509Certificate2? certificate, out bool isLocalBridge)
+    public bool TryOpen(Guid tenantId, string userId, out SigningCredential credential)
     {
-        mode = SigningMode.WindowsStore;
-        certificate = null;
-        isLocalBridge = false;
-        var entry = TryGetActive(tenantId, userId);
-        if (entry is null)
-        {
-            return false;
-        }
-
+        credential = null!;
+        if (TryGetActive(tenantId, userId) is not { } entry) return false;
         entry.LastUsedAt = clock.UtcNow;
-        if (entry.Source == WebSigningSource.LocalBridge)
-        {
-            isLocalBridge = true;
-            return true;
-        }
-
-        mode = ResolveSigningMode(entry.Source);
-        if (entry.Source is WebSigningSource.PfxSession or WebSigningSource.DevSelfSigned)
-        {
-            if (entry.InMemoryCertificate is null)
-            {
-                return false;
-            }
-
-            certificate = entry.InMemoryCertificate;
-            return true;
-        }
-
-        // WindowsStore: re-open from store on demand so USB token state is always current.
-        certificate = Infrastructure.Signing.WindowsStoreCertificateProvider.Find(new SigningOptions
-        {
-            Mode = SigningMode.WindowsStore,
-            StoreLocation = entry.StoreLocation ?? nameof(StoreLocation.CurrentUser),
-            Thumbprint = entry.Thumbprint,
-        });
+        credential = Open(entry);
         return true;
     }
+
+    public bool TryGetPublicCertificate(Guid tenantId, string userId, out X509Certificate2 certificate)
+    {
+        certificate = null!;
+        if (TryGetActive(tenantId, userId) is not { Source: WebSigningSource.LocalBridge, BridgeCertificate: { } raw }) return false;
+        certificate = X509CertificateLoader.LoadCertificate(raw);
+        return true;
+    }
+
+    private SigningCredential Open(Entry entry) => entry.Source switch
+    {
+        WebSigningSource.LocalBridge => throw new DomainException(
+            "SIGN_USE_LOCAL_BRIDGE",
+            "Aktif E-İmza / Mali Mühür bağlantınız kendi bilgisayarınızdaki köprü üzerindedir. İmzalama köprü üzerinden gerçekleştirilir."),
+        WebSigningSource.WindowsStore => windows.Open(new SigningKeyReference(SigningMode.WindowsStore, entry.Thumbprint, entry.StoreLocation ?? nameof(StoreLocation.CurrentUser))),
+        _ => SigningCredential.FromCertificate(entry.InMemoryCertificate ?? throw new DomainException("ESIGN_NOT_CONNECTED", "Sertifika oturumu geçersiz; yeniden bağlanın.")),
+    };
 
     public WebSigningSessionView ConnectWindowsStore(
         Guid tenantId,
@@ -197,17 +188,13 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
         }
 
         var normalizedLoc = string.IsNullOrWhiteSpace(storeLocation) ? nameof(StoreLocation.CurrentUser) : storeLocation.Trim();
-        using var cert = Infrastructure.Signing.WindowsStoreCertificateProvider.Find(new SigningOptions
-        {
-            Mode = SigningMode.WindowsStore,
-            StoreLocation = normalizedLoc,
-            Thumbprint = cleanThumbprint,
-        });
+        using var credential = windows.Open(new SigningKeyReference(SigningMode.WindowsStore, cleanThumbprint, normalizedLoc));
+        var cert = credential.Certificate;
 
         DateTimeOffset? verifiedAt = null;
         if (verifyPrivateKey)
         {
-            VerifyRsaSigning(cert);
+            SigningAlgorithms.Probe(credential);
             verifiedAt = clock.UtcNow;
         }
 
@@ -250,7 +237,7 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
                 throw new DomainException("SIGN_NO_PRIVATE_KEY", "Yüklenen PFX/P12 dosyasında özel anahtar bulunmuyor.");
             }
 
-            VerifyRsaSigning(cert);
+            using (var credential = SigningCredential.FromCertificate(cert)) SigningAlgorithms.Probe(credential);
             var now = clock.UtcNow;
             var entry = BuildEntry(tenantId, userId, WebSigningSource.PfxSession, "Memory", null, cert, cert, now, now);
             Replace(tenantId, userId, entry);
@@ -281,11 +268,34 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
             throw new ValidationFailedException("ESIGN_BRIDGE_URL", "Yerel imza köprüsü yalnızca 127.0.0.1 veya localhost adresinde olabilir.", []);
         }
 
+        if (reg.Certificate is { Length: > 0 } raw)
+        {
+            try
+            {
+                using var certificate = X509CertificateLoader.LoadCertificate(raw);
+                reg = reg with
+                {
+                    Thumbprint = certificate.Thumbprint,
+                    Subject = certificate.Subject,
+                    Issuer = certificate.Issuer,
+                    SerialNumber = certificate.SerialNumber,
+                    OwnerTaxId = XadesSigner.OwnerTaxId(certificate),
+                    ValidFrom = certificate.NotBefore,
+                    ValidTo = certificate.NotAfter,
+                };
+            }
+            catch (CryptographicException)
+            {
+                throw new ValidationFailedException("ESIGN_CERT_INVALID", "Köprüden gelen sertifika okunamadı.", []);
+            }
+        }
+
         var now = clock.UtcNow;
         var entry = new Entry
         {
             TenantId = tenantId,
             UserId = userId,
+            BridgeCertificate = reg.Certificate,
             Source = WebSigningSource.LocalBridge,
             StoreLocation = string.IsNullOrWhiteSpace(reg.StoreLocation) ? "CurrentUser" : reg.StoreLocation.Trim(),
             BridgeUrl = uri.AbsoluteUri.TrimEnd('/'),
@@ -310,7 +320,7 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
     public WebSigningSessionView ConnectDevSelfSigned(Guid tenantId, string userId, string? tenantTaxId)
     {
         var now = clock.UtcNow;
-        var cert = Infrastructure.Signing.DevSelfSignedCertificateProvider.Create(now);
+        var cert = DevelopmentCertificate.Create(now);
         var entry = BuildEntry(tenantId, userId, WebSigningSource.DevSelfSigned, "DevMemory", null, cert, cert, now, now);
         Replace(tenantId, userId, entry);
         return GetStatus(tenantId, userId, tenantTaxId);
@@ -326,26 +336,7 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
             throw new DomainException("SIGN_USE_LOCAL_BRIDGE", "Yerel USB köprüsü testi doğrudan tarayıcı üzerinden yerel köprüye gönderilir.");
         }
 
-        if (entry.Source is WebSigningSource.PfxSession or WebSigningSource.DevSelfSigned)
-        {
-            if (entry.InMemoryCertificate is null)
-            {
-                throw new DomainException("ESIGN_NOT_CONNECTED", "Sertifika oturumu geçersiz; yeniden bağlanın.");
-            }
-
-            VerifyRsaSigning(entry.InMemoryCertificate);
-        }
-        else
-        {
-            using var cert = Infrastructure.Signing.WindowsStoreCertificateProvider.Find(new SigningOptions
-            {
-                Mode = SigningMode.WindowsStore,
-                StoreLocation = entry.StoreLocation ?? nameof(StoreLocation.CurrentUser),
-                Thumbprint = entry.Thumbprint,
-            });
-            VerifyRsaSigning(cert);
-        }
-
+        using (var credential = Open(entry)) SigningAlgorithms.Probe(credential);
         var now = clock.UtcNow;
         entry.LastVerifiedAt = now;
         entry.LastUsedAt = now;
@@ -374,87 +365,38 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
         }
     }
 
-    public IReadOnlyList<DiscoveredCertificateDto> DiscoverWindowsCertificates(string? tenantTaxId)
-    {
-        var list = new List<DiscoveredCertificateDto>();
-        if (!OperatingSystem.IsWindows())
-        {
-            return list;
-        }
-
-        var now = clock.UtcNow;
-        foreach (var location in new[] { StoreLocation.CurrentUser, StoreLocation.LocalMachine })
-        {
-            try
-            {
-                using var store = new X509Store(StoreName.My, location);
-                store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
-                foreach (var cert in store.Certificates)
-                {
-                    using (cert)
-                    {
-                        var ownerTaxId = XadesSigner.OwnerTaxId(cert);
-                        var validFrom = new DateTimeOffset(cert.NotBefore.ToUniversalTime(), TimeSpan.Zero);
-                        var validTo = new DateTimeOffset(cert.NotAfter.ToUniversalTime(), TimeSpan.Zero);
-                        var isValidNow = now >= validFrom && now <= validTo;
-                        var daysLeft = Math.Max(0, (int)Math.Floor((validTo - now).TotalDays));
-                        var category = ClassifyCertificate(cert.Subject, cert.Issuer);
-                        var matchesTenant = !string.IsNullOrWhiteSpace(tenantTaxId)
-                            && string.Equals(ownerTaxId, tenantTaxId, StringComparison.Ordinal);
-
-                        list.Add(new DiscoveredCertificateDto(
-                            Thumbprint: NormalizeThumbprint(cert.Thumbprint),
-                            StoreLocation: location.ToString(),
-                            Subject: cert.Subject,
-                            CommonName: ExtractCommonName(cert.Subject),
-                            Issuer: cert.Issuer,
-                            SerialNumber: cert.SerialNumber ?? string.Empty,
-                            OwnerTaxId: ownerTaxId,
-                            Category: category,
-                            ValidFrom: validFrom,
-                            ValidTo: validTo,
-                            HasPrivateKey: cert.HasPrivateKey,
-                            IsValidNow: isValidNow,
-                            MatchesTenantTaxId: matchesTenant,
-                            DaysLeft: daysLeft));
-                    }
-                }
-            }
-            catch (CryptographicException)
-            {
-                // Store may not exist or lack read access for this account; skip cleanly.
-            }
-        }
-
-        return list
+    public IReadOnlyList<DiscoveredCertificateDto> DiscoverWindowsCertificates(string? tenantTaxId) =>
+    [
+        .. new[] { StoreLocation.CurrentUser, StoreLocation.LocalMachine }
+            .SelectMany(location => windows.List(new SigningKeyReference(SigningMode.WindowsStore, string.Empty, location.ToString())).Select(cert => Describe(cert, location.ToString(), tenantTaxId)))
             .OrderByDescending(c => c.MatchesTenantTaxId)
             .ThenByDescending(c => c.HasPrivateKey && c.IsValidNow)
             .ThenByDescending(c => c.Category is "Mali Mühür" or "E-İmza (NES)")
-            .ThenByDescending(c => c.ValidTo)
-            .ToArray();
-    }
+            .ThenByDescending(c => c.ValidTo),
+    ];
 
-    internal static void VerifyRsaSigning(X509Certificate2 cert)
+    public DiscoveredCertificateDto Describe(X509Certificate2 certificate, string location, string? tenantTaxId, bool? hasPrivateKey = null)
     {
-        using var rsa = cert.GetRSAPrivateKey()
-            ?? throw new DomainException("SIGN_NO_PRIVATE_KEY", "Sertifikanın RSA özel anahtarına erişilemedi (USB token takılı mı, PIN doğru mu?).");
+        ArgumentNullException.ThrowIfNull(certificate);
+        using (certificate)
+        {
+            var now = clock.UtcNow;
+            var owner = XadesSigner.OwnerTaxId(certificate);
+            var validFrom = new DateTimeOffset(certificate.NotBefore.ToUniversalTime(), TimeSpan.Zero);
+            var validTo = new DateTimeOffset(certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero);
+            string algorithm;
+            try
+            {
+                algorithm = SigningAlgorithms.Describe(certificate);
+            }
+            catch (Exception ex) when (ex is DomainException or CryptographicException)
+            {
+                algorithm = "Desteklenmiyor";
+            }
 
-        var challenge = RandomNumberGenerator.GetBytes(32);
-        byte[] signature;
-        try
-        {
-            signature = rsa.SignData(challenge, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        }
-        catch (CryptographicException ex)
-        {
-            throw new DomainException("SIGN_TOKEN_ERROR", "Akıllı kart / E-İmza imzalama doğrulaması başarısız (PIN iptal edilmiş veya kart çıkarılmış olabilir): " + ex.Message);
-        }
-
-        using var pub = cert.GetRSAPublicKey()
-            ?? throw new DomainException("SIGN_NO_PUBLIC_KEY", "Sertifikanın genel anahtarı okunamadı.");
-        if (!pub.VerifyData(challenge, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
-        {
-            throw new DomainException("SIGN_VERIFY_FAILED", "Üretilen test imzası sertifika genel anahtarıyla doğrulanamadı.");
+            return new DiscoveredCertificateDto(NormalizeThumbprint(certificate.Thumbprint), location, certificate.Subject, ExtractCommonName(certificate.Subject), certificate.Issuer, certificate.SerialNumber ?? string.Empty,
+                owner, ClassifyCertificate(certificate.Subject, certificate.Issuer), algorithm, validFrom, validTo, hasPrivateKey ?? certificate.HasPrivateKey, now >= validFrom && now <= validTo,
+                !string.IsNullOrWhiteSpace(tenantTaxId) && owner == tenantTaxId, Math.Max(0, (int)Math.Floor((validTo - now).TotalDays)));
         }
     }
 

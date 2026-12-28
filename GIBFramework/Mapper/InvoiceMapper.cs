@@ -114,6 +114,7 @@ public static class InvoiceMapper
         {
             Id = invoice.Id,
             Ettn = invoice.Uuid,
+            EttnStatus = Ettn.StatusOf(invoice),
             DocumentNumber = invoice.DocumentNumber,
             DraftNumber = invoice.DraftNumber,
             Status = invoice.Status,

@@ -8,12 +8,10 @@ public sealed record EArchiveCancellation(Invoice Invoice, DateOnly Date);
 
 public sealed record EArchiveObjection(Invoice Invoice, InvoiceAction Action);
 
-/// <summary>Resmî eArsiv.xsd (paket v1.21) sırasına göre imzasız eArsivRaporu belgesini üretir.</summary>
 public static class EArchiveReportWriter
 {
     public static readonly XNamespace Ns = "http://earsiv.efatura.gov.tr";
 
-    /// <summary>vergiKodu 0015: Katma Değer Vergisi.</summary>
     private const string VatCode = "0015";
 
     public static XmlDocument Write(EArchiveReport report, IReadOnlyList<Invoice> invoices, IReadOnlyList<EArchiveCancellation> cancellations,

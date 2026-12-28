@@ -132,3 +132,13 @@ export function LocationPicker({ value, onChange, required = true }) {
     </div>
   );
 }
+
+export function Switch({ id, label, hint, checked, onChange }) {
+  return (
+    <div className="form-check form-switch">
+      <input className="form-check-input" type="checkbox" role="switch" id={id} checked={Boolean(checked)} onChange={(e) => onChange(e.target.checked)} />
+      <label className="form-check-label fw-medium" htmlFor={id}>{label}</label>
+      {hint && <div className="small text-body-secondary">{hint}</div>}
+    </div>
+  );
+}

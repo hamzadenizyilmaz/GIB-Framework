@@ -83,10 +83,6 @@ public sealed class GibDirectProvider(GibDirectSoapClient soapClient, ProviderOp
 
     public string Name => "GibDirect";
 
-    /// <summary>
-    /// Resmî doğrudan entegrasyonda mükellef listesi tek tek sorgulanmaz; imzalı kullanıcı listesi dosyası
-    /// (EFatura:DirectoryPath) EFaturaDirectory tarafından yüklenir.
-    /// </summary>
     public Task<TaxpayerLookupResult> LookupTaxpayerAsync(string taxId, CancellationToken cancellationToken) =>
         throw new ForbiddenOperationException("PROVIDER_OPERATION_UNSUPPORTED",
             "GİB doğrudan entegrasyon servisinde tekil mükellef sorgusu yoktur; güncel GİB kullanıcı listesini yükleyin.");
@@ -190,7 +186,6 @@ public sealed class ProviderRegistry
     }
 
     public IEDocumentProvider Active { get; }
-    /// <summary>Uygulamanın kendisi imzalayıp gönderebiliyor mu? Değilse belge resmî portalda düzenlenip imzalı XML'i içe aktarılır.</summary>
     public bool IntegratorAvailable => Active is not GibDirectProvider || _options.GibDirectEnabled;
 
     public void RequireIntegrator(EDocumentType? documentType = null)

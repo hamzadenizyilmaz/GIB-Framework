@@ -22,7 +22,7 @@ Gelir İdaresi Başkanlığı e-Fatura ve e-Arşiv süreçleri için çok amaçl
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
 ![SQL Server](https://img.shields.io/badge/SQL%20Server-2019%2B-CC2927?logo=microsoftsqlserver&logoColor=white)
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.5.1-0778E6)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.5.5-0778E6)
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/hamzadenizyilmaz/gib-framework)
 
 [Proje sitesi](https://framework.hamzadenizyilmaz.com.tr) &nbsp;|&nbsp;
@@ -49,6 +49,9 @@ Gelir İdaresi Başkanlığı e-Fatura ve e-Arşiv süreçleri için çok amaçl
 
 1. [Genel bakış](#genel-bakış)
 2. [Özellikler](#özellikler)
+   - [E-imza ve mali mühür](#e-imza-ve-mali-mühür)
+   - [Otomatik faturalama](#otomatik-faturalama)
+   - [Ekran görüntüleri](#ekran-görüntüleri)
 3. [Mimari](#mimari)
 4. [Teknoloji yığını](#teknoloji-yığını)
 5. [Kurulum](#kurulum)
@@ -69,6 +72,13 @@ GIB Framework; fatura hazırlama, kural doğrulama, onay, mali mühürle imzalam
 uygulamada toplar. Her firma kendi verisine SQL Server Row-Level Security ile izole edilmiş olarak erişir. Pazaryerleri,
 e-ticaret altyapıları ve hosting faturalama sistemlerinden gelen siparişler otomatik olarak faturaya dönüştürülür; düzenlenen
 fatura müşteriye e-posta ve SMS ile, kaynak platforma ise PDF bağlantısı olarak geri bildirilir.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/baslik-koyu.svg">
+  <img src="assets/readme/baslik-acik.svg" alt="Faturanın taslaktan doğrulama, onay, imza, GİB, arşiv ve müşteriye uzanan yolu" width="100%">
+</picture>
+
+<img src="assets/readme/tanitim.gif" alt="Panelde fatura işlemleri" width="100%">
 
 ## Özellikler
 
@@ -112,6 +122,62 @@ fatura müşteriye e-posta ve SMS ile, kaynak platforma ise PDF bağlantısı ol
 | IP Erişimi ve Kalkan | Firma ve platform kapsamlarında normalleştirilmiş IP/CIDR izin-engel listeleri, kendi IP'sini kilitleme koruması, Güvenlik Kalkanı ve salt yerel modda `/f/...` müşteri fatura istisnası |
 | Panel | React 19 ve Bootstrap 5; açık ve koyu tema, vurgu rengi ve yoğunluk seçenekleri, mobil uyumlu arayüz |
 | Denetim | Kullanıcı, rol, işlem, tarih ve sonuç filtreli hash zincirli kayıtlar ve belge bütünlük denetimi |
+
+### E-imza ve mali mühür
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/imza-koyu.svg">
+  <img src="assets/readme/imza-acik.svg" alt="Onaylanan fatura USB kartla veya sunucudaki anahtarla imzalanır, sonra GİB'e gönderilir" width="100%">
+</picture>
+
+| Alan | Kapsam |
+|---|---|
+| USB mali mühür ve e-imza | Kart takılı bilgisayardan, PIN onayıyla tekli veya toplu imza. Kart yokken faturalar kuyrukta bekler. |
+| Sunucu ve HSM | Windows sertifika deposu, KSP veya PKCS#11 ile bilgisayar kapalıyken imza. Platform yöneticisinin ve firmanın ayrı onayı gerekir. |
+| Anahtarlar | RSA 2048 bit ve üzeri; EC P-256, P-384, P-521 |
+| Sertifika denetimi | Süre, güven zinciri, OCSP/CRL ve VKN/TCKN eşleşmesi. Süre bitmeden e-posta veya SMS uyarısı. |
+
+Gerçek mali mühür, HSM ve canlı GİB ortamında henüz denenmedi. Kurulum, güvenlik kuralları ve bilinen sınırlar: [docs/e-imza.md](docs/e-imza.md)
+
+### Otomatik faturalama
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/otomatik-koyu.svg">
+  <img src="assets/readme/otomatik-acik.svg" alt="Ödemesi alınan sipariş denetim, onay ve imzadan geçip GİB'e ve müşteriye iletilir" width="100%">
+</picture>
+
+Bu özellik kapalı gelir. Açıldığında yalnız ödemesi alınan, vergi hesabı uyuşan, mükellef sorgusu geçen ve firmanın üst sınırını aşmayan siparişler kendiliğinden onaylanır. Olası mükerrer siparişler elle onay bekler. Ayrıntılar: [e-imza kılavuzu](docs/e-imza.md#otomatik-faturalama)
+
+### Ekran görüntüleri
+
+Görüntülerdeki firmalar, kişiler ve tutarlar örnektir.
+
+<table>
+  <tr>
+    <td width="50%"><img src="assets/readme/panel.png" alt="Genel bakış"><br><b>Genel bakış</b></td>
+    <td width="50%"><img src="assets/readme/panel-koyu.png" alt="Koyu tema"><br><b>Koyu tema</b></td>
+  </tr>
+  <tr>
+    <td><img src="assets/readme/faturalar.png" alt="Fatura listesi"><br><b>Fatura listesi</b></td>
+    <td><img src="assets/readme/fatura.png" alt="Fatura ayrıntısı"><br><b>Fatura ayrıntısı</b></td>
+  </tr>
+  <tr>
+    <td><img src="assets/readme/siparisler.png" alt="Sipariş yönetimi"><br><b>Sipariş yönetimi</b></td>
+    <td><img src="assets/readme/entegrasyonlar.png" alt="Entegrasyonlar"><br><b>Entegrasyonlar</b></td>
+  </tr>
+  <tr>
+    <td><img src="assets/readme/imza-merkezi.png" alt="E-İmza ve Mali Mühür Merkezi"><br><b>E-İmza ve Mali Mühür Merkezi</b></td>
+    <td><img src="assets/readme/imza-cihazlar.png" alt="İmza cihazları"><br><b>İmza cihazları</b></td>
+  </tr>
+  <tr>
+    <td><img src="assets/readme/imza-kuyrugu.png" alt="Bekleyen imzalar ve toplu imza"><br><b>Bekleyen imzalar ve toplu imza</b></td>
+    <td><img src="assets/readme/imza-gecmisi.png" alt="İmzalama geçmişi"><br><b>İmzalama geçmişi</b></td>
+  </tr>
+  <tr>
+    <td><img src="assets/readme/imza-ayarlari.png" alt="İmzalama ve otomatik faturalama ayarları"><br><b>İmzalama ve otomatik faturalama ayarları</b></td>
+    <td><img src="assets/readme/raporlar.png" alt="Raporlar"><br><b>Raporlar</b></td>
+  </tr>
+</table>
 
 ## Mimari
 
@@ -339,6 +405,11 @@ curl -H "X-Api-Key: gfk_..." "https://framework.hamzadenizyilmaz.com.tr/v3/api/i
 | Sırların korunması | SMTP, Netgsm ve entegrasyon sırları Data Protection ile şifreli; anahtarlar sunucuda makine kapsamında korunur |
 | Webhook | HMAC-SHA256 imza, zaman damgası, istek boyutu ve hız sınırı; canlı ortamda iç ağ adreslerine gönderim engellenir |
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/firma-koyu.svg">
+  <img src="assets/readme/firma-acik.svg" alt="Her firma yalnızca kendi kayıtlarını görür" width="100%">
+</picture>
+
 Güvenlik açığı bildirimi için [SECURITY.md](SECURITY.md) dosyasına bakın.
 
 ## Canlı ortama alma
@@ -363,13 +434,13 @@ dotnet publish GIBFramework/GIBFramework.csproj -c Release -r win-x64 --self-con
 
 IIS/Plesk uygulama havuzuna .NET 10 Hosting Bundle ile gelen ASP.NET Core Module V2 gerekir. Uygulama havuzunda `ASPNETCORE_ENVIRONMENT=Production` tanımlayın ve gizli değerleri dağıtım ortamından verin. Üretim ayarlarını tamamladıktan sonra HTTPS üzerinden `/health` ve `/health/ready` uçlarını doğrulayın. Sistem ekranı hazırlık nedenini ve denetim süresini gösterir.
 
-Bu güncelleme SQL şema 11 ile sınandı. Uygulama sürüm 11 arar; eski şemada açılmaz ve yükseltme betiğini gösterir. Mevcut kurulumlarda mesaj şablonları için güncel yükseltme betiğini de uygulayın. Panel HTTPS üzerinden HttpOnly oturum çerezi kullanır. API anahtarıyla çalışan istemciler `/v3/api/auth/permissions` ve atanmış makine işlemlerini kullanabilir. Hesap, fatura onayı, imza ve portal işlemleri için kullanıcı oturumu gerekir. Portal kayıtlarının dış bağlantıları doğrulanmış düzenleme kanıtı gerektirir. IIS ve ters proxy erişim günlüklerinde `/f/` yollarındaki bağlantı belirteçlerini ve hassas sorgu dizelerini kaydetmeyin.
+Bu güncelleme SQL şema 12 ile sınandı. Uygulama sürüm 12 arar; eski şemada açılmaz ve yükseltme betiğini gösterir. Mevcut kurulumlarda mesaj şablonları için güncel yükseltme betiğini de uygulayın. Panel HTTPS üzerinden HttpOnly oturum çerezi kullanır. API anahtarıyla çalışan istemciler `/v3/api/auth/permissions` ve atanmış makine işlemlerini kullanabilir. Hesap, fatura onayı, imza ve portal işlemleri için kullanıcı oturumu gerekir. Portal kayıtlarının dış bağlantıları doğrulanmış düzenleme kanıtı gerektirir. IIS ve ters proxy erişim günlüklerinde `/f/` yollarındaki bağlantı belirteçlerini ve hassas sorgu dizelerini kaydetmeyin.
 
-Mevcut kurulumun yedeğini alıp ayrı bir kopyada `database/GIBFramework-Update-v7.5.0.sql` betiğini sınayın. Son şema sürümü 11 ve `dbo.TenantIsolation` politikası etkin olmalıdır. Temiz kurulumda `/install`, ilk firmayı, platform yöneticisini ve firma sahibini oluşturur. Kurulum adresi işlem tamamlanınca kapanır. [Kurulum adımları](install.md#tarayıcıdan-ilk-yönetici-kurulumu)
+Mevcut kurulumun yedeğini alıp ayrı bir kopyada `database/GIBFramework-Update-v7.5.5.sql` betiğini sınayın. Son şema sürümü 12 ve `dbo.TenantIsolation` politikası etkin olmalıdır. Temiz kurulumda `/install`, ilk firmayı, platform yöneticisini ve firma sahibini oluşturur. Kurulum adresi işlem tamamlanınca kapanır. [Kurulum adımları](install.md#tarayıcıdan-ilk-yönetici-kurulumu)
 
 ### Yapılandırma
 
-Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde bölüm ayırıcı olarak çift alt çizgi kullanın. SQL için güvenilir TLS sertifikası, uygulama havuzu kimliği ve güncel şema 11 gerekir. Kanıt ve Data Protection dizinlerine yalnızca uygulama havuzu kimliği ve yetkili operatörler erişebilmelidir.
+Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde bölüm ayırıcı olarak çift alt çizgi kullanın. SQL için güvenilir TLS sertifikası, uygulama havuzu kimliği ve güncel şema 12 gerekir. Kanıt ve Data Protection dizinlerine yalnızca uygulama havuzu kimliği ve yetkili operatörler erişebilmelidir.
 
 | Anahtar | Açıklama |
 |---|---|
@@ -380,7 +451,7 @@ Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde 
 | `Bootstrap:AdminPassword` | İlk platform yöneticisi şifresi |
 | `Compliance:SeedPath` | Mevzuat kaynağı, yürürlükteki onaylı belge yönlendirme kuralları ve vergi kataloğu dizini |
 | `App:PublicUrl` | E-posta, paylaşım ve pazaryeri bağlantılarında kullanılan genel adres |
-| `Signing:Mode`, `Signing:TrustedRootSha256` | `WindowsStore` ve Windows güven deposundaki GİB zinciri köklerinin SHA-256 parmak izleri. İptal doğrulaması için güncel CRL/OCSP verisi gerekir. |
+| `Signing:Mode`, `Signing:Modules` | `WindowsStore`; HSM modülleri `Signing:Modules` altında tanımlanır ve firmaya panelden atanır. Kamu SM kökleri uygulamayla gelir. Ayrıntı: [e-imza kılavuzu](docs/e-imza.md) |
 | `Providers:Active`, `Providers:GibDirectEnabled`, `Providers:GibDirectEnvironment` | GİB doğrudan entegrasyon için `GibDirect`, `true` ve `Production`. GİB onayı alınmadan açmayın. |
 | `Providers:PortalOnly` | `true` ise belge gönderimi kapalıdır; yalnız portalda düzenlenen belgeler içe aktarılır. |
 | `Ubl:RequireSchemaValidation`, `Ubl:SchemaVersion`, `Ubl:SchemaDirectory`, `Ubl:SchemaSha256` | Onaylı UBL-TR XSD paketi. Dizin özetinde her satır `göreli/yol.xsd:SHA256` biçimindedir. Yollar ordinal sıralanır, özetler büyük harftir, satırlar LF ile birleştirilir ve UTF-8 metne SHA-256 uygulanır. |
@@ -390,23 +461,43 @@ Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde 
 | `OutboundNetwork:WebhookHosts`, `OutboundNetwork:SmtpHosts` | Firma tarafından seçilebilecek tam hedef adlarının başlangıç değerleri. Platform yöneticisi listeleri **Ayarlar › Güvenlik › Dış bağlantı izinleri** sayfasından düzenler; kaydedilen liste `App_Data/outbound-network.json` dosyasında tutulur ve yapılandırmanın yerine geçer. |
 | `Messaging:Smtp`, `Messaging:Sms` | Platform geneli varsayılan SMTP ve Netgsm ayarları |
 | `Swagger:Enabled` | API dokümantasyonunun canlı ortamda yayınlanması |
+| `Updates:Enabled`, `Updates:WorkRoot`, `Updates:TrustedKeys` | GitHub sürüm denetimi, yardımcı uygulamayla ortak dizin (web kökünün dışında) ve ek açık yayın anahtarları. Ayrıntılar [güncelleme kılavuzunda](docs/guncelleme.md). |
+
+## Güncelleme
+
+Sunucu yeni sürümleri [GitHub Releases](https://github.com/hamzadenizyilmaz/GIB-Framework/releases) üzerinden denetler. Platform yöneticisi **Ayarlar › Sistem durumu** ekranında paketi indirip doğrular ve hemen ya da bakım saatinde kurar. Program dosyaları ve veritabanı aynı işlemde güncellenir; önce veritabanı yedeği alınır, yeni sürüm hazır olmazsa önceki sürüm geri yüklenir. Kurulumu, uygulamanın web kökü dışındaki kopyasında çalışan `GIBFramework.exe updater` komutu yapar. Yalnız yayın anahtarıyla imzalanmış paketler kabul edilir. Kurulum, Plesk ve kurtarma adımları: [docs/guncelleme.md](docs/guncelleme.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/guncelleme-koyu.svg">
+  <img src="assets/readme/guncelleme-acik.svg" alt="Güncelleme GitHub'dan bulunur, doğrulanır, yedek alınır, kurulur ve denetlenir" width="100%">
+</picture>
+
+<img src="assets/readme/guncelleme.png" alt="Sistem durumu ekranındaki sürüm ve güncelleme kartı" width="100%">
 
 ## Masaüstü uygulaması
 
-Windows Forms istemcisi aynı `/v3/api` sunucusuna bağlanır. `GIBFramework-Desktop-v7.5.1-win-x64.zip` (veya kurulum sihirbazı) yönetici yetkisi ve ayrıca .NET kurulumu istemez.
+Windows Forms istemcisi aynı `/v3/api` sunucusuna bağlanır. `GIBFramework-Desktop-v7.5.5-win-x64.zip` (veya kurulum sihirbazı) yönetici yetkisi ve ayrıca .NET kurulumu istemez. Sunucu güncellemesi masaüstü uygulamasını güncellemez.
 
-- Kurulum, kaldırma ve sessiz kurulum: [docs/DESKTOP_SETUP_GUIDE.md](docs/DESKTOP_SETUP_GUIDE.md)
-- Kaynaktan geliştirme: [GIBFrameworkDeskop/README_DESKTOP.md](GIBFrameworkDeskop/README_DESKTOP.md)
+- Kaynak kodu bu depoda değildir; `GIBFramework.sln` sunucuyu, paneli, güncelleyiciyi ve testleri masaüstü kaynağı olmadan derler.
 - Hata kodları: [Erorr_Code.md](Erorr_Code.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/kopru-koyu.svg">
+  <img src="assets/readme/kopru-acik.svg" alt="Web paneli imzayı masaüstü köprüsü üzerinden USB karttan alır" width="100%">
+</picture>
+
+USB kartla imza için panelde **Cihazlar > Eşleştir** ile masaüstü uygulamasını bağlayın.
+
+<img src="assets/readme/masaustu.png" alt="Masaüstü uygulamasının genel bakış ekranı" width="100%">
 
 ## Veritabanı
 
 | Dosya | İçerik |
 |---|---|
-| `GIBFramework-Install-v7.5.0.sql` | Boş hedef veritabanı için tam kurulum (tüm tablolar, trigger'lar, RLS, 860 vergi dairesi, seed verileri ve ERP modülleri) |
-| `GIBFramework-Update-v7.5.0.sql` | Mevcut eski sürüm veritabanlarını tek seferde şema 11’e yükselten idempotent güncelleme betiği |
+| `GIBFramework-Install-v7.5.5.sql` | Boş hedef veritabanı için tam kurulum (tüm tablolar, trigger'lar, RLS, 860 vergi dairesi, seed verileri ve ERP modülleri) |
+| `GIBFramework-Update-v7.5.5.sql` | Mevcut eski sürüm veritabanlarını tek seferde şema 12’ye yükselten idempotent güncelleme betiği |
 
-Boş veritabanında doğrudan `database/GIBFramework-Install-v7.5.0.sql` betiğini çalıştırın. Mevcut bir kurulumu güncelliyorsanız `database/GIBFramework-Update-v7.5.0.sql` betiğini çalıştırın (`sqlcmd` ile `-b -f 65001` kullanın). Uygulama başlangıcında şema sürümü doğrulanır.
+Boş veritabanında doğrudan `database/GIBFramework-Install-v7.5.5.sql` betiğini çalıştırın. Mevcut bir kurulumu güncelliyorsanız `database/GIBFramework-Update-v7.5.5.sql` betiğini çalıştırın (`sqlcmd` ile `-b -f 65001` kullanın). Uygulama başlangıcında şema sürümü doğrulanır.
 
 ## Lisans ve iletişim
 

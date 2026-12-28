@@ -12,10 +12,7 @@ namespace GIBFramework.Services.Signing;
 public enum TimestampAuth
 {
     None,
-
-    /// <summary>HTTP Basic; parola açık gitmesin diye yalnız HTTPS adresinde.</summary>
     Basic,
-
     /// <summary>
     /// Kamu SM "identity" başlığı. Biçimi Kamu SM belgelerinde yayımlanmamıştır; açık kaynak istemcilerdeki davranışa göre
     /// yazılmıştır ve gerçek hesapla denenmemiştir.
@@ -23,12 +20,10 @@ public enum TimestampAuth
     KamuSm,
 }
 
-/// <summary>Zaman damgası ayarının dışarı verilen biçimi; parola hiçbir zaman dönmez.</summary>
 public sealed record TimestampSettingsView(string Url, TimestampAuth Auth, string? UserName, bool HasPassword, bool Configured);
 
 public sealed record SaveTimestampSettingsRequest(string? Url, TimestampAuth Auth, string? UserName, string? Password, bool ClearPassword = false);
 
-/// <summary>Zaman damgası hizmetinin sunucu geneli ayarı. Parola, DataProtection ile şifrelenmiş olarak App_Data altında durur.</summary>
 public sealed class TimestampSettingsStore(IHostEnvironment host, IDataProtectionProvider protection)
 {
     private sealed record Stored(string Url, TimestampAuth Auth, string? UserName, string? PasswordProtected);
@@ -62,7 +57,6 @@ public sealed class TimestampSettingsStore(IHostEnvironment host, IDataProtectio
             }
 
             var existing = Load();
-            // Adres veya kullanıcı değişince eski parola yeni hedefe taşınmaz.
             var sameTarget = existing is not null && existing.Auth == request.Auth && existing.UserName == request.UserName?.Trim()
                 && Uri.TryCreate(existing.Url, UriKind.Absolute, out var old) && old.GetLeftPart(UriPartial.Authority) == uri.GetLeftPart(UriPartial.Authority);
             var password = request.Auth == TimestampAuth.None || request.ClearPassword ? null
@@ -108,11 +102,9 @@ public sealed class TimestampSettingsStore(IHostEnvironment host, IDataProtectio
 
 public interface ITimestampService
 {
-    /// <summary>SHA-256 özetini damgalatır; yanıt özet, nonce ve imza bakımından doğrulanmadan dönmez.</summary>
     Task<Rfc3161TimestampToken> StampAsync(byte[] sha256, CancellationToken ct);
 }
 
-/// <summary>RFC 3161 zaman damgası istemcisi.</summary>
 public sealed class TimestampService(IHttpClientFactory http, TimestampSettingsStore settings) : ITimestampService
 {
     public const string HttpClientName = "SignaturePki";

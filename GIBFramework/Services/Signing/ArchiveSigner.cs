@@ -8,10 +8,6 @@ using System.Xml;
 
 namespace GIBFramework.Services.Signing;
 
-/// <summary>
-/// e-Arşiv raporu için XAdES-A imzası (ETSI TS 101 903 v1.4.2): imza, imza zaman damgası, sertifika ve iptal referansları
-/// ile değerleri, bunların zaman damgası ve son olarak arşiv zaman damgası.
-/// </summary>
 public sealed class ArchiveSigner(ISigningCertificateProvider certificates, ITimestampService timestamps, ICertificateEvidenceSource evidence, IClock clock)
 {
     private const string Ds = SignedXml.XmlDsigNamespaceUrl;
@@ -19,21 +15,16 @@ public sealed class ArchiveSigner(ISigningCertificateProvider certificates, ITim
     private const string Xades141 = "http://uri.etsi.org/01903/v1.4.1#";
     private const string C14N = SignedXml.XmlDsigC14NTransformUrl;
 
-    /// <param name="parentName">İmzanın son çocuk olarak ekleneceği öğenin, kökün altındaki yerel adı.</param>
-    /// <param name="precheck">İmzalı belgeyi zaman damgası istenmeden önce denetler; uygun değilse hata fırlatır.</param>
     public async Task<byte[]> SignAsync(XmlDocument document, string parentName, string signatureId, Action<byte[]> precheck, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(precheck);
-        var certificate = certificates.GetSigningCertificate();
-        using var key = certificate.GetRSAPrivateKey()
-            ?? throw new DomainException("SIGN_NO_KEY", "İmza sertifikasının RSA özel anahtarına erişilemiyor.");
-        // Sertifika sorunu, zaman damgası harcanmadan önce ortaya çıkar.
+        using var credential = certificates.GetSigningCredential();
+        var certificate = credential.Certificate;
         var signerEvidence = await evidence.CollectAsync(certificate, [], ct);
 
         var parent = document.DocumentElement!.ChildNodes.OfType<XmlElement>().Single(e => e.LocalName == parentName);
-        XadesSigner.AppendSignature(document, parent, signatureId, certificate, key, clock.TurkeyNow);
-        // Özetler, saklanacak baytların yeniden okunmuş hâli üzerinden alınır; ad alanı bağlamı böylece kesindir.
+        XadesSigner.AppendSignature(document, parent, signatureId, certificate, credential.Key, clock.TurkeyNow);
         document = Reload(document);
         precheck(ToBytes(document));
         var covered = SignedReferences(document);
@@ -74,7 +65,6 @@ public sealed class ArchiveSigner(ISigningCertificateProvider certificates, ITim
             : throw new ValidationFailedException("EARSIV_SIGNATURE_INVALID", "Oluşturulan rapor imzası kendi denetiminden geçmedi.", problems);
     }
 
-    /// <summary>İmza bütünlüğünü ve her zaman damgasının kapsadığı veriyi yeniden hesaplayarak denetler.</summary>
     public static IReadOnlyList<string> Verify(byte[] report)
     {
         var problems = new List<string>();
@@ -125,7 +115,6 @@ public sealed class ArchiveSigner(ISigningCertificateProvider certificates, ITim
 
     private Task<Rfc3161TimestampToken> StampAsync(byte[] data, CancellationToken ct) => timestamps.StampAsync(SHA256.HashData(data), ct);
 
-    /// <summary>SignedInfo'daki referansların özetlenen baytları; DigestValue ile uyuşmayan referans kabul edilmez.</summary>
     private static byte[] SignedReferences(XmlDocument document)
     {
         var output = new MemoryStream();
@@ -266,8 +255,7 @@ public sealed class ArchiveSigner(ISigningCertificateProvider certificates, ITim
     private static XmlElement Part(XmlDocument document, string name) =>
         SignatureOf(document).ChildNodes.OfType<XmlElement>().Single(e => e.LocalName == name && e.NamespaceURI == Ds);
 
-    /// <summary>Öğenin belge içindeki ad alanı bağlamıyla kapsayıcı C14N 1.0 çıktısı.</summary>
-    private static byte[] Canonical(XmlElement element)
+    internal static byte[] Canonical(XmlElement element)
     {
         var isolated = Isolate(element);
         var root = isolated.DocumentElement!;

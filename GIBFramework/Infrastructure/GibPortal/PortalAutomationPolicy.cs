@@ -2,10 +2,6 @@ using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace GIBFramework.Infrastructure.GibPortal;
 
-/// <summary>
-/// GİB e-Arşiv ve e-Fatura portal bağlantısı erişim politikası.
-/// <see cref="GibPortalOptions.Enabled"/> etkin olduğunda test ve (izin verildiyse) canlı GİB portallarına bağlantı açılır.
-/// </summary>
 public sealed class PortalAutomationPolicy(IHostEnvironment environment, GibPortalOptions options)
 {
     public const string Code = "GIB_PORTAL_AUTOMATION_UNSUPPORTED";
@@ -34,7 +30,6 @@ public sealed class PortalAutomationPolicy(IHostEnvironment environment, GibPort
 
 public sealed record OfficialPortalLink(string Name, string Url, string Purpose);
 
-/// <summary>Portal istemcilerinin yalnızca resmî GİB portal alan adlarına istek göndermesini garanti eder.</summary>
 internal sealed class PortalAutomationHandler(PortalAutomationPolicy policy, GibPortalOptions options, Services.Compliance.EFaturaOptions efatura) : DelegatingHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

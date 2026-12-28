@@ -14,11 +14,6 @@ public sealed class SystemClock : IClock
     public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
 }
 
-public sealed class FixedClock(DateTimeOffset utcNow) : IClock
-{
-    public DateTimeOffset UtcNow { get; set; } = utcNow;
-}
-
 public static class TurkeyTime
 {
     public static TimeZoneInfo Zone { get; } = Resolve();

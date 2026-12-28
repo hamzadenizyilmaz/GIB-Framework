@@ -82,10 +82,6 @@ public sealed class ProviderProfileService(
     private const string EFaturaDirect = "GibDirectEFatura";
     private const string EArsivDirect = "GibDirectEArsiv";
 
-    /// <summary>
-    /// Yeni profil açılabilen bağlantılar. Yalnız GİB'in yayımladığı sözleşmelerde bulunan ve bu uygulamada
-    /// uçtan uca çalışan yetenekler "true" yazılır.
-    /// </summary>
     public static IReadOnlyList<ProviderCapabilities> Catalog { get; } =
     [
         new(EFaturaDirect, "DirectIntegration", "SOAP 1.2 + MTOM (EFatura WSDL)", "Ek-3 v1.4",
@@ -111,7 +107,6 @@ public sealed class ProviderProfileService(
             Notes: "Yalnız yerel geliştirme simülatörü. GİB'e bağlanmaz; sonuçları GİB teslimi veya kabulü değildir ve canlı ortamda kullanılamaz."),
     ];
 
-    /// <summary>Katalogda olmayan (eski portal otomasyonu veya özel entegratör) kayıtlar silinmez, yeteneksiz görünür.</summary>
     public static ProviderCapabilities ResolveCapabilities(string provider) =>
         Catalog.FirstOrDefault(c => string.Equals(c.Provider, provider, StringComparison.OrdinalIgnoreCase))
         ?? new(provider, "Unsupported", "-", "-",
@@ -225,7 +220,6 @@ public sealed class ProviderProfileService(
         var (existing, existingSecretProtected) = await LoadInternalAsync(id, ct);
         var endpoint = NormalizeEndpoint(request.Provider, request.Environment, request.EndpointBaseUrl);
 
-        // Host/ortam değişiminde eski sır yeni adrese otomatik taşınmaz (Section 8).
         var hostChanged = !string.Equals(ExtractHost(existing.EndpointBaseUrl), ExtractHost(endpoint), StringComparison.OrdinalIgnoreCase)
             || !string.Equals(existing.Environment, request.Environment, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(existing.Provider, request.Provider, StringComparison.OrdinalIgnoreCase);
@@ -348,7 +342,7 @@ public sealed class ProviderProfileService(
         var now = clock.UtcNow;
 
         bool ok;
-        string? errCode = null;
+        string? errCode;
         string msg;
         string? host = ExtractHost(profile.EndpointBaseUrl);
 
@@ -429,10 +423,6 @@ public sealed class ProviderProfileService(
         return new ProviderProfileTestResult(profile.Id, ok, profile.Provider, profile.Environment, host, errCode, msg, sw.ElapsedMilliseconds, now, caps);
     }
 
-    /// <summary>
-    /// Sonucu henüz kesinleşmemiş belge bu bağlantıyla gönderildiyse profil silinemez, kapatılamaz veya başka ortama
-    /// taşınamaz. Belge kendi bağlantı bilgisini de taşıdığı için ad/etiket gibi değişiklikler serbesttir.
-    /// </summary>
     private static async Task EnsureNotInUseAsync(DbScope scope, Guid tenantId, Guid profileId, CancellationToken ct)
     {
         await using var cmd = scope.Connection.Command("""
@@ -557,7 +547,6 @@ public sealed class ProviderProfileService(
 
         if (string.Equals(provider, EArsivDirect, StringComparison.OrdinalIgnoreCase))
         {
-            // Canlı e-Arşiv adresi GİB başvuru onayında bildirilir; girilene kadar boş kalır.
             return env == GibPortalEnvironment.Production && string.IsNullOrWhiteSpace(rawUrl)
                 ? null
                 : GibDirectSoapClient.ResolveEArsivEndpoint(env, rawUrl);

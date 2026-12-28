@@ -12,10 +12,13 @@ public sealed class WorkerWakeup : IDisposable
 {
     public SemaphoreSlim Dispatcher { get; } = new(0, 1);
     public SemaphoreSlim Messaging { get; } = new(0, 1);
+    public SemaphoreSlim Signing { get; } = new(0, 1);
 
     public void PulseDispatcher() => Pulse(Dispatcher);
 
     public void PulseMessaging() => Pulse(Messaging);
+
+    public void PulseSigning() => Pulse(Signing);
 
     private static void Pulse(SemaphoreSlim signal)
     {
@@ -35,6 +38,7 @@ public sealed class WorkerWakeup : IDisposable
     {
         Dispatcher.Dispose();
         Messaging.Dispose();
+        Signing.Dispose();
     }
 }
 
@@ -60,6 +64,13 @@ public abstract partial class PeriodicWorker(IServiceScopeFactory scopes, ILogge
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
+                using var lease = scope.ServiceProvider.GetRequiredService<MaintenanceGate>().TryEnter();
+                if (lease is null)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                    continue;
+                }
+
                 scope.ServiceProvider.GetRequiredService<RequestTenantContext>().UseSystem();
                 await RunOnceAsync(scope.ServiceProvider, stoppingToken);
             }
@@ -98,11 +109,11 @@ public sealed partial class DispatcherWorker(IServiceScopeFactory scopes, Worker
         var connections = services.GetRequiredService<SqlConnectionFactory>();
         var invoices = services.GetRequiredService<IInvoiceRepository>();
         var service = services.GetRequiredService<InvoiceService>();
+        var maintenance = services.GetRequiredService<MaintenanceGate>();
         var before = clock.UtcNow;
         (DateTimeOffset UpdatedAt, Guid Id)? after = null;
         while (true)
         {
-            // Kuyrukta kalan kayıtlar (ör. bağlantısı eksik firma) sonraki sayfaların ve diğer firmaların gönderimini engellemez.
             IReadOnlyList<(Guid TenantId, Guid Id, DateTimeOffset UpdatedAt)> batch;
             await using (var conn = await connections.OpenSystemAsync(ct))
             {
@@ -111,6 +122,7 @@ public sealed partial class DispatcherWorker(IServiceScopeFactory scopes, Worker
 
             foreach (var (tenantId, id, _) in batch)
             {
+                if (maintenance.IsClosed) return;
                 try
                 {
                     await service.TransmitAsync(tenantId, id, Actor.System, ct);
@@ -133,12 +145,21 @@ public sealed partial class DispatcherWorker(IServiceScopeFactory scopes, Worker
     }
 }
 
+public sealed class SigningWorker(IServiceScopeFactory scopes, SigningOptions options, WorkerWakeup wakeup, ILogger<SigningWorker> logger) : PeriodicWorker(scopes, logger)
+{
+    protected override TimeSpan Interval => TimeSpan.FromSeconds(Math.Max(5, options.QueueIntervalSeconds));
+
+    protected override SemaphoreSlim? WakeupSignal => wakeup.Signing;
+
+    protected override Task RunOnceAsync(IServiceProvider services, CancellationToken ct) =>
+        services.GetRequiredService<Services.Signing.SigningQueueService>().RunAsync(ct);
+}
+
 public sealed partial class ReconciliationWorker(IServiceScopeFactory scopes, WorkerOptions options, IClock clock, ILogger<ReconciliationWorker> logger)
     : PeriodicWorker(scopes, logger)
 {
     private const int BatchSize = 50;
 
-    // Turlar kaldığı yerden sürer: uzun süre sonuçlanmayan en eski kayıtlar yenilerin sorgulanmasını engellemez.
     private (DateTimeOffset UpdatedAt, Guid Id)? _after;
 
     protected override TimeSpan Interval => TimeSpan.FromMinutes(Math.Max(1, options.ReconciliationIntervalMinutes));
@@ -162,8 +183,10 @@ public sealed partial class ReconciliationWorker(IServiceScopeFactory scopes, Wo
         _after = batch.Count < BatchSize ? null : (batch[^1].UpdatedAt, batch[^1].Id);
 
         var service = services.GetRequiredService<InvoiceService>();
+        var maintenance = services.GetRequiredService<MaintenanceGate>();
         foreach (var (tenantId, id, _) in batch)
         {
+            if (maintenance.IsClosed) return;
             try
             {
                 await service.RefreshStatusAsync(tenantId, id, Actor.System, ct);
@@ -243,9 +266,11 @@ public sealed partial class CertificateExpiryMonitor(
 
     public static int DaysLeft(DateTime notAfter, DateTimeOffset now) => (int)Math.Floor((notAfter.ToUniversalTime() - now.UtcDateTime).TotalDays);
 
-    protected override Task RunOnceAsync(IServiceProvider services, CancellationToken ct)
+    protected override async Task RunOnceAsync(IServiceProvider services, CancellationToken ct)
     {
-        var cert = certificates.GetSigningCertificate();
+        await services.GetRequiredService<Services.Signing.SigningDeviceService>().NotifyExpiringAsync(ct);
+        if (options.Mode == SigningMode.WindowsStore && string.IsNullOrWhiteSpace(options.Thumbprint)) return;
+        using var cert = certificates.GetSigningCertificate();
         var days = DaysLeft(cert.NotAfter, clock.UtcNow);
         var threshold = options.ExpiryAlertDays.Where(d => days <= d).DefaultIfEmpty(-1).Min();
         if (days < 0)
@@ -256,8 +281,6 @@ public sealed partial class CertificateExpiryMonitor(
         {
             Log.Expiring(logger, cert.Subject, days, threshold);
         }
-
-        return Task.CompletedTask;
     }
 
     private static partial class Log

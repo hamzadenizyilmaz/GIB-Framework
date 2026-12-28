@@ -33,5 +33,3 @@ export function validateTaxId(value) {
   }
   return 'VKN 10, TCKN 11 haneli olmalıdır.';
 }
-
-export const taxIdKind = (value) => (String(value || '').length === 11 ? 'TCKN' : 'VKN');

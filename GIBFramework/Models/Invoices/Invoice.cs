@@ -12,7 +12,6 @@ public enum InvoiceProfile
 public enum IssuanceChannel
 {
     Integrator,
-
     GibPortal,
 }
 
@@ -112,7 +111,6 @@ public sealed class InvoiceLine
 
     public bool VatIncluded { get; set; }
 
-    // Original gross amounts survive serialization, draft edits and repeated tax calculations.
     public decimal? VatIncludedUnitPrice { get; set; }
     public decimal? VatIncludedDiscount { get; set; }
 
@@ -227,10 +225,8 @@ public sealed class Invoice
 
     public string SendingType { get; set; } = "ELEKTRONIK";
 
-    /// <summary>İnternet satışıysa zorunlu satış, ödeme ve taşıyıcı bilgileri; değilse null.</summary>
     public InternetSale? InternetSale { get; set; }
 
-    /// <summary>Belgenin üzerinde yer alan notlar; internet satış bilgileri kullanıcının notlarına eklenir.</summary>
     [JsonIgnore]
     public IReadOnlyList<string> DocumentNotes => InternetSale is null ? Notes : [.. Notes, .. InternetSale.Notes()];
 
@@ -238,7 +234,6 @@ public sealed class Invoice
 
     public GibPortalEnvironment? PortalEnvironment { get; set; }
 
-    /// <summary>Belgenin GİB'e gönderildiği doğrudan entegrasyon bağlantısı; profil sonradan değişse de durum buradan izlenir.</summary>
     public GibConnection? GibConnection { get; set; }
     public bool PortalEvidenceVerified { get; set; }
     public bool PortalSignatureRequested { get; set; }

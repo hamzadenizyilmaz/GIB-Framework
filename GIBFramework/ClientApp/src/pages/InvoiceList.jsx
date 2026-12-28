@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, download } from '../api.js';
-import { fmtDate, fmtMoney, STATUS } from '../format.js';
+import { ettnInfo, fmtDate, fmtMoney, STATUS } from '../format.js';
 import { useSession } from '../session.jsx';
 import { Card, DocTypeBadge, Empty, ErrorAlert, PageHeader, Spinner, StatusBadge, useLoad, useToast } from '../components/ui.jsx';
 import { TenantRequired } from './settings/SettingsLayout.jsx';
@@ -184,7 +184,10 @@ function InvoiceResults({ initialQuery, initialStatus, initialOutgoingOnly, init
                           <div className="small text-body-secondary font-monospace">{i.customerTaxId}</div>
                         </td>
                         <td className="num" data-label="Ödenecek">{fmtMoney(i.payableAmount, i.currency)}</td>
-                        <td data-label="Durum"><StatusBadge status={i.status} /></td>
+                        <td data-label="Durum">
+                          <StatusBadge status={i.status} />
+                          {ettnInfo(i).known && !ettnInfo(i).verified && <div className="small text-body-secondary">{ettnInfo(i).label}</div>}
+                        </td>
                         <td className="small" data-label="Oluşturan">{i.createdBy}</td>
                         <td className="small text-body-secondary" data-label="Güncelleme">{fmtDate(i.updatedAt)}</td>
                         <td className="text-end">

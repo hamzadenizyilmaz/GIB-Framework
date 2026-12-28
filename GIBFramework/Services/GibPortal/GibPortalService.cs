@@ -163,7 +163,6 @@ public sealed class GibPortalService(
         var now = clock.UtcNow;
         var actorName = httpContextAccessor.HttpContext?.User.Identity?.Name;
 
-        // Aynı firma için önceki bir e-Arşiv bağlantısı varsa kapatılıp DB'den silinir ve yenisi kaydedilir (max 1 kayıt).
         if (sessions.Get(tenantId) is { } previous)
         {
             sessions.Remove(tenantId);
@@ -450,7 +449,7 @@ public sealed class GibPortalService(
             {
                 using var xmlStream = new MemoryStream(xml);
                 var doc = UblInvoiceReader.LoadSecure(xmlStream);
-                signature = signer.Verify(doc, requireTrustedCertificate: session.Environment == GibPortalEnvironment.Production);
+                signature = await signer.VerifyAsync(doc, ct, requireTrustedCertificate: session.Environment == GibPortalEnvironment.Production);
                 ublIssues.AddRange(validator.Validate(doc, requireSignature: true));
                 var summary = UblInvoiceReader.Read(doc);
                 if (!Guid.TryParse(summary.Uuid, out var signedEttn) || signedEttn != invoice.Uuid
@@ -855,7 +854,7 @@ public sealed class GibPortalService(
         }
         catch (GibPortalException ex) when (ex.SessionExpired)
         {
-            sessions.Remove(session.TenantId, session.OwnerUserId);
+            sessions.Remove(session.TenantId);
             throw new ForbiddenOperationException("GIB_PORTAL_SESSION_EXPIRED", "GİB portal oturumu zaman aşımına uğradı; yeniden bağlanın.");
         }
         catch (GibPortalException ex)

@@ -8,10 +8,6 @@ use RuntimeException;
 
 defined('WHMCS') || exit;
 
-/**
- * Bir faturanın gönderilemediğini anlatan hata.
- * pauseQueue=true ise sorun tüm kuyruğu etkiler (adres, imza, sunucu); false ise yalnızca o faturayı.
- */
 final class DeliveryException extends RuntimeException
 {
     public function __construct(
@@ -25,10 +21,6 @@ final class DeliveryException extends RuntimeException
     }
 }
 
-/**
- * GIB Framework panelindeki "WHMCS" entegrasyonunun gelen adresine (POST /v3/api/hooks/{id})
- * X-GibFramework-Signature: sha256=HMAC_SHA256(imza anahtarı, gövde) başlığıyla imzalı JSON gönderir.
- */
 final class WebhookClient
 {
     public const SIGNATURE_HEADER = 'X-GibFramework-Signature';
@@ -63,7 +55,6 @@ final class WebhookClient
         return preg_match(self::URL_PATTERN, rtrim(trim($url), '/')) === 1 && filter_var(rtrim(trim($url), '/'), FILTER_VALIDATE_URL) !== false;
     }
 
-    /** Panelin kök adresi (ör. https://sandbox.example.com). Fatura bağlantıları için kullanılır. */
     public static function panelOrigin(string $url): string
     {
         if (!self::isWebhookUrl($url)) {
@@ -73,9 +64,6 @@ final class WebhookClient
         return 'https://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
     }
 
-    /**
-     * WHMCS "password" alanlarını şifreli saklayabilir. Değer düz gfs_ anahtarı değilse WHMCS decrypt() ile açılır.
-     */
     public static function secret(string $value): string
     {
         $value = trim($value);
@@ -96,13 +84,6 @@ final class WebhookClient
         return 'sha256=' . hash_hmac('sha256', $body, $this->secret);
     }
 
-    /**
-     * Faturayı gönderir. Başarılı yanıt: {ok, created, invoiceId, draftNumber, status, documentType, warning}.
-     */
-    /**
-     * Bağlantı testi: panel imzayı doğrular, "ping" olayını faturalamadan yok sayar (HTTP 200, ignored).
-     * Fatura oluşturmaz.
-     */
     public function ping(): void
     {
         try {
@@ -176,7 +157,6 @@ final class WebhookClient
             throw new DeliveryException('SIGNATURE_REJECTED', true, 600, $message);
         }
         if ($status === 403) {
-            // 403 webhook imzasından gelmez: istek panelin IP erişim listesine veya Cloudflare WAF'ına takılmıştır.
             $code = is_string($data['code'] ?? null) ? $data['code'] : '';
             $reason = match (true) {
                 $code === 'IP_ACCESS_DENIED' => 'PANEL_IP_DENIED',
@@ -241,10 +221,6 @@ final class WebhookClient
         return $data;
     }
 
-    /**
-     * WHMCS sunucusunun internete çıktığı IP. Panel Cloudflare arkasındaysa panelin kendi
-     * /cdn-cgi/trace adresinden okunur (üçüncü taraf servise istek gönderilmez).
-     */
     public static function outboundIp(string $webhookUrl): ?string
     {
         $origin = self::panelOrigin($webhookUrl);

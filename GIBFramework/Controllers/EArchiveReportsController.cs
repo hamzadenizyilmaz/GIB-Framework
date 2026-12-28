@@ -9,7 +9,6 @@ namespace GIBFramework.Controllers;
 
 public sealed record CreateEArchiveReportRequest(DateOnly Date);
 
-/// <summary>Rapor görünümü; bağlantı ayrıntısından yalnız ortam gösterilir.</summary>
 public sealed record EArchiveReportView(Guid Id, DateOnly PeriodDate, int SectionNo, DateOnly Deadline, string Status, string Environment, int InvoiceCount, int CancellationCount,
     int ObjectionCount, string? PackageSha256, DateTimeOffset? SignedAt, DateTimeOffset? SentAt, DateTimeOffset? CompletedAt, int? GibCode, string? GibMessage, string? LastError,
     DateTimeOffset? NextAttemptAt, string CreatedBy, DateTimeOffset CreatedAt)
@@ -34,7 +33,6 @@ public sealed class EArchiveReportsController(EArchiveReportService service, ITe
         return Ok(new { items = result.Items.Select(EArchiveReportView.From), result.Total, result.Page, result.PageSize });
     }
 
-    /// <summary>Rapora yazılmamış günler, son gönderim tarihleri ve raporlamanın kapalıysa nedeni.</summary>
     [HttpGet("pending")]
     public async Task<ActionResult<EArchiveOverview>> Pending(CancellationToken ct) => Ok(await service.OverviewAsync(Tenant, ct));
 
@@ -51,7 +49,6 @@ public sealed class EArchiveReportsController(EArchiveReportService service, ITe
     public async Task<IActionResult> Create([FromBody] CreateEArchiveReportRequest request, CancellationToken ct) =>
         Ok((await service.CreateAsync(Tenant, request.Date, Actor, ct)).Select(EArchiveReportView.From));
 
-    /// <summary>Raporu ilerletir: imzasızsa imzalar, hazırsa gönderir, gönderildiyse GİB'deki durumunu sorar.</summary>
     [HttpPost("{id:guid}/advance")]
     [Authorize(Policy = Policies.InvoiceTransmit)]
     public async Task<IActionResult> Advance(Guid id, CancellationToken ct) => Ok(EArchiveReportView.From(await service.AdvanceAsync(Tenant, id, Actor, ct)));
@@ -61,7 +58,6 @@ public sealed class EArchiveReportsController(EArchiveReportService service, ITe
     public async Task<IActionResult> Discard(Guid id, CancellationToken ct) => Ok(EArchiveReportView.From(await service.DiscardAsync(Tenant, id, Actor, ct)));
 }
 
-/// <summary>Sunucu genelindeki zaman damgası hizmeti ayarı.</summary>
 [ApiController]
 [Route("v3/api/settings/timestamp")]
 [Authorize(Policy = Policies.PlatformAdmin, AuthenticationSchemes = "Bearer")]
@@ -79,7 +75,6 @@ public sealed class TimestampSettingsController(TimestampSettingsStore store, IA
         return Ok(saved);
     }
 
-    /// <summary>Hizmetten deneme amaçlı bir zaman damgası alır; ücretli hesapta bir kontör harcar.</summary>
     [HttpPost("test")]
     public async Task<IActionResult> Test([FromServices] ITimestampService timestamps, CancellationToken ct)
     {

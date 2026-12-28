@@ -9,9 +9,11 @@ public enum SnapshotValidationStatus
     Applied,
 }
 
-public sealed class TaxOfficeSourceSnapshot : AggregateRoot<Guid>
+public sealed class TaxOfficeSourceSnapshot
 {
-    private TaxOfficeSourceSnapshot(Guid id) : base(id) { }
+    private TaxOfficeSourceSnapshot(Guid id) => Id = id;
+
+    public Guid Id { get; }
 
     public required string SourceType { get; init; }
 

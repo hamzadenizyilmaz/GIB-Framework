@@ -4,10 +4,6 @@ namespace GibFramework\Wisecp;
 
 defined('CORE_FOLDER') || defined('COREMIO') || defined('ROOTDIR') || exit;
 
-/**
- * WISECP faturalarını veritabanında kuyruklar, kilitler, GMB/GİB paneline aktarır ve
- * panelden dönen olayları (durum, belge no, Resmi Fatura linki, 8 haneli erişim kodu) işler.
- */
 final class Queue
 {
     public const INVOICES = 'mod_gibframework_wisecp_queue';
@@ -21,7 +17,6 @@ final class Queue
         'İnceleme'        => ['InDoubt', 'Rejected', 'Cancelled', 'Objected', 'Failed'],
     ];
 
-    /** @var array<string, bool> */
     private static array $schemaCache = [];
 
     public static function hasTable(string $table): bool
@@ -190,7 +185,6 @@ final class Queue
             self::backfill($settings);
             self::process($settings);
 
-            // Son 1000 istek kaydını tut
             $cutStmt = $pdo->query('SELECT `id` FROM `' . self::REQUESTS . '` ORDER BY `id` DESC LIMIT 1 OFFSET 999');
             $cutoff = $cutStmt ? $cutStmt->fetchColumn() : false;
             if ($cutoff !== false) {
@@ -317,7 +311,6 @@ final class Queue
             }
         }
 
-        // Resmi fatura görüntüleme bağlantısı
         $links = is_array($data['links'] ?? null) ? $data['links'] : [];
         foreach (['archive', 'view'] as $key) {
             $link = is_string($links[$key] ?? null) ? trim($links[$key]) : '';
@@ -331,7 +324,6 @@ final class Queue
             $sets[] = '`public_url` = NULL';
         }
 
-        // Müşteriye özel 8 haneli erişim kodu (ör. A8R6-H9B0)
         if (is_string($data['accessCode'] ?? null)) {
             $cleanCode = strtoupper(preg_replace('/[^A-Z0-9-]/i', '', trim($data['accessCode'])) ?? '');
             if ($cleanCode !== '' && strlen($cleanCode) <= 16) {
@@ -464,7 +456,6 @@ final class Queue
         $stmt->execute([time() + max(60, $error->retryAfter), $error->reason]);
     }
 
-    /** @return bool false ise kuyruk durdu */
     private static function deliver(WebhookClient $client, array $row, array $settings): bool
     {
         $id = (int) $row['invoice_id'];
@@ -554,7 +545,6 @@ final class Queue
         }
 
         if ($invoice === null) {
-            // Doğrudan PDO yedek okuma (API Kernel olmayan veya kapalı WISECP sürümleri için)
             $stmt = $pdo->prepare('SELECT * FROM `invoices` WHERE `id` = ? LIMIT 1');
             $stmt->execute([$id]);
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
@@ -587,7 +577,6 @@ final class Queue
             }
         }
 
-        // Seçilen özel alanların (users_informations / custom_fields) her senaryoda okunabilmesi için user_data zenginleştirilir
         $user = $invoice['user_data'] ?? [];
         if (is_string($user)) {
             $user = json_decode($user, true) ?: [];

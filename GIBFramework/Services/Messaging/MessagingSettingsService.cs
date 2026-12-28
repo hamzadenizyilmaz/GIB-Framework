@@ -114,7 +114,6 @@ public sealed class MessagingSettingsService(
     public async Task<MessagingSettingsView> ViewAsync(CancellationToken ct)
     {
         var m = await GetAsync(context.RequireTenant(), ct);
-        // Sunucunun ortak hesabı yalnız "kullanılabilir" olarak bildirilir; adresi ve kullanıcı adı firmaya gösterilmez.
         var smtpView = new SmtpSettingsView(m.Smtp.Enabled, m.Smtp.Host, m.Smtp.Port, m.Smtp.Security, m.Smtp.UserName,
             m.Smtp.PasswordProtected is not null, m.Smtp.FromAddress, m.Smtp.FromName, m.Smtp.ReplyTo);
         var smsView = new SmsSettingsView(m.Sms.Enabled, m.Sms.Provider, m.Sms.UserCode, m.Sms.PasswordProtected is not null, m.Sms.Header, m.Sms.Encoding);
@@ -168,7 +167,6 @@ public sealed class MessagingSettingsService(
         Fail(errors);
         return await MutateAsync(m =>
         {
-            // Kayıtlı parola, girildiği sunucudan başkasına gönderilmez.
             if (m.Smtp.PasswordProtected is not null && !request.ClearPassword && string.IsNullOrEmpty(request.Password)
                 && !string.Equals(m.Smtp.Host, host, StringComparison.OrdinalIgnoreCase))
                 throw new ValidationFailedException("PROFILE_HOST_SECRET_RESET_REQUIRED", "SMTP sunucusu değişti. Parolayı yeniden girin veya kayıtlı parolayı silin.", []);

@@ -1,11 +1,5 @@
 <?php
 
-/**
- * GIB Framework -> WISECP doğrudan bildirim dosyası.
- * Not: Birçok WISECP sunucusunda /coremio/ altı .htaccess ile 403 engelli olduğundan
- * birincil bildirim adresi olarak `https://WISECP_ADRESINIZ/?gibframework_callback=1` önerilir.
- */
-
 use GibFramework\Wisecp\CallbackHandler;
 
 if (!defined('ROOTDIR')) {

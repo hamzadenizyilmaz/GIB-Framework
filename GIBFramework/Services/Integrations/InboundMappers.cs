@@ -94,7 +94,8 @@ public static class InboundMappers
             notes.Add(note);
         }
 
-        return new MapResult(new InboundOrder(id, number, Str(o, "currency") ?? "TRY", false, customer, lines, notes, OptionalAmount(o, "total")), null);
+        return new MapResult(new InboundOrder(id, number, Str(o, "currency") ?? "TRY", false, customer, lines, notes, OptionalAmount(o, "total"),
+            PaymentVerified: Str(o, "date_paid") is not null || Str(o, "date_paid_gmt") is not null), null);
     }
 
     public static MapResult Shopify(Integration integration, JsonElement o, string? topic)
@@ -156,13 +157,14 @@ public static class InboundMappers
 
         var name = Str(o, "name") ?? Str(o, "order_number") ?? id;
         return new MapResult(new InboundOrder(id, name.TrimStart('#'), Str(o, "currency") ?? "TRY", included, customer, lines,
-            [$"Shopify sipariş no: {name}"], OptionalAmount(o, "total_price")), null);
+            [$"Shopify sipariş no: {name}"], OptionalAmount(o, "total_price"), PaymentVerified: true), null);
     }
 
     public static MapResult Generic(Integration integration, JsonElement o)
     {
         ArgumentNullException.ThrowIfNull(integration);
-        if (Str(o, "event") is { } ev && ev is not ("order.paid" or "invoice.paid"))
+        var ev = Str(o, "event");
+        if (ev is not null and not ("order.paid" or "invoice.paid"))
         {
             return MapResult.Ignore($"\"{ev}\" olayı faturalanmıyor.");
         }
@@ -204,13 +206,10 @@ public static class InboundMappers
             .Cast<string>()
             .ToList();
         return new MapResult(new InboundOrder(id, number, Str(o, "currency") ?? "TRY", Bool(o, "pricesIncludeTax"), customer, lines, notes,
-            OptionalAmount(o, "expectedTotal"), scenario, formalize, tags), null);
+            OptionalAmount(o, "expectedTotal"), scenario, formalize, tags,
+            ev is not null || string.Equals(Str(o, "paymentStatus"), "paid", StringComparison.OrdinalIgnoreCase)), null);
     }
 
-    /// <summary>
-    /// Kuruş yuvarlamasından doğan sapmayı bilinen orana çeker. Bilinen bir orana uymayan değer olduğu gibi döner;
-    /// vergi motoru o siparişi reddeder, oran tahmin edilmez.
-    /// </summary>
     public static decimal Snap(decimal rate, decimal tolerance = 0.01m)
     {
         decimal[] known = [0, 1, 8, 10, 18, 20];

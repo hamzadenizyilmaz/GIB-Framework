@@ -143,7 +143,6 @@ public sealed class LocationRepository(SqlConnectionFactory connections)
     {
         await using var c = await connections.OpenSystemAsync(ct);
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync(ct);
-        // Aynı listeyi aynı anda açan kullanıcılar sırayla yazar.
         await using (var gate = c.Command("SELECT Id FROM dbo.Provinces WITH (UPDLOCK) WHERE Id = @p", tx))
         {
             await gate.With("@p", provinceId).ExecuteScalarAsync(ct);
@@ -171,7 +170,6 @@ public sealed class LocationRepository(SqlConnectionFactory connections)
     {
         await using var c = await connections.OpenSystemAsync(ct);
         await using var tx = (SqlTransaction)await c.BeginTransactionAsync(ct);
-        // Aynı listeyi aynı anda açan kullanıcılar sırayla yazar.
         await using (var gate = c.Command("SELECT Id FROM dbo.Districts WITH (UPDLOCK) WHERE Id = @d", tx))
         {
             await gate.With("@d", districtId).ExecuteScalarAsync(ct);
@@ -299,7 +297,6 @@ public sealed class LocationRepository(SqlConnectionFactory connections)
             list.Add(new LocationItem(r.GetInt32(0), TurkishNameFixer.Decode(r.GetString(1))));
         }
 
-        // Üst kayıt yoksa boş kalır.
         bool? loaded = null;
         if (await r.NextResultAsync(ct) && await r.ReadAsync(ct))
         {

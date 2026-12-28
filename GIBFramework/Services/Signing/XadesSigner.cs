@@ -8,14 +8,14 @@ using GIBFramework.Services.Ubl;
 
 namespace GIBFramework.Services.Signing;
 
-public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock clock, SigningOptions options, IHostEnvironment environment) : IXmlSigner
+public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock clock, IHostEnvironment environment,
+    CertificateValidationService? validation = null) : IXmlSigner
 {
     private const string XadesNs = "http://uri.etsi.org/01903/v1.3.2#";
     private const string SignedPropertiesType = "http://uri.etsi.org/01903#SignedProperties";
 
     public void EnsureCertificateBelongsTo(string supplierTaxId)
     {
-        // Geliştirme sertifikası kimlik taşımaz ve üretimde zaten kullanılamaz.
         if (certificates.Mode == SigningMode.DevSelfSigned) return;
         var owner = OwnerTaxId(certificates.GetSigningCertificate());
         if (owner == supplierTaxId) return;
@@ -26,7 +26,6 @@ public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock
                 : "İmza sertifikası bu firmaya ait değil; belge imzalanmadı. Firmanın kendi mali mühür veya e-imza sertifikasını yapılandırın.");
     }
 
-    /// <summary>Mali mühür ve nitelikli sertifikalar sahibinin VKN/TCKN bilgisini konu adının serialNumber (2.5.4.5) alanında taşır.</summary>
     internal static string? OwnerTaxId(X509Certificate2 certificate)
     {
         ArgumentNullException.ThrowIfNull(certificate);
@@ -39,26 +38,22 @@ public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock
     public XmlDocument Sign(XmlDocument document, string signatureId)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var cert = certificates.GetSigningCertificate();
-        using var key = cert.GetRSAPrivateKey()
-            ?? throw new DomainException("SIGN_NO_KEY", "İmza sertifikasının RSA özel anahtarına erişilemiyor.");
+        using var credential = certificates.GetSigningCredential();
+        AppendSignature(document, SignatureParent(document), signatureId, credential.Certificate, credential.Key, clock.TurkeyNow);
+        return document;
+    }
 
+    private static XmlElement SignatureParent(XmlDocument document)
+    {
         var ns = new XmlNamespaceManager(document.NameTable);
         ns.AddNamespace("inv", UblNs.Invoice.NamespaceName);
         ns.AddNamespace("ext", UblNs.Ext.NamespaceName);
         var content = document.SelectSingleNode("/inv:Invoice/ext:UBLExtensions/ext:UBLExtension/ext:ExtensionContent", ns) as XmlElement
             ?? throw new DomainException("SIGN_NO_EXTENSION", "UBL belgesinde imza için ext:ExtensionContent bulunamadı.");
-        if (content.HasChildNodes)
-        {
-            throw new DomainException("SIGN_ALREADY_SIGNED", "Belge zaten imzalanmış.");
-        }
-
-        AppendSignature(document, content, signatureId, cert, key, clock.TurkeyNow);
-        return document;
+        return content.HasChildNodes ? throw new DomainException("SIGN_ALREADY_SIGNED", "Belge zaten imzalanmış.") : content;
     }
 
-    /// <summary>Belgenin tamamını kapsayan XAdES-BES imzasını verilen öğenin son çocuğu olarak ekler.</summary>
-    internal static XmlElement AppendSignature(XmlDocument document, XmlElement parent, string signatureId, X509Certificate2 cert, RSA key, DateTimeOffset signingTime)
+    internal static XmlElement AppendSignature(XmlDocument document, XmlElement parent, string signatureId, X509Certificate2 cert, AsymmetricAlgorithm key, DateTimeOffset signingTime)
     {
         var signedPropertiesId = "SignedProperties_" + signatureId;
         var qualifying = BuildQualifyingProperties(document, signatureId, signedPropertiesId, cert, signingTime);
@@ -68,7 +63,7 @@ public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock
         var signed = new XadesSignedXml(document) { SigningKey = key, Detached = qualifying };
         signed.Signature.Id = signatureId;
         signed.SignedInfo!.CanonicalizationMethod = SignedXml.XmlDsigC14NTransformUrl;
-        signed.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
+        signed.SignedInfo.SignatureMethod = SigningAlgorithms.SignatureMethod(key);
 
         var documentReference = new Reference(string.Empty) { DigestMethod = SignedXml.XmlDsigSHA256Url };
         documentReference.AddTransform(new XmlDsigEnvelopedSignatureTransform());
@@ -82,19 +77,14 @@ public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock
         var x509Data = new KeyInfoX509Data(cert);
         x509Data.AddSubjectName(cert.Subject);
         keyInfo.AddClause(x509Data);
-        keyInfo.AddClause(new RSAKeyValue(key));
+        using var publicKey = SigningAlgorithms.PublicKey(cert);
+        if (publicKey is RSA rsa) keyInfo.AddClause(new RSAKeyValue(rsa));
         signed.KeyInfo = keyInfo;
-
         signed.AddObject(new DataObject { Data = holder.ChildNodes });
         signed.ComputeSignature();
-
         return (XmlElement)parent.AppendChild(document.ImportNode(signed.GetXml(), deep: true))!;
     }
 
-    /// <summary>
-    /// İstemci tarafındaki USB Mali Mühür / E-İmza akıllı kartının yalnızca kanonikleştirilmiş ds:SignedInfo
-    /// baytlarını RSA-SHA256 ile imzalaması için XAdES-BES şablonunu üretir. Özel anahtar sunucuya hiç gelmez.
-    /// </summary>
     internal static (XmlDocument PreparedDocument, byte[] SignedInfoCanonicalBytes, byte[] SignedInfoHash) PrepareExternalSignature(
         XmlDocument document,
         string signatureId,
@@ -103,60 +93,18 @@ public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(publicCert);
-        using var publicRsa = publicCert.GetRSAPublicKey()
-            ?? throw new DomainException("SIGN_NO_PUBLIC_KEY", "Sertifikada RSA genel anahtarı bulunamadı.");
-
-        var ns = new XmlNamespaceManager(document.NameTable);
-        ns.AddNamespace("inv", UblNs.Invoice.NamespaceName);
-        ns.AddNamespace("ext", UblNs.Ext.NamespaceName);
-        var content = document.SelectSingleNode("/inv:Invoice/ext:UBLExtensions/ext:UBLExtension/ext:ExtensionContent", ns) as XmlElement
-            ?? throw new DomainException("SIGN_NO_EXTENSION", "UBL belgesinde imza için ext:ExtensionContent bulunamadı.");
-        if (content.HasChildNodes)
+        using var publicKey = SigningAlgorithms.PublicKey(publicCert);
+        byte[]? captured = null;
+        using AsymmetricAlgorithm capture = publicKey is RSA rsa ? new CaptureHashRsa(rsa, hash => captured = hash) : new CaptureHashEcdsa((ECDsa)publicKey, hash => captured = hash);
+        var signature = AppendSignature(document, SignatureParent(document), signatureId, publicCert, capture, signingTime);
+        var signedInfo = signature.ChildNodes.OfType<XmlElement>().Single(e => e.LocalName == "SignedInfo");
+        var canonicalBytes = ArchiveSigner.Canonical(signedInfo);
+        var hash = CryptographicOperations.HashData(SigningAlgorithms.Hash(publicKey), canonicalBytes);
+        if (!hash.AsSpan().SequenceEqual(captured))
         {
-            throw new DomainException("SIGN_ALREADY_SIGNED", "Belge zaten imzalanmış.");
+            throw new DomainException("SIGN_BUILD_ERROR", "İmzalanacak veri belgeyle eşleşmiyor; imza istenmedi.");
         }
 
-        var signedPropertiesId = "SignedProperties_" + signatureId;
-        var qualifying = BuildQualifyingProperties(document, signatureId, signedPropertiesId, publicCert, signingTime);
-        var holder = document.CreateElement("holder");
-        holder.AppendChild(qualifying);
-
-        using var captureKey = new CaptureHashRsa(publicRsa);
-        var signed = new XadesSignedXml(document) { SigningKey = captureKey, Detached = qualifying };
-        signed.Signature.Id = signatureId;
-        signed.SignedInfo!.CanonicalizationMethod = SignedXml.XmlDsigC14NTransformUrl;
-        signed.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
-
-        var documentReference = new Reference(string.Empty) { DigestMethod = SignedXml.XmlDsigSHA256Url };
-        documentReference.AddTransform(new XmlDsigEnvelopedSignatureTransform());
-        signed.AddReference(documentReference);
-
-        var propertiesReference = new Reference("#" + signedPropertiesId) { Type = SignedPropertiesType, DigestMethod = SignedXml.XmlDsigSHA256Url };
-        propertiesReference.AddTransform(new XmlDsigExcC14NTransform());
-        signed.AddReference(propertiesReference);
-
-        var keyInfo = new KeyInfo();
-        var x509Data = new KeyInfoX509Data(publicCert);
-        x509Data.AddSubjectName(publicCert.Subject);
-        keyInfo.AddClause(x509Data);
-        keyInfo.AddClause(new RSAKeyValue(publicRsa));
-        signed.KeyInfo = keyInfo;
-
-        signed.AddObject(new DataObject { Data = holder.ChildNodes });
-        signed.ComputeSignature();
-
-        var rawSignedInfo = signed.SignedInfo.GetXml();
-        var c14nDoc = new XmlDocument { PreserveWhitespace = true };
-        c14nDoc.AppendChild(c14nDoc.ImportNode(rawSignedInfo, deep: true));
-        var c14n = new XmlDsigC14NTransform();
-        c14n.LoadInput(c14nDoc);
-        using var c14nStream = (Stream)c14n.GetOutput(typeof(Stream));
-        using var ms = new MemoryStream();
-        c14nStream.CopyTo(ms);
-        var canonicalBytes = ms.ToArray();
-        var hash = captureKey.CapturedHash ?? SHA256.HashData(canonicalBytes);
-
-        _ = content.AppendChild(document.ImportNode(signed.GetXml(), deep: true));
         return (document, canonicalBytes, hash);
     }
 
@@ -169,36 +117,48 @@ public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock
             .OfType<XmlElement>()
             .FirstOrDefault()
             ?? throw new DomainException("SIGN_BUILD_ERROR", "Hazırlanan belgede ds:SignatureValue öğesi bulunamadı.");
-        sigValueNode.InnerText = Convert.ToBase64String(signatureValue);
+        using var certificate = EmbeddedCertificate(preparedDocument)
+            ?? throw new DomainException("SIGN_BUILD_ERROR", "Hazırlanan belgede imza sertifikası bulunamadı.");
+        sigValueNode.InnerText = Convert.ToBase64String(SigningAlgorithms.ToXmlSignature(certificate, signatureValue));
     }
 
-    private sealed class CaptureHashRsa(RSA publicRsa) : RSA
+    internal static X509Certificate2? EmbeddedCertificate(XmlDocument document)
     {
-        private readonly RSAParameters _pub = publicRsa.ExportParameters(includePrivateParameters: false);
+        ArgumentNullException.ThrowIfNull(document);
+        var nodes = document.GetElementsByTagName("X509Certificate", SignedXml.XmlDsigNamespaceUrl);
+        return nodes.Count == 0 ? null : X509CertificateLoader.LoadCertificate(Convert.FromBase64String(nodes[0]!.InnerText));
+    }
 
-        public byte[]? CapturedHash { get; private set; }
-
-        public override int KeySize
-        {
-            get => publicRsa.KeySize;
-            set => throw new NotSupportedException();
-        }
-
-        public override KeySizes[] LegalKeySizes => publicRsa.LegalKeySizes;
+    private sealed class CaptureHashRsa(RSA publicKey, Action<byte[]> capture) : RSA
+    {
+        public override int KeySize { get => publicKey.KeySize; set => throw new NotSupportedException(); }
 
         public override RSAParameters ExportParameters(bool includePrivateParameters) =>
-            includePrivateParameters ? throw new CryptographicException("Private key is on client smart card.") : _pub;
+            includePrivateParameters ? throw new CryptographicException("Özel anahtar kullanıcının kartındadır.") : publicKey.ExportParameters(false);
 
         public override void ImportParameters(RSAParameters parameters) => throw new NotSupportedException();
 
         public override byte[] SignHash(byte[] hash, HashAlgorithmName hashAlgorithm, RSASignaturePadding padding)
         {
-            CapturedHash = [.. hash];
-            return new byte[Math.Max(128, _pub.Modulus?.Length ?? 256)];
+            capture([.. hash]);
+            return new byte[KeySize / 8];
         }
     }
 
-    public SignatureVerification Verify(XmlDocument document, bool requireTrustedCertificate = false)
+    private sealed class CaptureHashEcdsa(ECDsa publicKey, Action<byte[]> capture) : ECDsa
+    {
+        public override int KeySize { get => publicKey.KeySize; set => throw new NotSupportedException(); }
+
+        public override byte[] SignHash(byte[] hash)
+        {
+            capture([.. hash]);
+            return new byte[(KeySize + 7) / 8 * 2];
+        }
+
+        public override bool VerifyHash(byte[] hash, byte[] signature) => publicKey.VerifyHash(hash, signature);
+    }
+
+    public async Task<SignatureVerification> VerifyAsync(XmlDocument document, CancellationToken ct, bool requireTrustedCertificate = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         var nodes = document.GetElementsByTagName("Signature", SignedXml.XmlDsigNamespaceUrl);
@@ -233,7 +193,8 @@ public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock
                     return new SignatureVerification(true, false, null, "İmzada X509 sertifikası yok.");
                 }
 
-                var valid = signed.CheckSignature(cert, verifySignatureOnly: true);
+                using var publicKey = SigningAlgorithms.PublicKey(cert);
+                var valid = signed.CheckSignature(publicKey);
                 if (!valid)
                 {
                     return new SignatureVerification(true, false, cert.Subject, "Belge imzasının bütünlüğü doğrulanamadı.");
@@ -245,10 +206,8 @@ public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock
                     return new SignatureVerification(true, true, cert.Subject, null, IntegrityValid: true);
                 }
 
-                var trusted = IsTrusted(cert, chainCertificates);
-                return new SignatureVerification(true, trusted, cert.Subject,
-                    trusted ? null : "Sertifika zinciri, geçerlilik veya iptal durumu doğrulanamadı.",
-                    IntegrityValid: true, CertificateTrusted: trusted);
+                var problem = await TrustProblemAsync(cert, chainCertificates, ct);
+                return new SignatureVerification(true, problem is null, cert.Subject, problem, IntegrityValid: true, CertificateTrusted: problem is null);
             }
             finally
             {
@@ -258,29 +217,17 @@ public sealed class XadesSigner(ISigningCertificateProvider certificates, IClock
                 }
             }
         }
-        catch (CryptographicException ex)
+        catch (Exception ex) when (ex is CryptographicException or DomainException)
         {
             return new SignatureVerification(true, false, null, "İmza işlenemedi: " + ex.Message);
         }
     }
 
-    private bool IsTrusted(X509Certificate2 certificate, X509Certificate2[] intermediates)
+    private async Task<string?> TrustProblemAsync(X509Certificate2 certificate, X509Certificate2[] embedded, CancellationToken ct)
     {
-        using var chain = new X509Chain();
-        chain.ChainPolicy.DisableCertificateDownloads = true;
-        chain.ChainPolicy.VerificationTime = clock.UtcNow.UtcDateTime;
-        chain.ChainPolicy.RevocationFlag = X509RevocationFlag.ExcludeRoot;
-        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-        chain.ChainPolicy.ExtraStore.AddRange(intermediates.Skip(1).ToArray());
-        if (!chain.Build(certificate) || chain.ChainElements.Count < 2
-            || !options.TrustedRootSha256.Contains(chain.ChainElements[^1].Certificate.GetCertHashString(HashAlgorithmName.SHA256), StringComparer.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        chain.ChainPolicy.RevocationMode = X509RevocationMode.Offline;
-        return chain.Build(certificate)
-            && options.TrustedRootSha256.Contains(chain.ChainElements[^1].Certificate.GetCertHashString(HashAlgorithmName.SHA256), StringComparer.OrdinalIgnoreCase);
+        if (validation is null) return "Sertifika zinciri doğrulanamadı.";
+        var report = await validation.ValidateAsync(certificate, null, ct, [.. embedded.Skip(1)]);
+        return report.Usable ? null : string.Join(" ", report.Problems);
     }
 
     private static XmlElement BuildQualifyingProperties(XmlDocument doc, string signatureId, string signedPropertiesId, X509Certificate2 cert, DateTimeOffset signingTime)

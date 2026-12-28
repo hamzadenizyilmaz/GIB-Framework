@@ -1,0 +1,13 @@
+{
+  "siteRoot": "C:\\inetpub\\vhosts\\example.com\\httpdocs",
+  "workRoot": "C:\\inetpub\\vhosts\\example.com\\gibframework-updates",
+  "healthUrl": "https://panel.example.com",
+  "connectTo": "127.0.0.1",
+  "databaseConnection": null,
+  "databaseBackupDirectory": null,
+  "drainTimeoutMinutes": 15,
+  "stopTimeoutSeconds": 90,
+  "startTimeoutSeconds": 180,
+  "preserve": [],
+  "trustedKeys": []
+}

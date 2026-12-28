@@ -17,10 +17,6 @@ public sealed record EArchiveReportPage(IReadOnlyList<EArchiveReport> Items, int
 
 public sealed record EArchiveOverview(bool Enabled, string? Reason, IReadOnlyList<EArchivePendingDay> PendingDays);
 
-/// <summary>
-/// GİB'e günlük e-Arşiv raporu: belgeleri bölümlere ayırır, raporu üretip imzalar, gönderir ve sonucunu izler.
-/// İmzalanan paket değişmeden saklanır; belirsiz sonuçta yalnız aynı paket, aynı kimlikle yeniden gönderilir (GİB tekrarını 004 ile bildirir).
-/// </summary>
 public sealed class EArchiveReportService(
     SqlConnectionFactory connections,
     EArchiveReportRepository reports,
@@ -36,9 +32,9 @@ public sealed class EArchiveReportService(
     GibDirectSoapClient gib,
     IEvidenceVault vault,
     IAuditTrail audit,
+    SigningPolicyService signingPolicies,
     IClock clock)
 {
-    /// <summary>Bir bölümdeki en fazla kayıt; açık rapor boyutu GİB'in 100 MB sınırının çok altında kalır.</summary>
     public const int MaxRecordsPerSection = 10_000;
 
     private const string Lock = "earsiv-report";
@@ -88,7 +84,6 @@ public sealed class EArchiveReportService(
         return xml.ToArray();
     }
 
-    /// <summary>Geçmiş bir günün raporlanmamış kayıtlarını bir veya daha çok bölüme ayırır. İmza ve gönderim ayrı adımdır.</summary>
     public async Task<IReadOnlyList<EArchiveReport>> CreateAsync(Guid tenantId, DateOnly day, Actor actor, CancellationToken ct)
     {
         if (day >= clock.TurkeyToday)
@@ -142,13 +137,12 @@ public sealed class EArchiveReportService(
         return created;
     }
 
-    /// <summary>Raporu bulunduğu durumdan bir sonraki sonuca taşır: imzalar, gönderir veya GİB'deki durumunu sorar.</summary>
     public async Task<EArchiveReport> AdvanceAsync(Guid tenantId, Guid id, Actor actor, CancellationToken ct)
     {
+        using var signing = SigningScope.Use(await signingPolicies.ServerKeyAsync(tenantId, ct));
         await using var guard = await connections.AcquireTenantLockAsync(tenantId, Lock, ct);
         var report = await GetAsync(tenantId, id, ct);
         if (report.Status is EArchiveReportStatus.Accepted or EArchiveReportStatus.Rejected) return report;
-        // Bağlantı kapatılmış veya ortam değişmişse hazır rapor yanlış hedefe gönderilmez.
         if (await DisabledReasonAsync(tenantId, ct) is { } reason) throw new ValidationFailedException("EARSIV_CONNECTION_REQUIRED", reason, []);
         if (report.Connection.Environment != resolver.Environment)
         {
@@ -156,7 +150,6 @@ public sealed class EArchiveReportService(
                 $"Rapor GİB {report.Connection.Environment} ortamı için hazırlandı; sunucu şimdi {resolver.Environment} ortamında.", []);
         }
 
-        // Daha önce belirsiz kalan paket GİB'de olabilir; yeni bir hata bu bilgiyi silmez.
         var ambiguous = report.Status is EArchiveReportStatus.Sending or EArchiveReportStatus.Unknown;
         try
         {
@@ -166,7 +159,6 @@ public sealed class EArchiveReportService(
         }
         catch (Exception ex) when (ex is DomainException or ValidationFailedException or ForbiddenOperationException or ProviderUnavailableException)
         {
-            // Çağrının sonucu belirsizse kayıt Sending durumunda kalmaz; durum sorgusuyla kesinleşir.
             if (report.Status == EArchiveReportStatus.Sending)
             {
                 report.Status = !ambiguous && ex is ProviderUnavailableException or ValidationFailedException or ForbiddenOperationException
@@ -180,7 +172,6 @@ public sealed class EArchiveReportService(
         }
     }
 
-    /// <summary>GİB'e hiç ulaşmamış raporu bırakır; kayıtları yeni bir rapora alınabilir.</summary>
     public async Task<EArchiveReport> DiscardAsync(Guid tenantId, Guid id, Actor actor, CancellationToken ct)
     {
         await using var guard = await connections.AcquireTenantLockAsync(tenantId, Lock, ct);
@@ -197,7 +188,6 @@ public sealed class EArchiveReportService(
         return report;
     }
 
-    /// <summary>Tamamlanan günlerin raporlarını oluşturur. Reddedilmiş kaydı olan gün kullanıcı kararını bekler.</summary>
     public async Task CreateDueAsync(Guid tenantId, CancellationToken ct)
     {
         var overview = await OverviewAsync(tenantId, ct);
@@ -238,7 +228,6 @@ public sealed class EArchiveReportService(
         }
 
         var document = EArchiveReportWriter.Write(report, issued, cancelled, objected, i => documents.SignedXmlLink(i.TenantId, i.Id));
-        // Resmî kurallar, ücretli zaman damgası istenmeden önce denetlenir; imza sonrası belge bir kez daha doğrulanır.
         var signed = await signer.SignAsync(document, "baslik", "Rapor_" + report.Id.ToString("N"), EnsureValid, ct);
         EnsureValid(signed);
 
@@ -273,7 +262,6 @@ public sealed class EArchiveReportService(
         report.NextAttemptAt = clock.UtcNow.AddMinutes(10);
         await SaveAsync(report, actor, "EARSIV_REPORT_SENDING", ct);
 
-        // İstek yola çıktıktan sonra çağıranın bağlantısının kopması sonucu yarıda bırakmaz.
         var result = await gib.SendDocumentFileAsync(report.Connection.Environment, report.Id.ToString("D") + ".zip", package, resolvedEndpoint, CancellationToken.None);
         await vault.StoreAsync(report.TenantId, report.Id, report.PeriodDate.Year, "earsiv-send",
             [new EvidenceItem("response.xml", "application/soap+xml", result.RawResponse)], RetentionClass.SpecialIntegratorLog, CancellationToken.None);
@@ -317,7 +305,6 @@ public sealed class EArchiveReportService(
         {
             if (status.FaultCode is null && status.FaultMessage is null && report.Status is EArchiveReportStatus.Unknown or EArchiveReportStatus.Sending)
             {
-                // GİB paketi tanımıyor. Aynı kimlikli paket yeniden gönderilir; ulaşmışsa GİB 004 döndürür ve mükerrer kayıt oluşmaz.
                 return await SendAsync(report, actor, ct);
             }
             report.LastError = $"GİB durum sorgusu tanınmayan bir yanıt döndürdü: {status.DurumKodu} {status.DurumAciklama}";

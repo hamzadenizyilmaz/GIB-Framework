@@ -47,12 +47,13 @@ public sealed class TenantsController(ITenantRepository tenants, IAuditTrail aud
     public async Task<IActionResult> UpdateCurrent([FromBody] UpdateCompanyRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (IsReservedOrDuplicatePrefix(request.EFaturaPrefix, request.EArsivPrefix, request.EArsivInternetPrefix))
+        var tenant = await tenants.GetAsync(context.RequireTenant(), ct) ?? throw new NotFoundException("Firma bulunamadı.");
+        var internetPrefix = request.ResolveInternetPrefix(tenant.EArsivInternetPrefix);
+        if (IsReservedOrDuplicatePrefix(request.EFaturaPrefix, request.EArsivPrefix, internetPrefix))
         {
             throw new ValidationFailedException("TENANT_PREFIX", "e-Fatura, e-Arşiv ve internet satış serileri birbirinden farklı olmalı; TSL ve GİB Portal'a ayrılan GIB birim kodu kullanılamaz.", []);
         }
 
-        var tenant = await tenants.GetAsync(context.RequireTenant(), ct) ?? throw new NotFoundException("Firma bulunamadı.");
         var p = tenant.Profile;
         var taxId = new string([.. (request.TaxId ?? string.Empty).Where(char.IsAsciiDigit)]);
         if (taxId.Length > 0 && taxId != p.TaxId)
@@ -95,6 +96,7 @@ public sealed class TenantsController(ITenantRepository tenants, IAuditTrail aud
         p.IsEArchiveRegistered = request.IsEArchiveRegistered;
         tenant.EFaturaPrefix = request.EFaturaPrefix;
         tenant.EArsivPrefix = request.EArsivPrefix;
+        tenant.EArsivInternetPrefix = internetPrefix;
         await tenants.UpdateAsync(tenant, ct);
         await audit.AppendActorAsync(tenant.Id, new AuditEntry("TENANT_UPDATED", "Tenant", tenant.Id.ToString(), Data:
             new { tenant.Name, p.TaxId, tenant.EFaturaPrefix, tenant.EArsivPrefix, tenant.EArsivInternetPrefix }), ct);

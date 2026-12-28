@@ -4,10 +4,6 @@ namespace GibFramework\Wisecp;
 
 defined('CORE_FOLDER') || defined('COREMIO') || defined('ROOTDIR') || exit;
 
-/**
- * WISECP zamanlanmış görev kuyruğu (cronjob_queue / CronJobHandler) işleyicisi.
- * Modül etkinse her dakika bekleyen ve geçmiş WISECP faturalarını GIB Framework paneline aktarır.
- */
 if (interface_exists('\WISECP\CronJobs\CronJobHandler')) {
     final class CronSyncDiscover implements \WISECP\CronJobs\CronJobHandler
     {

@@ -31,10 +31,6 @@ public sealed record StoredPortalCredentialSave(
     string? ConnectedByName,
     DateTimeOffset ConnectedAt);
 
-/// <summary>
-/// Firma başına en fazla 1 e-Arşiv ve 1 e-Fatura portal giriş bilgisini şifreli olarak veritabanında saklar.
-/// Yeni bir giriş yapıldığında aynı firma + kanal için eski kayıt silinip yenisi yazılır.
-/// </summary>
 public sealed class GibPortalCredentialRepository(
     SqlConnectionFactory connections,
     IDataProtectionProvider dataProtection,
@@ -109,7 +105,6 @@ public sealed class GibPortalCredentialRepository(
         await using var conn = await connections.OpenForTenantAsync(save.TenantId, ct);
         await using var scope = await connections.BeginAsync(conn, ct);
 
-        // Eski kayıt silinir, yerine yeni hesap kaydedilir (firma + kanal başına en fazla 1 kayıt).
         await using (var del = scope.Connection.Command(
             "DELETE FROM dbo.GibPortalCredentials WHERE TenantId = @t AND Channel = @ch;",
             scope.Transaction).With("@t", save.TenantId).With("@ch", save.Channel))

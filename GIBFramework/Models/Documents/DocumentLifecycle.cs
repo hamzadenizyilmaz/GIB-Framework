@@ -102,8 +102,4 @@ public static class DocumentLifecycle
 
         return [];
     }
-
-    public static bool MayHaveReachedProvider(DocumentStatus status) => status is DocumentStatus.Transmitting or DocumentStatus.InDoubt
-        or DocumentStatus.Sent or DocumentStatus.Acknowledged or DocumentStatus.Delivered or DocumentStatus.Accepted
-        or DocumentStatus.Rejected or DocumentStatus.Cancelled or DocumentStatus.Objected;
 }

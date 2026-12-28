@@ -157,6 +157,9 @@ public static class ServiceCollectionExtensions
             o.AddPolicy(AuthController.LoginRateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
                 http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = security.LoginRateLimitPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            o.AddPolicy(UpdatesController.RateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
+                http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = Math.Max(30, security.LoginRateLimitPerMinute), Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             o.AddPolicy(InstallController.RateLimitPolicy, http => RateLimitPartition.GetFixedWindowLimiter(
                 http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
@@ -187,10 +190,14 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<TokenService>();
 
         services.AddSingleton<WebSigningSessionStore>();
+        services.AddSingleton<ISigningProvider, WindowsSigningProvider>();
+        services.AddSingleton<ISigningProvider>(_ => new Pkcs11SigningProvider(signing));
+        services.AddSingleton<SigningProviderFactory>();
         services.AddSingleton<ISigningCertificateProvider>(sp =>
             new DynamicSigningCertificateProvider(
                 signing,
                 sp.GetRequiredService<IClock>(),
+                sp.GetRequiredService<SigningProviderFactory>(),
                 sp.GetRequiredService<IHttpContextAccessor>(),
                 sp.GetRequiredService<WebSigningSessionStore>()));
         services.AddSingleton<IXmlSigner, XadesSigner>();
@@ -211,8 +218,20 @@ public static class ServiceCollectionExtensions
         }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }).RemoveAllLoggers();
         services.AddSingleton<TimestampSettingsStore>();
         services.AddSingleton<ITimestampService, TimestampService>();
-        services.AddSingleton<ICertificateEvidenceSource, CertificateEvidenceSource>();
+        services.AddSingleton<CertificateEvidenceSource>();
+        services.AddSingleton<ICertificateEvidenceSource>(sp => sp.GetRequiredService<CertificateEvidenceSource>());
+        services.AddHttpClient(CertificateValidationService.HttpClientName, c =>
+        {
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("GIBFramework-SignaturePki/1.0");
+            c.Timeout = TimeSpan.FromSeconds(10);
+            c.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<GIBFramework.Infrastructure.OutboundNetwork>().PublicOnlyHandler()).RemoveAllLoggers();
+        services.AddSingleton<CertificateValidationService>();
         services.AddSingleton<ArchiveSigner>();
+        services.AddScoped<DAL.Signing.SigningRepository>();
+        services.AddScoped<SigningPolicyService>();
+        services.AddScoped<SigningQueueService>();
+        services.AddScoped<SigningDeviceService>();
         services.AddSingleton<Services.EArchive.EArchiveLinkPolicy>();
         services.AddSingleton<Services.EArchive.EArchiveReportValidator>();
         services.AddSingleton<DAL.EArchive.EArchiveReportRepository>();
@@ -320,6 +339,7 @@ public static class ServiceCollectionExtensions
         if (transmits && workers.DispatcherEnabled && !string.IsNullOrWhiteSpace(database.ConnectionString))
         {
             services.AddHostedService<DispatcherWorker>();
+            services.AddHostedService<SigningWorker>();
         }
 
         if (transmits && workers.ReconciliationEnabled && !string.IsNullOrWhiteSpace(database.ConnectionString))
@@ -341,6 +361,22 @@ public static class ServiceCollectionExtensions
         {
             services.AddHostedService<CertificateExpiryMonitor>();
         }
+
+        var updates = services.AddOptionsInstance<UpdateOptions>(configuration, UpdateOptions.Section);
+        services.AddSingleton<MaintenanceGate>();
+        services.AddSingleton<Services.Updates.UpdateEnvironment>();
+        services.AddSingleton<Services.Updates.UpdatePolicyStore>();
+        services.AddSingleton<Services.Updates.GitHubReleaseClient>();
+        services.AddSingleton<Services.Updates.UpdateService>();
+        services.AddHttpClient(Services.Updates.GitHubReleaseClient.HttpClientName, c =>
+        {
+            c.Timeout = Timeout.InfiniteTimeSpan;
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("GIBFramework-Updates/1.0");
+            c.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+            c.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(15) }).RemoveAllLoggers();
+        services.Insert(0, ServiceDescriptor.Singleton<IHostedService, InstanceReporter>());
+        if (updates.Enabled) services.AddHostedService<UpdateCheckWorker>();
 
         services.AddScoped<ApiKeyRepository>();
         services.AddScoped<ApiKeyService>();
@@ -509,7 +545,6 @@ public static class ServiceCollectionExtensions
         services.AddControllers().ConfigureApiBehaviorOptions(o =>
         {
             o.InvalidModelStateResponseFactory = Middleware.ApiProblem.InvalidModel;
-            // Gövdesiz 4xx sonuçlarını ortak hata yanıtı tamamlar.
             o.SuppressMapClientErrors = true;
         }).AddJsonOptions(o =>
         {
@@ -526,11 +561,6 @@ public static class ServiceCollectionExtensions
         _ = services.GetRequiredService<ComplianceEngine>();
         _ = services.GetRequiredService<TaxEngine>();
         _ = services.GetRequiredService<ProviderRegistry>();
-        if (services.GetRequiredService<SigningOptions>().Mode == SigningMode.Pkcs11)
-        {
-            _ = services.GetRequiredService<ISigningCertificateProvider>().GetSigningCertificate();
-        }
-
     }
 
     private static T AddOptionsInstance<T>(this IServiceCollection services, IConfiguration configuration, string section)

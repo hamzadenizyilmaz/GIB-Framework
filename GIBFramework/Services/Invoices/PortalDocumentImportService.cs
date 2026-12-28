@@ -6,10 +6,6 @@ using GIBFramework.Services.Ubl;
 
 namespace GIBFramework.Services.Invoices;
 
-/// <summary>
-/// Kullanıcının resmî GİB portalında kendisinin düzenleyip imzaladığı belgeyi, portaldan indirdiği imzalı XML ile
-/// uygulamadaki onaylı faturaya bağlar. GİB'e hiçbir istek göndermez.
-/// </summary>
 public sealed class PortalDocumentImportService(
     InvoiceService invoices,
     IXmlSigner signer,
@@ -45,7 +41,7 @@ public sealed class PortalDocumentImportService(
             throw new ValidationFailedException("XML_INVALID", "Yüklenen dosya okunabilir bir UBL-TR faturası değil.", []);
         }
 
-        var signature = signer.Verify(document, requireTrustedCertificate: !local);
+        var signature = await signer.VerifyAsync(document, ct, requireTrustedCertificate: !local);
         var summary = UblInvoiceReader.Read(document);
         var problems = Compare(invoice, summary, resumable);
         if (!signature.IsValid)
@@ -103,7 +99,6 @@ public sealed class PortalDocumentImportService(
         return problems;
     }
 
-    /// <summary>XML dosyasını veya portalın verdiği ZIP içindeki tek XML'i sınırlı boyutta okur.</summary>
     internal static byte[] ReadXml(byte[] upload)
     {
         if (upload.Length is 0 or > MaxUploadBytes)

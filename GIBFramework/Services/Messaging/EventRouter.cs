@@ -53,7 +53,7 @@ public sealed partial class EventRouter(
         ["fatura.tur"] = InvoiceDocumentService.DocumentTypeLabel(invoice),
         ["fatura.tarih"] = invoice.IssueDate.ToString("dd.MM.yyyy", Tr),
         ["fatura.tutar"] = InvoiceDocumentService.Money(invoice.Totals.PayableAmount, invoice.Currency),
-        ["fatura.ettn"] = invoice.Uuid.ToString(),
+        ["fatura.ettn"] = Ettn.Display(invoice.Uuid, Ettn.StatusOf(invoice)),
         ["fatura.link"] = publicLink,
         ["fatura.erisim_kodu"] = accessCode ?? invoice.AccessCode ?? string.Empty,
         ["fatura.panel_link"] = panelLink,

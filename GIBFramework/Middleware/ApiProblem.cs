@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace GIBFramework.Middleware;
 
-/// <summary>Bütün API hata yanıtlarının ortak gövdesi: code, catalogCode, correlationId, operationId, retryable ve ayrıntılar.</summary>
 public static partial class ApiProblem
 {
     public static ProblemDetails Create(HttpContext context, int status, string code, string title, IReadOnlyList<string>? details = null)
@@ -47,7 +46,6 @@ public static partial class ApiProblem
     public static ObjectResult Result(HttpContext context, int status, string code, string title) =>
         new(Create(context, status, code, title)) { StatusCode = status, ContentTypes = { "application/problem+json" } };
 
-    /// <summary>Çatının gövdesiz ürettiği durumlar (yetkilendirme, yönlendirme, hız sınırı) için kod ve Türkçe açıklama.</summary>
     public static Task WriteForStatusAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -83,7 +81,6 @@ public static partial class ApiProblem
 
     private static string FieldName(string key) => key.StartsWith("$.", StringComparison.Ordinal) ? key[2..] : key == "$" ? string.Empty : key;
 
-    /// <summary>Çatının İngilizce iletileri tür adı içerebilir; kullanıcıya yalnız sade karşılığı gösterilir.</summary>
     private static string Message(ModelError error)
     {
         var text = error.ErrorMessage;

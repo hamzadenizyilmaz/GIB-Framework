@@ -31,7 +31,8 @@ public sealed record ArchiveDocumentRow(
     bool HasSignedXml,
     string? SignedSha256,
     bool? SignaturePresent = null,
-    bool? SignatureValid = null);
+    bool? SignatureValid = null,
+    EttnStatus? EttnStatus = null);
 
 public sealed record XmlImportInspectRequest(string? XmlContent, bool SaveAsIncoming = false);
 
@@ -143,11 +144,12 @@ public sealed class DocumentsArchiveController(
             return File(ms.ToArray(), "application/zip", $"gib-belge-arsivi-{DateTime.UtcNow:yyyyMMddHHmm}.zip");
         }
 
-        var headers = new[] { "Kaynak", "Belge No", "ETTN", "Tür", "Durum", "Taraf", "VKN/TCKN", "Tarih", "Tutar", "Birim", "İmza Durumu" };
+        var headers = new[] { "Kaynak", "Belge No", "ETTN", "ETTN Durumu", "Tür", "Durum", "Taraf", "VKN/TCKN", "Tarih", "Tutar", "Birim", "İmza Durumu" };
         var tableRows = rows.Select(x => (IReadOnlyList<object?>)[
             x.Source == "Outgoing" ? "Giden Fatura" : "Gelen / Yanıt",
             x.DocumentNumber ?? "-",
-            x.Ettn ?? "-",
+            x.Ettn is null || x.EttnStatus is { } known && !Ettn.IsKnownToGib(known) ? "-" : x.Ettn,
+            x.EttnStatus is { } ettn ? Ettn.Label(ettn) : "Gelen belge",
             x.DocumentType,
             x.Status,
             x.PartyTitle,
@@ -219,7 +221,6 @@ public sealed class DocumentsArchiveController(
         decimal? payable = decimal.TryParse(payableEl?.Value.Trim().Replace(',', '.'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
         var currency = payableEl?.Attribute("currencyID")?.Value ?? FirstVal("DocumentCurrencyCode");
 
-        // This is a structural preview. Schema and signature verification belong to the incoming service.
         var recognized = rootName is "Invoice" or "ApplicationResponse" or "DespatchAdvice" or "ReceiptAdvice";
         var complete = recognized && !string.IsNullOrWhiteSpace(FirstVal("ID"))
             && DateOnly.TryParseExact(FirstVal("IssueDate"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
@@ -267,13 +268,14 @@ public sealed class DocumentsArchiveController(
 
         if (v is not ("responses" or "incoming"))
         {
-            await using var cmd = conn.Command("""
+            await using var cmd = conn.Command($$"""
                 SELECT TOP (@take)
-                    Id, DocumentNumber, DraftNumber, Ettn, DocumentType, Status,
+                    i.Id, DocumentNumber, DraftNumber, Ettn, DocumentType, Status,
                     ISNULL(CustomerTitle, CustomerTaxId) AS CustomerTitle,
                     CustomerTaxId, COALESCE(TransmittedAt, SignedAt, CreatedAt) AS DocDate,
-                    PayableAmount, Currency, SignedXmlSha256
-                  FROM dbo.Invoices
+                    PayableAmount, Currency, SignedXmlSha256, JSON_VALUE(i.ContentJson, '$.issuanceChannel') AS Channel,
+                    {{DAL.Invoices.InvoiceRepository.EttnColumns}}
+                  FROM dbo.Invoices i
                  WHERE TenantId = @t
                    AND (@signedOnly = 0 OR SignedXmlSha256 IS NOT NULL)
                    AND (@q IS NULL OR DocumentNumber LIKE @q OR DraftNumber LIKE @q OR CustomerTitle LIKE @q OR CustomerTaxId LIKE @q OR CAST(Ettn AS nvarchar(50)) LIKE @q)
@@ -305,7 +307,8 @@ public sealed class DocumentsArchiveController(
                     r.Get<decimal>("PayableAmount"),
                     r.Get<string>("Currency"),
                     !string.IsNullOrEmpty(sha),
-                    sha));
+                    sha,
+                    EttnStatus: DAL.Invoices.InvoiceRepository.ReadEttnStatus(r, DAL.Invoices.InvoiceRepository.ReadChannel(r), Enum.Parse<DocumentStatus>(r.Get<string>("Status")))));
             }
         }
 

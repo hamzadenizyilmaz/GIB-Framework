@@ -1,6 +1,5 @@
 namespace GIBFramework.Services.EArchive;
 
-/// <summary>e-Arşiv raporundaki faturaUrl alanı GİB'in erişebileceği bir adres olmalıdır.</summary>
 public sealed class EArchiveLinkPolicy(AppOptions app, IHostEnvironment host)
 {
     public void EnsurePublic()

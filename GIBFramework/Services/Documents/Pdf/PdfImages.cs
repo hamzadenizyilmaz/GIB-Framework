@@ -211,7 +211,6 @@ public static class PdfImages
         return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
 
-    // Yalnız görüntünün gerektirdiği kadar açılır; şişirilmiş dosya belleği dolduramaz.
     private static byte[] Inflate(byte[] data, int size)
     {
         using var input = new MemoryStream(data);

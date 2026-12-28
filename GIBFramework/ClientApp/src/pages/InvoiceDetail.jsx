@@ -1,9 +1,9 @@
 import { HtmlPreview } from '../components/HtmlPreview.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, download } from '../api.js';
+import { api, ApiError, download } from '../api.js';
 import { signInvoiceWithESign } from '../esignBridge.js';
-import { actorLabel, fmtActorType, fmtAuditAction, fmtDate, fmtMoney, fmtNumber, parseIssues, STATUS, todayIso, UNITS } from '../format.js';
+import { actorLabel, ettnInfo, fmtActorType, fmtAuditAction, fmtDate, fmtMoney, fmtNumber, parseIssues, STATUS, todayIso, UNITS } from '../format.js';
 import { useSession } from '../session.jsx';
 import { ReportStatus } from './EArchiveReports.jsx';
 import { PAYMENT_METHODS } from './InvoiceForm.jsx';
@@ -15,11 +15,6 @@ import { TenantRequired } from './settings/SettingsLayout.jsx';
 const UNIT_LABELS = Object.fromEntries(UNITS);
 
 const isPortal = (i) => i.issuanceChannel === 'GibPortal';
-const hasOfficialGibEttn = (i) => (
-  (isPortal(i) && ['Signing', 'Signed', 'Queued', 'Transmitting', 'Sent', 'Acknowledged', 'Delivered', 'Accepted', 'Cancelled', 'Objected'].includes(i.status))
-  || (!isPortal(i) && Boolean(i.providerReference) && !String(i.providerReference).startsWith('SBX-')
-    && ['Sent', 'Acknowledged', 'Delivered', 'Accepted', 'Cancelled', 'Objected'].includes(i.status))
-);
 
 function ActionDropdown({ label, icon, variant = 'outline-secondary', align = 'start', items }) {
   const [open, setOpen] = useState(false);
@@ -375,7 +370,7 @@ function SendInvoiceModal({ invoice, base, initialChannels, onClose, toast }) {
 
 function EFaturaSignModal({ invoice, efaturaBase, onCompleted, onClose, toast }) {
   const [params, setParams] = useState(null);
-  const [phase, setPhase] = useState('loading'); // loading | ready | connecting | signing | sending | done | error
+  const [phase, setPhase] = useState('loading');
   const [statusMsg, setStatusMsg] = useState('GİB e-Fatura taslak durumu kontrol ediliyor…');
   const [errorMsg, setErrorMsg] = useState(null);
   const [note, setNote] = useState('');
@@ -573,6 +568,17 @@ function EFaturaSignModal({ invoice, efaturaBase, onCompleted, onClose, toast })
   );
 }
 
+async function loadReports(invoiceId) {
+  try {
+    const page = await api.get(`/v3/api/earsiv-reports?invoiceId=${invoiceId}`);
+    if (!Array.isArray(page?.items)) throw new ApiError(200, 'INVALID_RESPONSE', 'e-Arşiv rapor listesi okunamadı.');
+    return { reports: page.items, reportsError: null };
+  } catch (error) {
+    if (error?.code === 'ABORTED') throw error;
+    return { reports: [], reportsError: error };
+  }
+}
+
 export const InvoiceDetail = () => <TenantRequired><InvoiceDetailView /></TenantRequired>;
 
 function InvoiceDetailView() {
@@ -589,9 +595,9 @@ function InvoiceDetailView() {
       api.get(`/v3/api/invoices/${id}`),
       api.get(`/v3/api/invoices/${id}/history`),
       session.can('AuditRead') ? api.get(`/v3/api/audit/events?entityId=${encodeURIComponent(id)}&take=25`).catch(() => []) : Promise.resolve([]),
-      api.get(`/v3/api/earsiv-reports?invoiceId=${id}`).then((r) => r.items).catch(() => []),
+      loadReports(id),
     ]);
-    return { invoice, history, auditEvents, reports };
+    return { invoice, history, auditEvents: Array.isArray(auditEvents) ? auditEvents : [], ...reports };
   }, [id]);
 
   if (loading && !data) return <Spinner />;
@@ -832,7 +838,7 @@ function InvoiceDetailView() {
         <div>
           <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
             {isGibDoc ? (
-              <span className="badge text-bg-success"><i className="bi bi-patch-check me-1" />GİB Resmî Belgesi · {i.documentNumber || i.ettn}</span>
+              <span className="badge text-bg-success"><i className="bi bi-patch-check me-1" />GİB Resmî Belgesi · {i.documentNumber || ettnInfo(i).value}</span>
             ) : (
               <span className="badge text-bg-warning-subtle text-warning-emphasis border border-warning-subtle">
                 <i className="bi bi-info-circle me-1" />Taslak Önizleme (Henüz GİB’e iletilmedi) · {i.documentNumber || i.draftNumber}
@@ -966,7 +972,7 @@ function InvoiceDetailView() {
         <div className="card-body py-2 px-3">
           {(() => {
             const fileNameBase = i.documentNumber || i.draftNumber || i.id;
-            const gibVerified = hasOfficialGibEttn(i);
+            const gibVerified = ettnInfo(i).verified;
             const formatItems = [];
             if (session.can('InvoiceFullDocument')) {
               formatItems.push(
@@ -1178,21 +1184,8 @@ function InvoiceDetailView() {
               <dt className="col-6">Senaryo / Profil</dt><dd className="col-6 mono">{i.profile || '—'}</dd>
               <dt className="col-6">ETTN</dt>
               <dd className="col-6 mono">
-                {hasOfficialGibEttn(i) ? (
-                  <>
-                    {i.ettn}
-                    {isPortal(i) && i.status === 'Signing' && (
-                      <span className="d-block text-warning-emphasis small" style={{ fontFamily: 'inherit' }}>
-                        {i.documentType === 'EFatura' ? 'GİB e-Fatura Portal taslağı · Mali Mühür onayı bekliyor' : 'GİB e-Arşiv Portal taslağı · İmza bekliyor'}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <span className="text-body-secondary" style={{ fontFamily: 'inherit' }}>
-                    —
-                    <span className="d-block small">GİB’e iletilmedi (ETTN yalnızca GİB kabulüyle alınır)</span>
-                  </span>
-                )}
+                {ettnInfo(i).value || '—'}
+                <span className={`d-block small text-${ettnInfo(i).tone}-emphasis`} style={{ fontFamily: 'inherit' }}>{ettnInfo(i).label}</span>
               </dd>
               <dt className="col-6">Düzenleme</dt><dd className="col-6">{fmtDate(i.issueDate)} {String(i.issueTime).slice(0, 8)}</dd>
               <dt className="col-6">Teslim/hizmet</dt><dd className="col-6">{fmtDate(i.deliveryDate) || '—'}</dd>
@@ -1239,6 +1232,7 @@ function InvoiceDetailView() {
               </>
             )}
           </Card>
+          {data.reportsError && <Card title="GİB e-Arşiv raporu" icon="calendar2-check"><ErrorAlert error={data.reportsError} /></Card>}
           {data.reports.length > 0 && <Card title="GİB e-Arşiv raporu" icon="calendar2-check">
             {data.reports.map((r) => (
               <div key={r.id} className="small d-flex flex-wrap justify-content-between gap-2 mb-1">

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api, download } from '../api.js';
-import { fmtDate, fmtMoney } from '../format.js';
+import { fmtDate } from '../format.js';
 import { useSession } from '../session.jsx';
 import { BusyButton, Card, Empty, ErrorAlert, PageHeader, Spinner, useLoad, useToast } from '../components/ui.jsx';
 import { TenantRequired } from './settings/SettingsLayout.jsx';

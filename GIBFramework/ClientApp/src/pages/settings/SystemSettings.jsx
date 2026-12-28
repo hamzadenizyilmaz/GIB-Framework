@@ -3,6 +3,7 @@ import { api } from '../../api.js';
 import { fmtDate, fmtNumber, istanbulNow } from '../../format.js';
 import { BusyButton, Card, ErrorAlert, Spinner, useLoad } from '../../components/ui.jsx';
 import { SettingsLayout } from './SettingsLayout.jsx';
+import { UpdateCard } from './UpdateCard.jsx';
 
 const SIGNING_MODES = {
   DevSelfSigned: ['Geliştirme sertifikası', 'warning'],
@@ -98,6 +99,7 @@ export function CertificateSettings() {
 
 export function SystemSettings() {
   const [live, setLive] = useState(true);
+  const [restarting, setRestarting] = useState(false);
   const [state, setState] = useState({ loading: true, data: null, error: null });
   const [tickMs, setTickMs] = useState(() => Date.now());
   const clockOffsetRef = useRef(0);
@@ -170,7 +172,8 @@ export function SystemSettings() {
           </BusyButton>
         </div>
       )}>
-      <ErrorAlert error={error} />
+      <ErrorAlert error={restarting ? null : error} />
+      <UpdateCard onRestarting={setRestarting} />
       {loading && !status ? <Spinner /> : status && (
         <>
           {status.readiness && <div className={`alert alert-${status.readiness.ready ? 'success' : 'warning'}`} role="status">

@@ -316,7 +316,6 @@ public sealed partial class EFaturaPortalClient(IHttpClientFactory httpFactory, 
             return;
         }
 
-        // Comet response contains script tags calling parent.updateCometStatus('{...}')
         var statusMatches = CometStatusRegex().Matches(body);
         if (statusMatches.Count > 0)
         {

@@ -13,7 +13,7 @@ export const SETTINGS = [
       { to: '/settings/notes', icon: 'sticky', label: 'Not şablonları', text: 'Faturaya eklenecek hazır notlar', policy: 'InvoiceRead', tenant: true },
       { to: '/settings/banks', icon: 'bank2', label: 'Banka hesapları', text: 'IBAN bilgileri ve fatura notu', policy: 'InvoiceRead', tenant: true },
       { to: '/settings/numbering', icon: '123', label: 'Numaralandırma', text: 'Belge serileri ve sayaçlar', policy: 'InvoiceRead', tenant: true },
-      { to: '/settings/certificate', icon: 'patch-check', label: 'E-İmza / Mali Mühür', text: 'Web üzerinden USB akıllı kart, yerel köprü veya PFX bağlantısı ve XAdES-BES imzalama' },
+      { to: '/settings/certificate', icon: 'patch-check', label: 'E-İmza / Mali Mühür', text: 'Sertifika, imza cihazları, bekleyen imzalar, HSM ve otomatik faturalama' },
     ],
   },
   {

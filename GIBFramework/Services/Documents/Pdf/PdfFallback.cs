@@ -3,8 +3,6 @@ using System.Text;
 
 namespace GIBFramework.Services.Documents.Pdf;
 
-// Each PDF embeds only the outlines it uses. Each Type 3 font uses one-byte
-// codes, with no more than 100 entries in its ToUnicode bfchar section.
 internal sealed class PdfFallback
 {
     private const int GroupSize = 100;

@@ -4,11 +4,6 @@ namespace GibFramework\WooCommerce;
 
 defined('ABSPATH') || exit;
 
-/**
- * WooCommerce siparişlerini veritabanında kuyruklar, kilitler, GIB Framework paneline aktarır ve
- * panelden dönen olayları (durum, belge no, Resmi Fatura linki, 8 haneli erişim kodu) işler.
- * HPOS (Custom Order Tables) ve klasik wp_posts ile %100 uyumludur.
- */
 final class Queue
 {
     public const STATUSES = [
@@ -19,7 +14,6 @@ final class Queue
         'İnceleme'          => ['InDoubt', 'Rejected', 'Cancelled', 'Objected', 'Failed'],
     ];
 
-    /** @var array<string, bool> */
     private static array $schemaCache = [];
 
     public static function tableInvoices(): string
@@ -172,7 +166,6 @@ final class Queue
         }
     }
 
-    /** @return array<string, mixed>|null */
     public static function getOrderRow(int $orderId): ?array
     {
         if ($orderId <= 0 || !self::hasTable(self::tableInvoices())) {
@@ -255,7 +248,6 @@ final class Queue
             self::backfill($settings);
             self::process($settings);
 
-            // Son 1000 istek kaydını tut
             $cutoff = $wpdb->get_var("SELECT `id` FROM `{$req}` ORDER BY `id` DESC LIMIT 1 OFFSET 999");
             if ($cutoff !== null && is_numeric($cutoff)) {
                 $wpdb->query($wpdb->prepare("DELETE FROM `{$req}` WHERE `id` < %d", (int) $cutoff));
@@ -561,7 +553,6 @@ final class Queue
         ));
     }
 
-    /** @return bool false ise kuyruk durdu */
     private static function deliver(WebhookClient $client, array $row, array $settings): bool
     {
         global $wpdb;

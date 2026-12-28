@@ -120,6 +120,7 @@ public sealed class GibPortalController(GibPortalService portal, Services.Docume
     public async Task<IActionResult> Sms(Guid id, CancellationToken ct) => Ok(await portal.SendSmsAsync(id, ct));
 
     [HttpPost("invoices/{id:guid}/sign")]
+    [Infrastructure.Background.AllowDuringMaintenance]
     [Authorize(Policy = Policies.InvoiceSign)]
     public async Task<InvoiceView> Sign(Guid id, [FromBody] GibPortalSignRequest request, CancellationToken ct) =>
         (await portal.SignAsync(id, request.SmsCode, ct)).ToView(maskPersonalData: false);

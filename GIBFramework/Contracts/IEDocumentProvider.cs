@@ -11,9 +11,7 @@ public sealed record TaxpayerLookupResult(
 public enum SendOutcome
 {
     Accepted,
-
     Rejected,
-
     Unknown,
 }
 
@@ -28,7 +26,6 @@ public sealed record SendRequest(
     string? CustomerAlias,
     GibConnection? Connection = null);
 
-/// <summary>Belgenin gönderildiği resmî GİB bağlantısı; belgeyle birlikte saklanır ve durum sorgusu da aynı bağlantıyı kullanır.</summary>
 public sealed record GibConnection(Guid ProfileId, GibPortalEnvironment Environment, string? Endpoint, string SenderAlias,
     EDocumentType DocumentType = EDocumentType.EFatura);
 
@@ -43,8 +40,6 @@ public enum ProviderDocumentState
     Accepted,
     Rejected,
     Cancelled,
-
-    /// <summary>Sağlayıcı yanıt verdi ancak belgenin sonucu bundan çıkarılamıyor; hiçbir durum geçişi yapılmaz.</summary>
     Unknown,
 }
 

@@ -175,9 +175,11 @@ public sealed partial class UserAdminService(
         }
 
         var platformRole = roles.Contains(Roles.PlatformSuperAdmin);
-        if (roles.Count == 0 || (platformRole ? tenantId is not null || roles.Any(r => r != Roles.PlatformSuperAdmin) : tenantId is null))
+        var others = roles.Where(r => r != Roles.PlatformSuperAdmin).ToList();
+        var valid = !platformRole ? others.Count > 0 && tenantId is not null : tenantId is null ? others.Count == 0 : others.Contains(Roles.TenantOwner);
+        if (!valid)
         {
-            throw new ValidationFailedException("USER_ROLE_SCOPE", "Platform yöneticisi tek başına ve firmasız atanır. Diğer roller için firma zorunludur.", []);
+            throw new ValidationFailedException("USER_ROLE_SCOPE", "Platform yöneticisi rolü firmasız bir hesaba tek başına veya firmanın Genel Müdür / CEO hesabına ek olarak verilir. Diğer roller için firma zorunludur.", []);
         }
 
         if (IsPlatformAdmin)

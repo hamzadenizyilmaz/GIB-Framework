@@ -11,8 +11,8 @@ public sealed partial class ExceptionHandlingMiddleware(RequestDelegate next, IL
         DomainException d => (StatusCodes.Status422UnprocessableEntity, d.Code, (IReadOnlyList<string>)[]),
         NotFoundException => (StatusCodes.Status404NotFound, "NOT_FOUND", []),
         ConflictException c => (StatusCodes.Status409Conflict, c.Code, []),
+        Services.Updates.UpdateException u => (u.Code == "UPDATE_IN_PROGRESS" ? StatusCodes.Status409Conflict : StatusCodes.Status422UnprocessableEntity, u.Code, []),
         ForbiddenOperationException f => (StatusCodes.Status403Forbidden, f.Code, []),
-        // İstemci vazgeçmedi: iptal, veritabanı veya dış servis zaman aşımından geliyor.
         OperationCanceledException or TimeoutException or SqlException { Number: -2 or 1205 } => (StatusCodes.Status503ServiceUnavailable, "TIMEOUT", []),
         ProviderUnavailableException => (StatusCodes.Status503ServiceUnavailable, "PROVIDER_UNAVAILABLE", []),
         GibPortalException g => (StatusCodes.Status502BadGateway, g.SessionExpired ? "GIB_PORTAL_SESSION_EXPIRED" : "GIB_PORTAL_ERROR", []),

@@ -1,4 +1,4 @@
-# GIB Framework 7.5.1 kurulum kılavuzu
+# GIB Framework 7.5.5 kurulum kılavuzu
 
 ## Gereksinimler
 
@@ -16,7 +16,7 @@ Komutları deponun kökünde PowerShell ile çalıştırın.
 2. Yerel veya uzak boş veritabanında tam kurulumu çalıştırın:
 
    ```powershell
-   sqlcmd -S '.\SQLEXPRESS' -d 'GIBFramework' -E -C -b -f 65001 -i database/GIBFramework-Install-v7.5.0.sql
+   sqlcmd -S '.\SQLEXPRESS' -d 'GIBFramework' -E -C -b -f 65001 -i database/GIBFramework-Install-v7.5.5.sql
    ```
 
 3. JWT anahtarını ve ilk yönetici bilgilerini yerel kullanıcı sırlarına ekleyin. Parola kullanıcı kodunu içermemeli ve uygulamanın parola kurallarını karşılamalıdır.
@@ -61,8 +61,8 @@ Paneli anlık yenilemeyle geliştirmek için API 5097'de çalışırken ikinci t
 
 | Hedef | Betik |
 |---|---|
-| Sıfırdan tam kurulum (Yerel / Plesk) | [GIBFramework-Install-v7.5.0.sql](database/GIBFramework-Install-v7.5.0.sql) |
-| Mevcut veritabanını yükseltme (tüm eski sürümler) | [GIBFramework-Update-v7.5.0.sql](database/GIBFramework-Update-v7.5.0.sql) |
+| Sıfırdan tam kurulum (Yerel / Plesk) | [GIBFramework-Install-v7.5.5.sql](database/GIBFramework-Install-v7.5.5.sql) |
+| Mevcut veritabanını yükseltme (tüm eski sürümler) | [GIBFramework-Update-v7.5.5.sql](database/GIBFramework-Update-v7.5.5.sql) |
 
 ### Tarayıcıdan ilk yönetici kurulumu
 
@@ -86,7 +86,7 @@ SELECT MAX(Version) AS SchemaVersion FROM dbo.SchemaInfo;
 SELECT name, is_enabled FROM sys.security_policies WHERE name = N'TenantIsolation';
 ```
 
-Kurulum ve yükseltme hedefi `11`, satır güvenliği durumu `is_enabled = 1`. Uygulama daha eski şemada açılmaz. Önce geri yüklenebilir yedek alın ve yükseltmeyi bir kopyada sınayın. Sürüm 10 dahil mevcut tesislerde güncel `database/GIBFramework-Update-v7.5.0.sql` betiğini çalıştırın. Aşağıdaki sorgu anahtarları sırasıyla OutboxEventId, Channel, Recipient, TemplateKey olarak döndürmelidir.
+Kurulum ve yükseltme hedefi `12`, satır güvenliği durumu `is_enabled = 1`. Uygulama daha eski şemada açılmaz. Önce geri yüklenebilir yedek alın ve yükseltmeyi bir kopyada sınayın. Sürüm 10 dahil mevcut tesislerde güncel `database/GIBFramework-Update-v7.5.5.sql` betiğini çalıştırın. Aşağıdaki sorgu anahtarları sırasıyla OutboxEventId, Channel, Recipient, TemplateKey olarak döndürmelidir.
 
 ```sql
 SELECT COL_NAME(c.object_id, c.column_id) AS KeyColumn
@@ -103,7 +103,7 @@ ORDER BY c.key_ordinal;
    dotnet publish GIBFramework/GIBFramework.csproj -c Release -r win-x64 --self-contained true -o ./publish/httpdocs
    ```
 
-2. `publish/httpdocs/` içeriğini IIS/Plesk sitesi köküne aktarın. `GIBFramework.exe`, `web.config`, `wwwroot/app/` ve `DAL/Seed/` yayın içinde yer alır. SQL betiklerini hedef veritabanına ayrı yönetici oturumundan uygulayın.
+2. `publish/httpdocs/` içeriğini IIS/Plesk sitesi köküne aktarın. `GIBFramework.exe`, `web.config`, `wwwroot/app/`, `DAL/Seed/`, `database/` ve `tools/` yayın içinde yer alır. SQL betiklerini hedef veritabanına ayrı yönetici oturumundan uygulayın.
 3. Uygulama havuzunu 64 bit ve tek işçi süreci ile çalıştırın. HTTPS sertifikasını siteye bağlayın ve aşağıdaki değerleri dağıtım ortamından sağlayın.
 
 | Ortam değişkeni | Değer veya açıklama |
@@ -117,7 +117,7 @@ ORDER BY c.key_ordinal;
 | `App__PublicUrl` / `AllowedHosts` | Panelin HTTPS kök adresi ve noktalı virgülle ayrılmış izinli sunucu adları. Liste boşsa HTTPS kök adresinin alan adı kullanılır. |
 | `Demo__Enabled` / `Demo__PublicLogin` / `Compliance__AllowUnapprovedRules` | `false` |
 | `Compliance__SeedPath` | Onaylı kural ve vergi veri paketinin dizini |
-| `Signing__Mode` / `Signing__TrustedRootSha256__0` | `WindowsStore` ve güvenilen kök sertifikanın SHA-256 değeri. Diğer kökler için dizi indeksini artırın. |
+| `Signing__Mode` / `Signing__Modules__0__Name` | `WindowsStore`. HSM modülleri için [e-imza kılavuzuna](docs/e-imza.md) bakın. Kamu SM kökleri uygulamayla gelir; başka kök için `Signing__TrustedRootSha256__0` ekleyin. |
 | `Providers__Active` / `Providers__GibDirectEnabled` / `Providers__GibDirectEnvironment` | GİB doğrudan entegrasyon için `GibDirect` / `true` / `Production`. GİB onayı, tanımlı IP ve mali mühür gerekir. |
 | `Providers__PortalOnly` | GİB doğrudan entegrasyon izniniz yoksa `true`. Belge gönderimi kapanır; resmî portalda düzenlenen belgeler içe aktarılır. |
 | `EFatura__DirectoryPath` | GİB kayıtlı kullanıcı dizininin (`pk.xml` / `pk.json`) yolu |
@@ -136,7 +136,7 @@ Ayar ayrıntıları ve XSD dizin özetinin hesaplanması [README.md](README.md#y
 GİB doğrudan e-Arşiv bağlantısında faturalar tek tek gönderilmez; uygulama her gün için imzalı bir rapor hazırlar ve en geç izleyen günün sonuna kadar GİB'e gönderir. Şunlar gerekir:
 
 1. **GİB bağlantısı:** `Providers__Active=GibDirect`, `Providers__GibDirectEnabled=true` ve **GİB Bağlantıları** ekranında varsayılan bir “GİB e-Arşiv doğrudan entegrasyon” profili. Canlı servis adresini GİB, başvurunuzu onaylayınca bildirir.
-2. **Mali mühür:** Rapor, firmanın kendi mali mührüyle imzalanır. `Signing__TrustedRootSha256__0` değeri mührün kök sertifikasının SHA-256 özeti olmalıdır.
+2. **Mali mühür:** Rapor, firmanın kendi mali mührüyle imzalanır. Rapor için sunucudan erişilen bir sertifika gerekir; yalnız USB kart kullanan firma raporu otomatik gönderemez.
 3. **Zaman damgası:** **Ayarlar › Sistem ayarları › Zaman damgası** bölümüne hizmet adresini girip “Dene” ile sınayın. Deneme, ücretli hesapta bir kontör harcar.
 4. **Genel HTTPS adresi:** `App__PublicUrl` internetten açılabilmelidir. Raporda her faturanın indirme adresi bulunur.
 5. **Çıkış izinleri:** Sunucu GİB'e, zaman damgası hizmetine ve sertifikalarda yazan iptal listesi (CRL) adreslerine ulaşabilmelidir.
@@ -146,8 +146,10 @@ Arka plan işçisi raporu kendisi oluşturur ve gönderir. Kapatmak için `Worke
 
 ### Yükseltme ve geri dönüş
 
+7.5.5 kurulduktan sonraki sürümlerde program dosyaları ve veritabanı panelden birlikte güncellenebilir. Güncelleyicinin kurulumu, Plesk kısıtları ve kurtarma adımları [güncelleme kılavuzundadır](docs/guncelleme.md). Güncelleyicisi olmayan kurulumları aşağıdaki adımlarla yükseltin.
+
 1. SQL veritabanını, kanıt kasasını, anahtar dizinini ve `App_Data` altındaki IP/güvenlik kurallarını yedekleyin. Mevcut JWT anahtarını, fatura bağlantı imzalama anahtarını, Data Protection anahtarlarını ve uygulama adını koruyun.
-2. IIS uygulamasını durdurun. Mevcut veritabanında `database/GIBFramework-Update-v7.5.0.sql` yükseltme betiğini uygulayın (tüm eski sürümleri veri kaybı olmadan Şema 11 ve `dbo.CargoCarrierDefinitions` tablosuna yükseltir). Betik çalışırken uygulama ve bu veritabanına bağlı diğer programlar kapalı olmalıdır; açık bir bağlantı varsa betik son adımda (`READ_COMMITTED_SNAPSHOT`) o bağlantı kapanana kadar bekler. Yeni uygulama dosyalarını aktarın ve siteyi başlatın.
+2. IIS uygulamasını durdurun. Mevcut veritabanında `database/GIBFramework-Update-v7.5.5.sql` yükseltme betiğini uygulayın (tüm eski sürümleri veri kaybı olmadan Şema 12 ve `dbo.CargoCarrierDefinitions` tablosuna yükseltir). Betik çalışırken uygulama ve bu veritabanına bağlı diğer programlar kapalı olmalıdır; açık bir bağlantı varsa betik son adımda (`READ_COMMITTED_SNAPSHOT`) o bağlantı kapanana kadar bekler. Yeni uygulama dosyalarını aktarın ve siteyi başlatın. Veritabanınız zaten şema 11 olsa da 7.5.1'e geçerken betiği bir kez daha çalıştırın: portal hesabı tablosu (`dbo.GibPortalCredentials`) firma satır güvenliğine bu betikle alınır.
 3. HTTPS üzerinden `/health/ready`, yönetici girişi, IP Erişimi, fatura okuma ve örnek PDF indirmeyi kontrol edin. HTTP 503 alırsanız yetkili hesapla **Ayarlar → Sistem durumu** sayfasındaki nedeni inceleyin.
 4. Geri dönüş gerekiyorsa önceki uygulama dosyalarını ve o sürümle uyumlu veri yedeğini birlikte kullanın.
 
@@ -155,7 +157,7 @@ Arka plan işçisi raporu kendisi oluşturur ve gönderir. Kapatmak için `Worke
 
 Mevcut GitHub deposunun temiz bir klonunda çalışma dalı açın ve gözden geçirilmiş kaynak dosyalarını kopyalayın. `git status --short` ile değişiklikleri, `git diff --cached --name-only` ile eklenecek dosyaları doğrulayın. `database/` altına şema ve başlangıç verisi betiklerini alın. Üretim SQL yedeği, uygulama anahtarları, kanıtlar, günlükler, kişisel dosyalar, `publish/` ve `artifacts/` çalışma ortamına aittir.
 
-Proje sürümü `7.5.1` ve hedef etiket `v7.5.1`. Göndermeden önce çözümün Release derlemesini ve birim testlerini çalıştırın:
+Proje sürümü `7.5.5`. `v7.5.1` etiketi daha önceki bir commit'i gösterir; bu etiketi taşımayın ve farklı commit'ten üretilen paketi o yayına eklemeyin. Yeni yayın için yeni bir sürüm ve etiket belirleyin ([yayın hazırlama](docs/guncelleme.md#yayın-hazırlama)). Göndermeden önce çözümün Release derlemesini ve birim testlerini çalıştırın:
 
 ```powershell
 dotnet build GIBFramework.sln -c Release

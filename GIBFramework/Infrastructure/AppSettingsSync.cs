@@ -227,9 +227,9 @@ public sealed class AppSettingsSync : IDisposable
         }
 
         if (!Enum.TryParse<SigningMode>(input.Signing.Mode?.Trim(), true, out var signingMode)
-            || signingMode == SigningMode.Pkcs11)
+            || (signingMode == SigningMode.Pkcs11 && string.IsNullOrWhiteSpace(signing.ModuleName)))
         {
-            errors.Add("İmza modu WindowsStore veya DevSelfSigned olmalıdır (PKCS#11 bu sürümde desteklenmez).");
+            errors.Add("İmza modu WindowsStore veya DevSelfSigned olmalıdır. HSM / PKCS#11, sunucuda Signing:Modules ile tanımlanıp E-İmza Merkezi'nden firma bazında seçilir.");
         }
         else if (!environment.IsDevelopment() && !environment.IsEnvironment(ServiceCollectionExtensions.DemoEnvironment)
             && signingMode == SigningMode.DevSelfSigned)
@@ -354,7 +354,6 @@ public sealed class AppSettingsSync : IDisposable
 
         lock (gate)
         {
-            // Persist to appsettings.json BEFORE mutating in-memory options so failed writes never report success (SYS-02).
             UpdateRoot(root =>
             {
                 root["AllowedHosts"] = allowedHosts;

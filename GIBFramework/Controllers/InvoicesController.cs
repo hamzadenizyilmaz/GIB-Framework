@@ -231,14 +231,15 @@ public sealed class InvoicesController(
         if (items.Count != page.Total || items.Select(i => i.Id).Distinct().Count() != page.Total)
             throw new ConflictException("EXPORT_CHANGED", "Liste değişti. Dışa aktarımı yineleyin.");
         page = page with { Items = items };
-        string[] headers = ["Belge No", "ETTN", "Tarih", "Belge Türü", "Tip", "Alıcı", "VKN / TCKN", "Durum", "Tutar", "Para Birimi", "Oluşturan"];
+        string[] headers = ["Belge No", "ETTN", "ETTN Durumu", "Tarih", "Belge Türü", "Tip", "Alıcı", "VKN / TCKN", "Durum", "Tutar", "Para Birimi", "Oluşturan"];
         await audit.AppendAsync(new AuditEntry("INVOICE_LIST_EXPORTED", "Invoice", format, Data: new { count = page.Items.Count }), null, ct);
         if (string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase))
         {
             var pdfRows = page.Items.Select(i => (IReadOnlyList<string>)
             [
                 i.DocumentNumber ?? i.DraftNumber ?? "-",
-                i.Ettn.ToString("D"),
+                Ettn.IsKnownToGib(i.EttnStatus) ? i.Ettn.ToString("D") : "-",
+                Ettn.Label(i.EttnStatus),
                 i.IssueDate.ToString("dd.MM.yyyy"),
                 i.DocumentType.ToString(),
                 i.TypeCode.ToString(),
@@ -255,7 +256,8 @@ public sealed class InvoicesController(
         var xlsxRows = page.Items.Select(i => (IReadOnlyList<object?>)
         [
             i.DocumentNumber ?? i.DraftNumber ?? "-",
-            i.Ettn.ToString("D"),
+            Ettn.IsKnownToGib(i.EttnStatus) ? i.Ettn.ToString("D") : "-",
+            Ettn.Label(i.EttnStatus),
             i.IssueDate,
             i.DocumentType.ToString(),
             i.TypeCode.ToString(),
@@ -294,7 +296,6 @@ public sealed class InvoicesController(
         return MaskPage(await service.ListAsync(new InvoiceQuery(null, null, null, null, Math.Clamp(take, 1, 100), skip, Task: task, Actor: actor), ct));
     }
 
-    /// <summary>Taslağın tutarlarını ve vergi sorunlarını döndürür; hiçbir kayıt oluşturmaz.</summary>
     [HttpPost("calculate")]
     [Authorize(Policy = Policies.InvoiceCreate)]
     public ActionResult<InvoiceCalculation> Calculate([FromBody] CalculateInvoiceRequest request, [FromServices] Services.Tax.TaxEngine taxes, [FromServices] IClock clock)
@@ -358,7 +359,6 @@ public sealed class InvoicesController(
     public async Task<InvoiceView> Objection(Guid id, [FromBody] ObjectionRequest request, CancellationToken ct) =>
         (await service.ObjectAsync(id, request.Method, request.ReferenceNumber, request.NotificationDate, request.Reason, ct)).ToView(Mask);
 
-    /// <summary>Resmî GİB portalında elle düzenlenip imzalanan belgenin XML/ZIP dosyasını onaylı faturaya bağlar.</summary>
     [HttpPost("{id:guid}/portal-document")]
     [Authorize(Policy = Policies.GibPortal, AuthenticationSchemes = "Bearer")]
     [RequestSizeLimit(PortalDocumentImportService.MaxUploadBytes + 64 * 1024)]
@@ -374,7 +374,6 @@ public sealed class InvoicesController(
         return (await importer.ImportAsync(id, buffer.ToArray(), ct)).ToView(Mask);
     }
 
-    /// <summary>Önceki sürümde portalda açılmış, imzalanmamış taslak bağını kaldırır. Portaldaki taslağa dokunmaz.</summary>
     [HttpPost("{id:guid}/portal-document/release")]
     [Authorize(Policy = Policies.GibPortal, AuthenticationSchemes = "Bearer")]
     public async Task<InvoiceView> ReleasePortalDraft(Guid id, [FromBody] ReasonRequest request, CancellationToken ct)

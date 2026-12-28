@@ -124,8 +124,8 @@ public static class ExportService
         var colWidth = widthTotal / colCount;
 
         var pdf = new PdfBuilder { Title = title, Author = "GIB Framework" };
-        PdfPage? page = null;
-        double y = 0;
+        PdfPage page;
+        double y;
 
         void StartPage(bool first)
         {
@@ -176,10 +176,10 @@ public static class ExportService
 
             if (rowIndex % 2 == 1)
             {
-                page!.Rect(left, y, widthTotal, rowHeight, (0.97, 0.96, 0.94));
+                page.Rect(left, y, widthTotal, rowHeight, (0.97, 0.96, 0.94));
             }
 
-            page!.StrokeRect(left, y, widthTotal, rowHeight, 0.45, 0.82);
+            page.StrokeRect(left, y, widthTotal, rowHeight, 0.45, 0.82);
             for (var c = 0; c < headers.Count; c++)
             {
                 var cx = left + (c * colWidth);

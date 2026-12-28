@@ -56,9 +56,9 @@ public sealed class ReadinessCheck(
             return Result();
         }
 
-        if (demo.Enabled || signing.Mode != SigningMode.WindowsStore)
+        if (demo.Enabled || signing.Mode == SigningMode.DevSelfSigned)
         {
-            return Result("Üretim için demo kapalı ve imza modu WindowsStore olmalıdır.");
+            return Result("Üretimde demo kapalı olmalı ve test imza sertifikası (DevSelfSigned) kullanılmamalıdır.");
         }
 
         if (providers.GibDirectEnabled && providers.GibDirectEnvironment != GibPortalEnvironment.Production)
@@ -66,10 +66,9 @@ public sealed class ReadinessCheck(
             return Result("GİB doğrudan entegrasyonu açık ancak test ortamına ayarlı (Providers:GibDirectEnvironment).");
         }
 
-        if (signing.TrustedRootSha256.Length == 0
-            || signing.TrustedRootSha256.Any(hash => hash.Length != 64 || !hash.All(Uri.IsHexDigit)))
+        if (signing.TrustedRootSha256.Any(hash => hash.Length != 64 || !hash.All(Uri.IsHexDigit)))
         {
-            return Result("Güvenilen kök sertifikaların SHA-256 özetleri yapılandırılmalıdır.");
+            return Result("Signing:TrustedRootSha256 değerleri 64 haneli SHA-256 özeti olmalıdır.");
         }
 
         if (!directory.Ready)

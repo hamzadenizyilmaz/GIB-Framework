@@ -17,7 +17,6 @@ const SALE_NOTES = [['referenceNumber', 'Fatura referans numarası'], ['storeNam
 export const PAYMENT_METHODS = [
   ['KART', 'Kredi kartı / banka kartı'], ['HAVALE', 'EFT / havale'], ['KAPIDAODEME', 'Kapıda ödeme'], ['ODEMEARACISI', 'Ödeme aracısı'], ['DIGER', 'Diğer'],
 ];
-// GİB raporundaki internet satışı alanları; faturanın üzerindeki satırları sunucu bu bilgilerden yazar.
 const SALE_FIELDS = [
   ['webAddress', 'Satış yapılan web adresi', 'text', 300],
   ['paymentMethod', 'Ödeme şekli', 'select'],

@@ -29,8 +29,6 @@ public sealed class RuleEvaluatorRegistry
         new InvoiceObligationThresholdEvaluator(),
     ]);
 
-    public IReadOnlyCollection<string> Kinds => _byKind.Keys;
-
     public bool TryGet(string kind, [NotNullWhen(true)] out IRuleEvaluator? evaluator) => _byKind.TryGetValue(kind, out evaluator);
 
     public IRuleEvaluator Get(string kind) =>

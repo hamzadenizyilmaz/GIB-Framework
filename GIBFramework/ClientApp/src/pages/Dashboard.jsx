@@ -185,7 +185,7 @@ export function Dashboard() {
                         <tbody>
                           {invoices.slice(0, 8).map((i) => (
                             <tr key={i.id}>
-                              <td className="mono"><Link to={`/invoices/${i.id}`}>{i.documentNumber || i.draftNumber || i.ettn || 'Taslak'}</Link></td>
+                              <td className="mono"><Link to={`/invoices/${i.id}`}>{i.documentNumber || i.draftNumber || 'Taslak'}</Link></td>
                               <td>{fmtDate(i.issueDate)}</td>
                               <td><DocTypeBadge type={i.documentType} /></td>
                               <td><div className="invoice-result-customer">{i.customerTitle || i.customerTaxId}</div></td>

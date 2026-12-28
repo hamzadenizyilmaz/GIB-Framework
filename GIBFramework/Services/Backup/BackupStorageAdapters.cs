@@ -11,8 +11,6 @@ using Renci.SshNet;
 
 namespace GIBFramework.Services.Backup;
 
-public sealed record BackupRemoteFile(string Key, long SizeBytes, DateTimeOffset LastModifiedUtc);
-
 public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostEnvironment env)
 {
     public async Task TestConnectionAsync(BackupProviderKind provider, BackupConfigSettings s, string? secret, CancellationToken ct)
@@ -179,9 +177,6 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
                 _ = WNetCancelConnection2(share.TrimEnd('\\'), 0, true);
         }
     }
-
-    private static Task WithSmbConnection(string share, string? username, string? password, Action<string> action) =>
-        WithSmbConnection(share, username, password, dir => { action(dir); return Task.FromResult(true); });
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private sealed class NetResource
@@ -517,7 +512,6 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
         }
     }
 
-    /// <summary>Sunucu anahtarı doğrulanmadan parola ve yedek gönderilmez; parmak izi işletici tarafından bir kez onaylanır.</summary>
     private static void ConnectVerified(SftpClient client, string? expected)
     {
         static string Normalize(string? value)
@@ -662,7 +656,6 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
         Func<Stream, StreamReader, StreamWriter, Task<T>> work, CancellationToken ct)
     {
         using var tcp = new TcpClient();
-        // Yanıt vermeyen sunucu yedekleme işçisini süresiz bekletemez.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromMinutes(10));
         using var abort = limit.Token.Register(tcp.Dispose);

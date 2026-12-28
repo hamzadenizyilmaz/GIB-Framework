@@ -9,6 +9,7 @@ namespace GIBFramework.Controllers;
 
 [ApiController]
 [Route("v3/api/auth")]
+[Infrastructure.Background.AllowDuringMaintenance]
 public sealed class AuthController(AuthService auth) : ControllerBase
 {
     public const string LoginRateLimitPolicy = "login";
@@ -30,7 +31,6 @@ public sealed class AuthController(AuthService auth) : ControllerBase
         };
     }
 
-    /// <summary>Giriş ekranı tanıtım düğmesini buna göre gösterir.</summary>
     [HttpGet("demo")]
     [AllowAnonymous]
     public async Task<IActionResult> Demo(CancellationToken ct) => Ok(new { enabled = await auth.VisitorLoginAvailableAsync(ct) });

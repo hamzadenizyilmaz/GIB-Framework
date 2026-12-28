@@ -4,12 +4,15 @@ using System.Xml;
 using GIBFramework.DAL;
 using GIBFramework.DAL.Catalog;
 using GIBFramework.DAL.Invoices;
+using GIBFramework.DAL.Signing;
 using GIBFramework.DAL.Tenants;
 using GIBFramework.Infrastructure.Providers;
 using GIBFramework.Models.Audit;
 using GIBFramework.Models.Evidence;
+using GIBFramework.Models.Signing;
 using GIBFramework.Services.Compliance;
 using GIBFramework.Services.Qr;
+using GIBFramework.Services.Signing;
 using GIBFramework.Services.Tax;
 using GIBFramework.Services.Ubl;
 
@@ -50,6 +53,9 @@ public sealed partial class InvoiceService(
     WorkerOptions workerOptions,
     Services.Providers.GibConnectionResolver gibConnections,
     Services.EArchive.EArchiveLinkPolicy reportLinks,
+    SigningRepository signingJobs,
+    SigningPolicyService signingPolicies,
+    SigningDeviceService signingDevices,
     ILogger<InvoiceService> logger)
 {
     private const string SignedStage = "signed";
@@ -135,7 +141,6 @@ public sealed partial class InvoiceService(
 
         try
         {
-            // Taslak numarası resmî değildir, boşluk bırakabilir: ayrı işlemde alınır ki eşzamanlı kayıtlar birbirini beklemesin.
             var numbering = await connections.BeginAsync(conn, ct);
             await using (numbering.Transaction)
             {
@@ -185,8 +190,6 @@ public sealed partial class InvoiceService(
             return false;
         if (existing.TypeCode != incoming.TypeCode)
             return false;
-        // ApplyDecision, e-Arşiv alıcısında varsayılan TEMELFATURA profilini EARSIVFATURA'ya dönüştürür;
-        // aynı webhook/istek tekrarında bu yönlendirme farkı payload çakışması sayılmamalıdır.
         var autoRoutedEArchive = existing.Profile == InvoiceProfile.EARSIVFATURA
             && incoming.Profile == InvoiceProfile.TEMELFATURA
             && existing.DocumentType == EDocumentType.EArsiv;
@@ -399,6 +402,7 @@ public sealed partial class InvoiceService(
             new { selfApproval = string.Equals(invoice.CreatedBy, actor.UserId, StringComparison.OrdinalIgnoreCase) }, ct);
         await scope.Transaction.CommitAsync(ct);
         wakeup.PulseMessaging();
+        wakeup.PulseSigning();
         return invoice;
     }
 
@@ -417,146 +421,6 @@ public sealed partial class InvoiceService(
         return invoice;
     }
 
-    public async Task<Invoice> SignAsync(Guid id, CancellationToken ct)
-    {
-        providers.RequireIntegrator();
-        var (tenantId, actor) = Who();
-        await using var signingLock = await connections.AcquireTenantLockAsync(tenantId, $"invoice-sign:{id:N}", ct);
-        Invoice invoice;
-
-        await using (var conn = await connections.OpenForTenantAsync(tenantId, ct))
-        {
-            await using var scope = await connections.BeginAsync(conn, ct);
-            invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
-            if (invoice.Status == DocumentStatus.Signing && invoice.IssuanceChannel == IssuanceChannel.Integrator)
-            {
-                await TransitionAsync(scope, invoice, DocumentStatus.Approved, actor, "Kesilen yerel imza işlemi yeniden başlatıldı.", ct);
-            }
-            Require(invoice, DocumentStatus.Approved);
-            providers.RequireIntegrator(invoice.DocumentType);
-            await EnsureCurrentRouteAsync(invoice, ct);
-            // Belge numarası ayrılmadan önce denetlenir; yanlış sertifika numara boşluğu bırakmaz.
-            signer.EnsureCertificateBelongsTo(invoice.Supplier.TaxId);
-            await EnsureEArchiveReadyAsync(invoice, conn, scope.Transaction, ct);
-            invoice.AccessCode ??= AccessCode.New();
-            if (invoice.DocumentNumber is null)
-            {
-                var tenant = await tenants.GetAsync(tenantId, ct) ?? throw new NotFoundException("Kiracı bulunamadı.");
-                var prefix = (invoice.DocumentType == EDocumentType.EFatura ? tenant.EFaturaPrefix
-                    : invoice.InternetSale is null ? tenant.EArsivPrefix
-                    : tenant.EArsivInternetPrefix ?? throw new ValidationFailedException(
-                        "EARSIV_INTERNET_PREFIX_REQUIRED",
-                        "İnternet satışlarında ayrı bir e-Arşiv serisi kullanılır. Firma bilgilerinden internet satış serisini tanımlayıp yeniden imzalayın.",
-                        [])).Trim().ToUpperInvariant();
-                if (prefix is "TSL" or "GIB")
-                {
-                    throw new ValidationFailedException(
-                        "INVOICE_PREFIX_RESERVED",
-                        "GİB e-Arşiv Teknik Kılavuzu (v1.19, Bölüm 6) gereği 'GIB' birim kodu yalnızca GİB Portal tarafından kullanılabilir; 'TSL' ise taslak önekidir. Firma ayarlarından farklı bir 3 haneli seri tanımlayın.",
-                        []);
-                }
-                var number = await numbers.AllocateAsync(
-                    new DocumentSeriesKey(tenantId, invoice.DocumentType.ToString(), prefix, invoice.IssueDate.Year), conn, scope.Transaction, ct);
-                invoice.DocumentNumber = number.Value;
-            }
-
-            await TransitionAsync(scope, invoice, DocumentStatus.Signing, actor, $"Belge no: {invoice.DocumentNumber}", ct);
-            await AuditAsync(scope, tenantId, actor, "INVOICE_NUMBER_ASSIGNED", invoice, new { invoice.DocumentNumber }, ct);
-            await scope.Transaction.CommitAsync(ct);
-        }
-
-        try
-        {
-            var ubl = ublWriter.Write(invoice);
-            var unsigned = ToBytes(ubl);
-            var qrPayload = qr.BuildPayload(invoice);
-            signer.Sign(ubl, UblInvoiceWriter.SignatureId(invoice.Uuid));
-            var signedBytes = ToBytes(ubl);
-
-            using var signedStream = new MemoryStream(signedBytes);
-            var reloaded = UblInvoiceReader.LoadSecure(signedStream);
-            var verification = signer.Verify(reloaded);
-            var validationIssues = ublValidator.Validate(reloaded, requireSignature: true)
-                .Where(i => i.Severity == FindingSeverity.Error)
-                .ToList();
-            var problems = validationIssues
-                .Select(i => $"{i.Code}: {i.Message}")
-                .ToList();
-            if (!verification.IsValid)
-            {
-                problems.Add("SIGNATURE: " + verification.Problem);
-            }
-
-            if (problems.Count > 0)
-            {
-                var onlySchematron = verification.IsValid
-                    && validationIssues.Count > 0
-                    && validationIssues.All(i => i.Code.StartsWith("UBL-SCHEMATRON", StringComparison.OrdinalIgnoreCase));
-                throw new ValidationFailedException(
-                    onlySchematron ? "UBL_SCHEMATRON_FAILED" : "UBL_INVALID",
-                    onlySchematron
-                        ? "İmzalı UBL belgesi GİB Schematron iş kurallarından geçemedi."
-                        : "İmzalı UBL belgesi doğrulanamadı.",
-                    problems);
-            }
-
-            var manifest = await vault.StoreAsync(
-                tenantId,
-                invoice.Id,
-                invoice.IssueDate.Year,
-                SignedStage,
-                [
-                    new EvidenceItem("invoice.json", "application/json", JsonDefaults.SerializeToUtf8(invoice, indented: true)),
-                    new EvidenceItem("decision.json", "application/json", JsonDefaults.SerializeToUtf8(invoice.Decision, indented: true)),
-                    new EvidenceItem("unsigned.xml", "application/xml", unsigned),
-                    new EvidenceItem("signed.xml", "application/xml", signedBytes),
-                    new EvidenceItem("qr.json", "application/json", Encoding.UTF8.GetBytes(qrPayload)),
-                    new EvidenceItem("qr.png", "image/png", qr.RenderPng(qrPayload)),
-                ],
-                RetentionClass.VukDocument,
-                ct);
-
-            await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
-            await using var scope = await connections.BeginAsync(conn, ct);
-            invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
-            Require(invoice, DocumentStatus.Signing);
-            invoice.SignedXmlSha256 = Hashing.Sha256Hex(signedBytes);
-            invoice.SignedBy = actor.UserId;
-            invoice.SignedAt = clock.UtcNow;
-            invoice.LastError = null;
-            await TransitionAsync(scope, invoice, DocumentStatus.Signed, actor, null, ct);
-            await TransitionAsync(scope, invoice, DocumentStatus.Queued, actor, null, ct);
-            await AuditAsync(scope, tenantId, actor, "INVOICE_SIGNED", invoice, new
-            {
-                invoice.DocumentNumber,
-                invoice.SignedXmlSha256,
-                manifest.ManifestHash,
-                signer = verification.SignerSubject,
-                qrStandard = QrCodeService.StandardVersion,
-            }, ct);
-            await scope.Transaction.CommitAsync(ct);
-            wakeup.PulseDispatcher();
-            wakeup.PulseMessaging();
-            return invoice;
-        }
-        catch (Exception ex)
-        {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            await using var conn = await connections.OpenForTenantAsync(tenantId, deadline.Token);
-            await using var scope = await connections.BeginAsync(conn, deadline.Token);
-            var current = await LoadForUpdateAsync(scope, tenantId, id, deadline.Token);
-            if (current.Status == DocumentStatus.Signing)
-            {
-                current.LastError = ex.Message;
-                await TransitionAsync(scope, current, DocumentStatus.Approved, actor, "İmza başarısız", deadline.Token);
-                await AuditAsync(scope, tenantId, actor, "INVOICE_SIGN_FAILED", current, null, deadline.Token, "Failure", ex.Message);
-                await scope.Transaction.CommitAsync(deadline.Token);
-            }
-
-            throw;
-        }
-    }
-
     public Task<Invoice> TransmitAsync(Guid id, CancellationToken ct)
     {
         var (tenantId, actor) = Who();
@@ -567,6 +431,7 @@ public sealed partial class InvoiceService(
     {
         providers.RequireIntegrator();
         ArgumentNullException.ThrowIfNull(actor);
+        using var signing = SigningScope.Use(await signingPolicies.ServerKeyAsync(tenantId, ct));
         Invoice invoice;
 
         await using (var conn = await connections.OpenForTenantAsync(tenantId, ct))
@@ -585,7 +450,6 @@ public sealed partial class InvoiceService(
             }
             catch (Exception ex) when (ex is ValidationFailedException or ConflictException or ForbiddenOperationException or ProviderUnavailableException)
             {
-                // Belge kuyrukta kalır; nedeni kullanıcı fatura ekranında görür.
                 await scope.Transaction.RollbackAsync(ct);
                 await RecordStatusNoteAsync(tenantId, invoice, ex.Message, ct);
                 throw;
@@ -593,7 +457,6 @@ public sealed partial class InvoiceService(
 
             if (providers.Active is GibDirectProvider)
             {
-                // Yeniden gönderimde ilk bağlantı korunur; profil değişse de belge aynı GİB ortamında izlenir.
                 invoice.GibConnection ??= await gibConnections.ResolveAsync(tenantId, invoice.Supplier.TaxId, invoice.DocumentType, ct);
             }
 
@@ -658,7 +521,6 @@ public sealed partial class InvoiceService(
             await TransitionAsync(scope, invoice, target, actor, result.Message, CancellationToken.None);
             if (target == DocumentStatus.Sent && invoice.GibConnection is { DocumentType: EDocumentType.EArsiv })
             {
-                // e-Arşiv faturası imzayla düzenlenmiş olur ve alıcıya açılır; GİB'e bildirimi ayrı bir günlük rapordur.
                 await TransitionAsync(scope, invoice, DocumentStatus.Delivered, actor, "Belge düzenlendi ve alıcıya açıldı.", CancellationToken.None);
             }
             await AuditAsync(scope, tenantId, actor, "INVOICE_TRANSMITTED", invoice, new { provider = providers.Active.Name, result.Outcome, result.ProviderReference, manifest.ManifestHash },
@@ -702,7 +564,6 @@ public sealed partial class InvoiceService(
 
         if (invoice.GibConnection is { DocumentType: EDocumentType.EArsiv })
         {
-            // Tek faturanın GİB'de durumu yoktur; bildirimin sonucu e-Arşiv raporunda izlenir. Yalnız yarıda kalan yerel düzenleme tamamlanır.
             if (invoice.Status is not (DocumentStatus.Transmitting or DocumentStatus.InDoubt or DocumentStatus.Sent)) return invoice;
         }
 
@@ -785,7 +646,6 @@ public sealed partial class InvoiceService(
         return invoice;
     }
 
-    /// <summary>Durumu değiştirmeden GİB'in son açıklamasını kullanıcıya gösterilecek biçimde kaydeder.</summary>
     private async Task<Invoice> RecordStatusNoteAsync(Guid tenantId, Invoice invoice, string message, CancellationToken ct)
     {
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
@@ -950,7 +810,6 @@ public sealed partial class InvoiceService(
 
     private static readonly string[] ObjectionMethods = ["NOTER", "TAAHHUTLU_MEKTUP", "TELGRAF", "KEP"];
 
-    /// <summary>Belgenin teslim durumuna ilk geçtiği gün; kayıt yoksa düzenlenme tarihi.</summary>
     private async Task<DateOnly> DeliveredOnAsync(Microsoft.Data.SqlClient.SqlConnection conn, Microsoft.Data.SqlClient.SqlTransaction? transaction, Invoice invoice, CancellationToken ct) =>
         await invoices.GetDeliveredAtAsync(conn, invoice.TenantId, invoice.Id, ct, transaction) is { } at
             ? DateOnly.FromDateTime(TurkeyTime.ToTurkey(at).DateTime)
@@ -995,7 +854,6 @@ public sealed partial class InvoiceService(
         }
         if (providers.Active is GibDirectProvider && invoice.GibConnection is not { DocumentType: EDocumentType.EArsiv })
         {
-            // Bu belge günlük rapora girmez; iptali GİB'e bildirilmiş gibi gösterilmez.
             throw new ForbiddenOperationException("PROVIDER_OPERATION_UNSUPPORTED",
                 "Bu belge GİB doğrudan e-Arşiv bağlantısıyla düzenlenmedi; iptali buradan bildirilemez.");
         }
@@ -1007,7 +865,6 @@ public sealed partial class InvoiceService(
         await using var conn = await connections.OpenForTenantAsync(tenantId, ct);
         await using var scope = await connections.BeginAsync(conn, ct);
         invoice = await LoadForUpdateAsync(scope, tenantId, id, ct);
-        // Eşzamanlı iptal veya durum sorgusu belgeyi bu arada kapatmış olabilir: gerekçe yine kaydedilir, ikinci iptal kaydı açılmaz.
         var alreadyCancelled = result.Success && invoice.Status == DocumentStatus.Cancelled;
         if (alreadyCancelled && (await invoices.GetActionsAsync(conn, tenantId, id, ct, scope.Transaction)).Any(a => a is { Kind: InvoiceActionKind.Cancellation, Status: "Completed" }))
         {
@@ -1067,7 +924,6 @@ public sealed partial class InvoiceService(
             throw new ValidationFailedException("OBJECTION_DATE", "Bildirim tarihi faturanın tarihinden önce veya bugünden sonra olamaz.", []);
         }
 
-        // Geç yapılan itiraz da kaydedilir; yalnız sürenin geçtiği işlem geçmişinde görünür.
         var elapsedDays = notificationDate.DayNumber - (await DeliveredOnAsync(conn, scope.Transaction, invoice, ct)).DayNumber;
         var late = elapsedDays > LegalNoticeDays ? $" (teslimden {elapsedDays} gün sonra; {LegalNoticeDays} günlük süre geçmiş)" : string.Empty;
 
@@ -1124,8 +980,6 @@ public sealed partial class InvoiceService(
         _ = await invoices.GetAsync(conn, tenantId, id, ct) ?? throw new NotFoundException("Fatura bulunamadı.");
         return (await invoices.GetHistoryAsync(conn, tenantId, id, ct), await invoices.GetActionsAsync(conn, tenantId, id, ct));
     }
-
-    public async Task<byte[]> GetSignedXmlAsync(Guid id, CancellationToken ct) => await LoadSignedXmlAsync(await GetAsync(id, ct), ct);
 
     public async Task<byte[]> GetQrPngAsync(Guid id, CancellationToken ct)
     {
@@ -1204,12 +1058,9 @@ public sealed partial class InvoiceService(
         var buyer = invoice.Customer;
         buyer.TaxId = buyer.TaxId.Trim();
         var card = await customers.GetByTaxIdAsync(invoice.TenantId, buyer.TaxId, ct);
-        // When a verified GİB PK list (pk.xml or live GİB portal sync) is active, it is authoritative.
-        // Only in local Sandbox mode (without a PK feed) may an explicit request flag or active customer card determine status.
         var sandboxFlag = options?.IsEFaturaRegistered ?? (card is { IsActive: true } && card.IsEFaturaRegistered);
         var entry = directory.Resolve(buyer.TaxId, sandboxFlag);
 
-        // Prevent silent downgrade: if caller explicitly requested e-Fatura but verified GİB PK list proves buyer is NOT registered, reject clearly.
         if (entry.Source is not "Sandbox" && options?.IsEFaturaRegistered == true && !entry.Registered)
         {
             throw new ValidationFailedException(
@@ -1224,7 +1075,6 @@ public sealed partial class InvoiceService(
             await SaveCustomerCardAsync(invoice.TenantId, actor, buyer, card, entry.Registered, ct);
     }
 
-    /// <summary>e-Arşiv belgesi, günlük rapora yazılamayacak durumdaysa numara ayrılmadan reddedilir.</summary>
     private async Task EnsureEArchiveReadyAsync(Invoice invoice, Microsoft.Data.SqlClient.SqlConnection conn, Microsoft.Data.SqlClient.SqlTransaction transaction, CancellationToken ct)
     {
         if (invoice.DocumentType != EDocumentType.EArsiv)
@@ -1303,10 +1153,26 @@ public sealed partial class InvoiceService(
         invoice.UpdatedAt = clock.UtcNow;
         await invoices.UpdateAsync(invoice, scope, ct);
         await invoices.AddHistoryAsync(scope, invoice, from, actor.UserId, note, ct);
+        await TrackSigningAsync(scope, invoice, from, to, actor, ct);
         if (InvoiceEvents.ForTransition(from, to) is { } eventType)
         {
             await PublishAsync(scope, invoice, eventType, from, actor, note, ct);
         }
+    }
+
+    private Task TrackSigningAsync(DbScope scope, Invoice invoice, DocumentStatus from, DocumentStatus to, Actor actor, CancellationToken ct)
+    {
+        if (to == DocumentStatus.Approved)
+        {
+            return providers.IntegratorAvailable
+                ? signingJobs.EnqueueAsync(scope, invoice.TenantId, invoice.Id, invoice.ApprovedBy ?? actor.UserId, clock.UtcNow, ct) : Task.CompletedTask;
+        }
+
+        var leftQueue = to == DocumentStatus.Signing ? invoice.IssuanceChannel != IssuanceChannel.Integrator
+            : from == DocumentStatus.Approved || (from == DocumentStatus.Signing && to != DocumentStatus.Signed);
+        return leftQueue
+            ? signingJobs.CloseAsync(scope, invoice.Id, SigningJobStatus.Cancelled, invoice.IssuanceChannel == IssuanceChannel.Integrator ? null : invoice.IssuanceChannel.ToString(), null, actor.UserId, null, clock.UtcNow, ct)
+            : Task.CompletedTask;
     }
 
     private Task PublishAsync(DbScope scope, Invoice invoice, string eventType, DocumentStatus? from, Actor actor, string? note, CancellationToken ct) =>

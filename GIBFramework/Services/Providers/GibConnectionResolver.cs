@@ -3,7 +3,6 @@ using GIBFramework.DAL;
 
 namespace GIBFramework.Services.Providers;
 
-/// <summary>Firmanın e-Fatura gönderiminde veya e-Arşiv raporunda kullanacağı ortak (kişisel olmayan) etkin GİB doğrudan bağlantısını seçer.</summary>
 public sealed class GibConnectionResolver(SqlConnectionFactory connections, ProviderOptions options, IHostEnvironment host)
 {
     public GibPortalEnvironment Environment => host.IsDevelopment() || host.IsEnvironment(ServiceCollectionExtensions.DemoEnvironment)

@@ -4,9 +4,6 @@ namespace GibFramework\Wisecp;
 
 defined('CORE_FOLDER') || defined('COREMIO') || defined('ROOTDIR') || exit;
 
-/**
- * WISECP eklenti ayarlarını veritabanında (mod_gibframework_wisecp_config) tutar.
- */
 final class Config
 {
     public const TABLE = 'mod_gibframework_wisecp_config';
@@ -31,10 +28,8 @@ final class Config
         'tryRates',
     ];
 
-    /** @var array<string, string>|null */
     private static ?array $cache = null;
 
-    /** @var object|null */
     private static $pdoInstance = null;
 
     public static function ensureTable(): void
@@ -46,7 +41,6 @@ final class Config
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
     }
 
-    /** @return array<string, string> */
     public static function all(bool $fresh = false): array
     {
         if (self::$cache !== null && !$fresh) {
@@ -117,7 +111,6 @@ final class Config
         return $defaults;
     }
 
-    /** @param array<string, mixed> $input */
     public static function save(array $input, bool $fullForm = false): array
     {
         self::ensureTable();
@@ -157,13 +150,6 @@ final class Config
         return $next;
     }
 
-    /**
-     * WISECP veritabanından (yerleşik müşteri alanları, users sütunları, users_custom_fields,
-     * users_informations ve son fatura user_data anlık görüntüleri) kullanılabilir alanları çekip
-     * selectbox / dropdown seçenek dizisi (key => etiket) döndürür.
-     *
-     * @return array<string, string>
-     */
     public static function clientFieldOptions(string $kind = 'tckn', string $currentValue = ''): array
     {
         if ($kind === 'tax_office') {
@@ -229,7 +215,6 @@ final class Config
                 }
             }
 
-            // 1) WISECP özel müşteri alanları (users_custom_fields)
             foreach (['users_custom_fields', 'custom_fields'] as $cfKey) {
                 if (!isset($tables[$cfKey])) {
                     continue;
@@ -278,7 +263,6 @@ final class Config
                 }
             }
 
-            // 2) WISECP users_informations EAV tablosundaki anahtarlar
             if (isset($tables['users_informations'])) {
                 $uiStmt = $pdo->query('SELECT DISTINCT `name` FROM `' . $tables['users_informations'] . '` WHERE `name` IS NOT NULL AND `name` != \'\' ORDER BY `name` ASC LIMIT 150');
                 if ($uiStmt !== false) {
@@ -292,7 +276,6 @@ final class Config
                 }
             }
 
-            // 3) WISECP users tablosu sütunları
             if (isset($tables['users'])) {
                 $colStmt = $pdo->prepare('SELECT `column_name` FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? ORDER BY `ordinal_position` ASC');
                 if ($colStmt && $colStmt->execute([$tables['users']])) {
@@ -306,7 +289,6 @@ final class Config
                 }
             }
 
-            // 4) Son faturaların user_data JSON anlık görüntülerindeki gerçek anahtarlar
             if (isset($tables['invoices'])) {
                 $udStmt = $pdo->query('SELECT `user_data` FROM `' . $tables['invoices'] . '` WHERE `user_data` IS NOT NULL AND `user_data` != \'\' ORDER BY `id` DESC LIMIT 30');
                 if ($udStmt !== false) {
@@ -380,7 +362,6 @@ final class Config
         return (string) $val;
     }
 
-    /** @return array<string, string> */
     public static function paymentMethodOptions(): array
     {
         $options = [
@@ -423,7 +404,6 @@ final class Config
         return $options;
     }
 
-    /** @return list<string> */
     public static function parseList($raw): array
     {
         if (is_array($raw)) {
@@ -453,7 +433,6 @@ final class Config
         return $out;
     }
 
-    /** @return array{0: bool, 1: ?string} */
     public static function isPaymentAllowed(?string $method, array $settings): array
     {
         $actual = strtolower(trim((string) $method));
@@ -486,7 +465,6 @@ final class Config
         return is_string($encoded) ? $encoded : '[]';
     }
 
-    /** @return list<array{criterion: string, value: string, tag: string}> */
     public static function parseTagRules($raw): array
     {
         if (is_string($raw)) {
@@ -529,7 +507,6 @@ final class Config
         return $clean;
     }
 
-    /** @return list<string> */
     public static function evaluateTags(string $country, string $language, string $currency, string $paymentMethod, array $settings): array
     {
         $rules = self::parseTagRules($settings['tagRules'] ?? '[]');
@@ -583,7 +560,6 @@ final class Config
 
         $diagnostics = [];
 
-        // 1) Öncelik: \Config::get('database') veya coremio/configuration/database.php ile izole PDO
         $cfgCandidates = [];
         if (class_exists('\Config') && method_exists('\Config', 'get')) {
             try {
@@ -608,7 +584,7 @@ final class Config
         }
 
         $dirs = [
-            dirname(__DIR__, 4), // .../coremio
+            dirname(__DIR__, 4),
             dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . 'coremio',
             dirname(__DIR__, 5) . DIRECTORY_SEPARATOR . 'coremio',
         ];
@@ -672,7 +648,6 @@ final class Config
             }
         }
 
-        // 2) Tembel (lazy) WDB bağlantısını uyandır ve aktif PDO nesnesini çıkar
         $wdbAwake = false;
         if (class_exists('\WDB') && method_exists('\WDB', 'query')) {
             try {
@@ -726,7 +701,6 @@ final class Config
             }
         }
 
-        // 3) Doğrudan \WDB::query / \WDB::exec çalıştırılabiliyorsa WISECP'in kendi DB katmanını köprüle
         if ($wdbAwake && class_exists('\WDB') && method_exists('\WDB', 'query') && method_exists('\WDB', 'exec')) {
             self::$pdoInstance = new WdbPdoProxy();
             return self::$pdoInstance;
@@ -875,9 +849,6 @@ final class Config
     }
 }
 
-/**
- * Doğrudan PDO çıkarılamadığı durumda WISECP'in kendi \WDB::query / \WDB::exec katmanını kullanan köprü.
- */
 final class WdbPdoProxy
 {
     public function exec(string $sql): int
@@ -900,7 +871,6 @@ final class WdbPdoProxy
 final class WdbStatementProxy
 {
     private string $sql;
-    /** @var mixed */
     private $stmt = false;
 
     public function __construct(string $sql)

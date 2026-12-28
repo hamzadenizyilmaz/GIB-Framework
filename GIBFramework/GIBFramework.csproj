@@ -12,6 +12,7 @@
     <NuGetAuditMode>all</NuGetAuditMode>
     <NuGetAuditLevel>low</NuGetAuditLevel>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SatelliteResourceLanguages>en;tr</SatelliteResourceLanguages>
     <UserSecretsId>gibframework-6b1f2a8e-4c1e-4f7a-9d2b-0c9e5d7a1b33</UserSecretsId>
     <ClientAppDir>ClientApp\</ClientAppDir>
@@ -43,6 +44,7 @@
     <Content Remove="ClientApp\**" />
     <Content Remove="wwwroot\app\**" />
     <Content Remove="keys\**;evidence\**;logs\**;App_Data\**" />
+    <Content Remove="Services\Updates\**\*.json" />
     <None Remove="ClientApp\**" />
     <None Include="ClientApp\**" Exclude="ClientApp\node_modules\**" />
     <ClientAppSource Include="ClientApp\src\**;ClientApp\vendor\**;ClientApp\index.html;ClientApp\vite.config.js;ClientApp\package.json;ClientApp\package-lock.json" />
@@ -51,6 +53,10 @@
   <ItemGroup>
     <Content Update="DAL\Seed\**\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="appsettings.*.json" CopyToPublishDirectory="Never" />
+    <Content Include="..\database\GIBFramework-Update-v7.5.5.sql" Link="database\GIBFramework-Update.sql" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
+    <None Include="..\database\*.sql" Link="database\%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
+    <None Include="..\tools\Install-GibOfficialSchemas.ps1;..\tools\Compile-GibSchematron.ps1;..\tools\Install-GibUpdater.ps1" Link="tools\%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
+    <Content Update="DAL\Gib\**" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <Target Name="ClientAppInstall" Condition="'$(DesignTimeBuild)' != 'true'" Inputs="$(ClientAppDir)package.json;$(ClientAppDir)package-lock.json" Outputs="$(ClientAppDir)node_modules\.gib-install;$(ClientAppDir)node_modules\vite\package.json">
@@ -75,6 +81,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Services/Documents/Pdf/Fallback.glyphs" LogicalName="Gib.Pdf.Fallback" />
+    <EmbeddedResource Include="Services/Updates/trusted-keys.json" LogicalName="Gib.Updates.TrustedKeys" />
+    <None Include="Services/Updates/Installer/updater.example.json" />
     <None Update="Services/Documents/Pdf/OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -12,8 +12,6 @@ require_once __DIR__ . '/lib/WebhookClient.php';
 require_once __DIR__ . '/lib/InvoicePayload.php';
 require_once __DIR__ . '/lib/Queue.php';
 
-// Fatura "Ödendi" olduğunda kuyruğa alınır ve hemen GIB Framework'e gönderilmeye çalışılır.
-// Gönderim başarısız olursa WHMCS cron'u (AfterCronJob) faturayı yeniden dener.
 add_hook('InvoicePaid', 1, static function (array $vars): void {
     $id = (int) ($vars['invoiceid'] ?? 0);
     $settings = gibframework_hook_settings();
@@ -56,7 +54,6 @@ function gibframework_hook_settings(): array
     return in_array(strtolower(trim((string) ($settings['enabled'] ?? ''))), ['on', 'yes', '1', 'true'], true) ? $settings : [];
 }
 
-/** WHMCS fatura ID → resmi fatura bağlantısı ve müşteriye özel 8 haneli erişim kodu. */
 function gibframework_official_links(array $invoiceIds): array
 {
     $invoiceIds = array_values(array_filter(array_map('intval', $invoiceIds), static fn (int $id): bool => $id > 0));
@@ -137,7 +134,6 @@ function gibframework_official_script(array $links, ?int $currentInvoice): strin
 HTML;
 }
 
-// Müşteri paneli: fatura listesi ve fatura görüntüleme sayfasında "Resmi Fatura" düğmesi.
 add_hook('ClientAreaFooterOutput', 1, static function (array $vars): string {
     try {
         $clientId = (int) ($vars['clientsdetails']['userid'] ?? $vars['clientsdetails']['id'] ?? ($_SESSION['uid'] ?? 0));
@@ -153,7 +149,6 @@ add_hook('ClientAreaFooterOutput', 1, static function (array $vars): string {
     }
 });
 
-// Fatura görüntüleme sayfası (viewinvoice.php) bazı temalarda alt bilgi kancasını çalıştırmaz; başlık kancasıyla da eklenir.
 add_hook('ClientAreaHeadOutput', 1, static function (array $vars): string {
     try {
         if (basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')) !== 'viewinvoice.php' || gibframework_hook_settings() === []) {
@@ -171,7 +166,6 @@ add_hook('ClientAreaHeadOutput', 1, static function (array $vars): string {
     }
 });
 
-// Yönetici paneli: fatura düzenleme sayfasında "Resmi Fatura" düğmesi ve belge durumu.
 add_hook('AdminInvoicesControlsOutput', 1, static function (array $vars): string {
     try {
         $id = (int) ($vars['invoiceid'] ?? 0);

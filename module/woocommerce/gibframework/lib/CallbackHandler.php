@@ -4,10 +4,6 @@ namespace GibFramework\WooCommerce;
 
 defined('ABSPATH') || exit;
 
-/**
- * GIB Framework panelinden WooCommerce'e gönderilen imzalı durum, belge numarası ve
- * 8 haneli müşteri erişim kodu bildirimlerini (?gibframework_callback=1) işler.
- */
 final class CallbackHandler
 {
     public static function handle(bool $returnOnly = false): void

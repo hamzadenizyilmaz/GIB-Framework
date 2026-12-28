@@ -131,7 +131,6 @@ public sealed class GibPortalClient(IHttpClientFactory httpFactory, GibPortalOpt
         _sessions[value] = session;
         try
         {
-            // GİB canlı portalı assos-login çerezlerini /index.jsp?token=... isteğinde oturuma bağlar.
             await BootPortalSessionAsync(environment, value, session, ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
@@ -308,7 +307,6 @@ public sealed class GibPortalClient(IHttpClientFactory httpFactory, GibPortalOpt
             return primary;
         }
 
-        // GİB canlı portalında belgeler hem "5000/30000" (e-Arşiv Fatura) hem "Buyuk" (e-Arşiv Diğer) tipinde tutulabilir.
         try
         {
             var secondary = await FetchDraftBatchAsync(env, token, GibPortalProtocol.PageDocuments, GibPortalProtocol.InvoiceKindOther, from, to, ct);

@@ -7,6 +7,7 @@ namespace GIBFramework.Services.Backup;
 public sealed class BackupWorker(
     IServiceScopeFactory scopeFactory,
     IClock clock,
+    Infrastructure.Background.MaintenanceGate maintenance,
     ILogger<BackupWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -18,7 +19,8 @@ public sealed class BackupWorker(
         {
             try
             {
-                await CheckAndRunDueBackupsAsync(stoppingToken);
+                using var lease = maintenance.TryEnter();
+                if (lease is not null) await CheckAndRunDueBackupsAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {

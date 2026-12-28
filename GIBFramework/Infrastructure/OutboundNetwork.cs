@@ -138,7 +138,6 @@ public sealed partial class OutboundNetwork : IDisposable
     public async Task ConnectWebhookAsync(Socket socket, DnsEndPoint endpoint, CancellationToken ct) =>
         await ConnectAsync(socket, endpoint.Host, endpoint.Port, AllowsWebhook(endpoint.Host), ct);
 
-    /// <summary>Firma yöneticisinin yazdığı API adresleri için: iç ağ, yerel ve bulut üstveri adreslerine bağlanılmaz.</summary>
     public SocketsHttpHandler PublicOnlyHandler() => new()
     {
         AllowAutoRedirect = false,

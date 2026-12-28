@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
 namespace GIBFramework.Options;
 
 public sealed class DatabaseOptions
@@ -49,7 +52,6 @@ public sealed class InstallOptions
 public enum GibPortalEnvironment
 {
     Test,
-
     Production,
 }
 
@@ -60,9 +62,6 @@ public sealed class GibPortalOptions
     public bool Enabled { get; set; } = true;
 
     public bool AllowProduction { get; set; }
-
-    /// <summary>Yayımlanmamış portal protokolünün yalnız Development ortamında ve test portalında denenmesine izin verir.</summary>
-    public bool LabAutomation { get; set; }
 
     public string ProductionBaseUrl { get; set; } = "https://earsivportal.efatura.gov.tr";
 
@@ -107,9 +106,7 @@ public sealed class WorkflowOptions
 public enum SigningMode
 {
     DevSelfSigned,
-
     WindowsStore,
-
     Pkcs11,
 }
 
@@ -124,7 +121,38 @@ public sealed class SigningOptions
     public string StoreLocation { get; set; } = "LocalMachine";
 
     public int[] ExpiryAlertDays { get; set; } = [90, 60, 30, 15, 7, 1];
+
     public string[] TrustedRootSha256 { get; set; } = [];
+
+    public string ModuleName { get; set; } = string.Empty;
+
+    public SigningModuleOptions[] Modules { get; set; } = [];
+
+    public int QueueIntervalSeconds { get; set; } = 15;
+
+    public bool Trusts(X509Certificate2 root)
+    {
+        var hash = root.GetCertHashString(HashAlgorithmName.SHA256);
+        return KamuSmRoots.Contains(hash, StringComparer.Ordinal) || TrustedRootSha256.Contains(hash, StringComparer.OrdinalIgnoreCase);
+    }
+
+    // sertifikalar.kamusm.gov.tr: Kurumsal Kök S1-S2 (mali mühür), Kök S6-S7 (nitelikli e-imza)
+    private static readonly string[] KamuSmRoots =
+    [
+        "DC2C797EAD271A061178FBF554F56A53BDBF8D54727D7C3A885E209A73D52AA8",
+        "82F01501CD76672C343502E0835EE9F0DC8D9FDBECDC6955A4304659A331393B",
+        "AA466D3B528DC947C7E1DCA594C0DEB4A1D2B987C119125FCD7435DE92A23C60",
+        "23044F859844C23A2D082E518627FE8D69F5B21A7F7AF30CE204434C4055387D",
+    ];
+}
+
+public sealed class SigningModuleOptions
+{
+    public string Name { get; set; } = string.Empty;
+    public string LibraryPath { get; set; } = string.Empty;
+    public string TokenSerial { get; set; } = string.Empty;
+    public string TokenLabel { get; set; } = string.Empty;
+    public string PinVariable { get; set; } = string.Empty;
 }
 
 public sealed class EvidenceVaultOptions
@@ -144,7 +172,6 @@ public sealed class ProviderOptions
 
     public bool GibDirectEnabled { get; set; }
 
-    /// <summary>Doğrudan entegrasyon belgelerinin gideceği GİB ortamı. Yerel/demo sunucuda her zaman Test'tir.</summary>
     public GibPortalEnvironment GibDirectEnvironment { get; set; } = GibPortalEnvironment.Test;
 
     public int RequestTimeoutSeconds { get; set; } = 30;
@@ -158,17 +185,12 @@ public sealed class UblOptions
 
     public string SchemaDirectory { get; set; } = string.Empty;
 
-    /// <summary>Kapalıyken paket eksikliği yalnız uyarı üretir; bu yalnız birim testleri içindir, sunucu her zaman açar.</summary>
     public bool RequireSchemaValidation { get; set; } = true;
     public string SchemaVersion { get; set; } = string.Empty;
     public string SchemaSha256 { get; set; } = string.Empty;
     public string SchematronPath { get; set; } = string.Empty;
     public string SchematronSha256 { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Özetler elle sabitlenmemişse tools/Install-GibOfficialSchemas.ps1 ile kurulan paketi ve manifestindeki özetleri kullanır.
-    /// Paket yoksa ayarlar boş kalır ve doğrulama hata üretir; belge imzalanıp gönderilemez.
-    /// </summary>
     public void UseInstalledPackage(string contentRoot)
     {
         RequireSchemaValidation = true;
@@ -207,7 +229,6 @@ public sealed class WorkerOptions
 
     public int ReconciliationIntervalMinutes { get; set; } = 15;
 
-    /// <summary>Günlük e-Arşiv raporlarının kendiliğinden hazırlanıp gönderilmesi.</summary>
     public bool EArchiveReportEnabled { get; set; } = true;
 
     public int InDoubtGraceMinutes { get; set; } = 60;

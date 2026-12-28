@@ -4,11 +4,6 @@ namespace GibFramework\WooCommerce;
 
 defined('ABSPATH') || exit;
 
-/**
- * WordPress / WooCommerce eklenti ayarlarını (wp_options: gibframework_woo_settings) yönetir,
- * canlı sipariş/müşteri meta alanları ile ödeme ağ geçitlerini keşfeder ve etiketleme kurallarını değerlendirir.
- * PHP 7.4+ ve WooCommerce HPOS ile tam uyumludur.
- */
 final class Config
 {
     public const OPTION_NAME = 'gibframework_woo_settings';
@@ -33,10 +28,8 @@ final class Config
         'tryRates',
     ];
 
-    /** @var array<string, string>|null */
     private static ?array $cache = null;
 
-    /** @return array<string, string> */
     public static function all(bool $fresh = false): array
     {
         if (self::$cache !== null && !$fresh) {
@@ -78,7 +71,6 @@ final class Config
         return $defaults;
     }
 
-    /** @param array<string, mixed> $input */
     public static function save(array $input, bool $fullForm = false): array
     {
         $current = self::all(true);
@@ -115,14 +107,6 @@ final class Config
         return $next;
     }
 
-    /**
-     * Mağazada gerçek sipariş/müşteri/checkout meta anahtarlarını canlı olarak okuyup
-     * ayrı TCKN, VKN ve Vergi Dairesi seçim listelerine uygun etiketli seçenekler döner.
-     * HPOS (wc_orders_meta), klasik (postmeta) ve kullanıcı (usermeta) tablolarını birlikte tarar.
-     *
-     * @param 'all'|'tckn'|'vkn'|'tax_office' $kind
-     * @return array<string, string>
-     */
     public static function clientFieldOptions(string $kind = 'all'): array
     {
         global $wpdb;
@@ -170,7 +154,6 @@ final class Config
             $options = $knownTckn + $knownVkn + $knownTaxOffice;
         }
 
-        // 1) WooCommerce klasik Checkout alanları (wc_get_checkout_fields)
         if (function_exists('WC') && WC() && method_exists(WC(), 'checkout')) {
             try {
                 $checkout = WC()->checkout();
@@ -201,11 +184,9 @@ final class Config
             }
         }
 
-        // 2) Gerçek veritabanı meta anahtarları (HPOS wc_orders_meta, postmeta, usermeta)
         if (isset($wpdb) && is_object($wpdb)) {
             $discovered = [];
 
-            // HPOS wc_orders_meta tablosu
             $hposTable = $wpdb->prefix . 'wc_orders_meta';
             if (Queue::hasTable($hposTable)) {
                 try {
@@ -229,7 +210,6 @@ final class Config
                 }
             }
 
-            // Klasik wp_postmeta (shop_order)
             try {
                 $rows = $wpdb->get_col(
                     "SELECT DISTINCT pm.`meta_key`
@@ -252,7 +232,6 @@ final class Config
             } catch (\Throwable $e) {
             }
 
-            // Müşteri wp_usermeta
             try {
                 $rows = $wpdb->get_col(
                     "SELECT DISTINCT `meta_key` FROM `{$wpdb->usermeta}`
@@ -279,7 +258,6 @@ final class Config
             } catch (\Throwable $e) {
             }
 
-            // Önce ilgili türdeki bulunanları, ardından diğer özel sipariş alanlarını sırala
             foreach ($discovered as $metaKey => $desc) {
                 if (isset($options[$metaKey])) {
                     $options[$metaKey] = $desc . ' [Mevcut]';
@@ -296,7 +274,6 @@ final class Config
             }
         }
 
-        // Kullanıcının daha önce kaydettiği değer mutlaka seçili görünsün
         $settings = self::all();
         $savedKeys = $kind === 'tckn'
             ? [$settings['tcknField'] ?? '', $settings['taxIdField'] ?? '']
@@ -359,7 +336,6 @@ final class Config
             && preg_match('/(?:daire|office)/', $h) !== 1;
     }
 
-    /** @return array<string, string> */
     public static function paymentMethodOptions(): array
     {
         $options = [];
@@ -389,7 +365,6 @@ final class Config
             }
         }
 
-        // Geçmiş siparişlerde kullanılan ödeme yöntemlerini de ekle (kaldırılmış veya blok ödeme ağ geçitleri için)
         global $wpdb;
         if (isset($wpdb) && is_object($wpdb)) {
             $hposOrders = $wpdb->prefix . 'wc_orders';
@@ -438,7 +413,6 @@ final class Config
         return $options;
     }
 
-    /** @return list<string> */
     public static function parseList($raw): array
     {
         if (is_array($raw)) {
@@ -468,7 +442,6 @@ final class Config
         return $out;
     }
 
-    /** @return array{0: bool, 1: ?string} */
     public static function isPaymentAllowed(?string $method, ?string $methodTitle, array $settings): array
     {
         $actual = strtolower(trim((string) $method));
@@ -511,7 +484,6 @@ final class Config
         return is_string($encoded) ? $encoded : '[]';
     }
 
-    /** @return list<array{criterion: string, value: string, tag: string}> */
     public static function parseTagRules($raw): array
     {
         if (is_string($raw)) {
@@ -554,7 +526,6 @@ final class Config
         return $clean;
     }
 
-    /** @return list<string> */
     public static function evaluateTags(string $country, string $language, string $currency, string $paymentMethod, array $settings): array
     {
         $rules = self::parseTagRules($settings['tagRules'] ?? '[]');

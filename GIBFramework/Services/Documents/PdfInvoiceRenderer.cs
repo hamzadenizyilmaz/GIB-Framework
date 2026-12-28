@@ -157,7 +157,7 @@ public static class PdfInvoiceRenderer
             by += size + 2.5;
         }
         page.Line(Left, by + 2, Left + partyWidth, by + 2, 1.25, 0);
-        page.Text(Left, by + 10, $"ETTN: {invoice.Uuid:D}", 8, bold: true, gray: 0);
+        page.Text(Left, by + 10, "ETTN: " + Ettn.Display(invoice.Uuid, Ettn.StatusOf(invoice)), 8, bold: true, gray: 0);
 
         var my = Math.Max(195, y);
         const double metaLeft = Right - 177;
@@ -370,7 +370,7 @@ public static class PdfInvoiceRenderer
         {
             var p = pdf.Pages[i];
             p.Line(Left, 806, Right, 806, 0.5, 0.88);
-            p.Text(Left, 812, $"{s.Title}  ·  ETTN {invoice.Uuid}", 7, gray: 0.5);
+            p.Text(Left, 812, $"{s.Title}  ·  ETTN: {Ettn.Display(invoice.Uuid, Ettn.StatusOf(invoice))}", 7, gray: 0.5);
             p.TextRight(Right, 812, $"Sayfa {i + 1} / {total}", 7, gray: 0.5);
         }
 

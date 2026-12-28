@@ -18,7 +18,6 @@ public static class GibPortalProtocol
     public const string CreateDraft = "EARSIV_PORTAL_FATURA_OLUSTUR";
     public const string ListDrafts = "EARSIV_PORTAL_TASLAKLARI_GETIR";
     public const string ListIssuedToMe = "EARSIV_PORTAL_ADIMA_KESILEN_BELGELERI_GETIR";
-    public const string GetDocument = "EARSIV_PORTAL_FATURA_GETIR";
     public const string DeleteDrafts = "EARSIV_PORTAL_FATURA_SIL";
     public const string ShowHtml = "EARSIV_PORTAL_FATURA_GOSTER";
     public const string RecipientInfo = "SICIL_VEYA_MERNISTEN_BILGILERI_GETIR";

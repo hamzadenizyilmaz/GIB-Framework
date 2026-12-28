@@ -388,6 +388,19 @@ public sealed class IntegrationRepository(SqlConnectionFactory connections)
             throw new ConflictException("INTEGRATION_ORDER_LINK", "Sipariş başka bir fatura ile eşleştirilmiş.");
     }
 
+    public async Task<string?> SimilarInvoiceAsync(Guid tenantId, string exceptKey, string orderNumber, string customerTaxId, decimal amount, string currency, DateTimeOffset since, CancellationToken ct)
+    {
+        await using var c = await connections.OpenForTenantAsync(tenantId, ct);
+        await using var cmd = c.Command("""
+            SELECT TOP (1) COALESCE(DocumentNumber, DraftNumber) FROM dbo.Invoices
+             WHERE TenantId = @t AND IdempotencyKey <> @key AND CustomerTaxId = @tax AND ABS(PayableAmount - @pay) <= 0.05 AND Currency = @cur AND CreatedAt >= @since
+               AND Status NOT IN ('Cancelled', 'Rejected') AND JSON_VALUE(ContentJson, '$.orderNumber') = @number
+             ORDER BY CreatedAt;
+            """);
+        return await cmd.With("@t", tenantId).With("@key", exceptKey).With("@tax", customerTaxId).WithDecimal("@pay", amount)
+            .With("@cur", currency).With("@since", since).With("@number", orderNumber).ExecuteScalarAsync(ct) as string;
+    }
+
     public async Task<bool> OrderExistsAsync(Guid tenantId, Guid integrationId, string externalId, CancellationToken ct)
     {
         await using var c = await connections.OpenForTenantAsync(tenantId, ct);

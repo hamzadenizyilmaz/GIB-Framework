@@ -3,12 +3,63 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimini ve [Anlamsal Sürümleme](https://semver.org/lang/tr/)
 kurallarını izler.
 
-## **[7.5.1] - 2026-12-27**
+## **[7.5.5] - 2026-12-28**
 
-Bu sürüm; GİB e-Arşiv ve e-Fatura bağlantılarının tamamen sistem içine alınmasını, GİB onayı olmadan ETTN üretimini engelleyen sıkı kuralları, web üzerinden E-İmza / Mali Mühür bağlantısını ve Windows Masaüstü uygulamasının (`GIBFrameworkDeskop`) web Ivory tasarım sistemiyle 1-1 yenilenmesini içerir.
+Bu sürüm yeni EC 384 mali mühürleri destekler, onaylı faturaları kalıcı bir imza kuyruğuna alır ve bilgisayar kapalıyken HSM ile imza atabilir. Veritabanı şeması 12'ye yükselir. [E-İmza kılavuzu](docs/e-imza.md)
 
 ### Eklenenler
 
+- **EC 384 mali mühür ve e-imza:** Kamu SM'nin Temmuz 2025'ten beri verdiği EC anahtarlı sertifikalarla fatura, e-Arşiv raporu ve GİB servis istekleri imzalanır. RSA sertifikalar çalışmayı sürdürür.
+- **Sunucu ve HSM imzası:** Firmaya PKCS#11 modülündeki, üreticinin Windows sürücüsündeki (KSP/CNG) veya sunucu deposundaki kendi sertifikası atanabilir. Platform yöneticisi anahtarı atar, firma yetkilisi yöntemi açar.
+- **İmza kuyruğu:** Onaylanan faturalar kart takılana veya sunucu imzalayana kadar kuyrukta bekler. Geçici hatalar aralıklı olarak yeniden denenir. Geçmiş ve hata kayıtları panelde görünür.
+- **Toplu imza:** Seçilen faturalar panelden veya masaüstünden tek PIN oturumunda imzalanır. Kart çıkarılırsa kalanlar kuyruğa döner.
+- **Otomatik faturalama:** Ödemesi alınan siparişler, firma açarsa üst sınır ve mükerrer denetimiyle kendiliğinden onaylanır.
+- **Sertifika denetimi:** Süre, kök, OCSP, iptal listesi ve VKN/TCKN eşleşmesi denetlenir. Süresi dolmak üzere olan sertifikalar için bildirim gönderilir.
+- **E-İmza ve Mali Mühür Merkezi:** Panelde sertifika, cihaz, kuyruk, geçmiş, HSM, zaman damgası ve otomatik faturalama tek sayfada toplandı.
+- **Masaüstü:** Sistem tepsisinde ve Windows açılışında çalışma, kart takma/çıkarma algısı, bekleyen imzalar ve eşleştirilmiş paneller eklendi.
+
+### Güvenlik
+
+- **Yerel imza köprüsü:** Önceki sürümlerde bilgisayarda açılan herhangi bir web sitesi sertifikaları listeleyip imza isteyebiliyordu. Artık yalnız kullanıcının masaüstünde onaylayıp eşleştirdiği panel erişebilir ve yalnız fatura imza bilgisi imzalanır. **7.5.5 öncesi masaüstü uygulamalarını güncelleyin.**
+- **Ayrı firma anahtarları:** Sunucu imzası, GİB servis istekleri ve e-Arşiv raporu firmaya atanan sertifikayı kullanır.
+
+### Düzeltilenler
+
+- **Mükerrer fatura:** Aynı sipariş iki ayrı kanaldan gelirse ikincisi kendiliğinden onaylanmaz. Sipariş ekranı da aynı sipariş numarası, alıcı ve tutarla ikinci faturayı oluşturmaz.
+- **Güvenilen kökler:** Kamu SM kökleri uygulamayla gelir; kurulumda elle SHA-256 girmek gerekmez.
+- **Masaüstü GİB girişi:** Ekran ikinci kez açıldığında oluşan hata giderildi.
+- **Masaüstü yüksek ölçek:** %125, %150 ve %200 ölçekte giriş, fatura listesi ve rapor ekranlarında ulaşılamayan düğmeler düzeltildi.
+- **Tek hesapla yönetim:** Firma sahibi (Genel Müdür / CEO) hesabına platform yöneticisi rolü de eklenebilir. Böylece güncelleme ve sistem ayarları için ayrı hesapla giriş gerekmez. Rolü yalnız platform yöneticisi verebilir; demo başlangıcı bu rolü artık geri almaz.
+
+### Kapatılan sorunlar
+
+- **[#10](https://github.com/hamzadenizyilmaz/GIB-Framework/issues/10) kapandı:** Yerel USB köprüsüyle atılan XAdES imzası artık doğrulanıyor. İmzalanacak veri faturanın ad alanlarıyla hazırlanıyor; RSA ve EC 384 anahtarlarla sınandı.
+- **[#11](https://github.com/hamzadenizyilmaz/GIB-Framework/issues/11) kapandı:** Firma ayarlarındaki internet satışı serisi (`EArsivInternetPrefix`) kaydediliyor. Alanı göndermeyen istemciler var olan seriyi silmiyor.
+
+### Kaldırılanlar
+
+- Kullanılmayan alan olayı altyapısı ile masaüstünde ve sunucuda hiçbir yerden çağrılmayan üyeler.
+
+### Yükseltme
+
+1. Veritabanını yedekleyin ve uygulamayı durdurun.
+2. `database/GIBFramework-Update-v7.5.5.sql` betiğini çalıştırın. Betik 7.5.0 adıyla dağıtılan önceki betiğin yerini alır ve eski sürümlerin tamamını yükseltir.
+3. Sunucu dosyalarını değiştirin, ardından masaüstü uygulamalarını 7.5.5'e yükseltin ve panelle eşleştirin. Eski masaüstü sürümü yeni panelle imza atamaz.
+
+---
+
+## **[7.5.1] - 2026-12-28**
+
+Bu sürümle sunucu, [GitHub Releases](https://github.com/hamzadenizyilmaz/GIB-Framework/releases) üzerinden program dosyalarını ve veritabanını birlikte güncelleyebilir. GİB e-Arşiv ve e-Fatura bağlantılarının tamamen sistem içine alınmasını, GİB onayı olmadan ETTN üretimini engelleyen sıkı kuralları, web üzerinden E-İmza / Mali Mühür bağlantısını ve Windows Masaüstü uygulamasının (`GIBFrameworkDeskop`) web Ivory tasarım sistemiyle 1-1 yenilenmesini içerir.
+
+### Eklenenler
+
+- **Panelden güncelleme:** Yeni sürüm GitHub Releases üzerinden denetlenir; imzalı paket indirilir, doğrulanır ve yönetici onayıyla ya da bakım penceresinde kurulur. Yeni sürüm açılmazsa önceki sürüm geri yüklenir (`/v3/api/system/updates`). [Kılavuz](docs/guncelleme.md)
+- **Veritabanı güncellemesi:** Paketteki SQL betiği aynı işlemde çalışır. Önce veritabanı yedeği alınır, sonra şema yükseltilir, ardından program dosyaları değişir. Betik değişmemişse bu adım atlanır. Veritabanını değiştiren sürüm yönetici onayı olmadan kurulmaz.
+- **Kurulum komutu:** Kurulumu, uygulamanın web kökü dışındaki kopyasında çalışan `GIBFramework.exe updater` yapar. `tools/Install-GibUpdater.ps1` ile kurulur.
+- **İmzalı yayın hazırlama:** `tools/New-GibRelease.ps1` yayın anahtarını üretir; etiketten paketi derler, test eder, imzalar ve doğrular.
+- **Bakım durumu:** Kurulumdan önce yeni yazma işlemleri durur; başlamış gönderim, SMS onayı ve imza tamamlanır.
+- **ETTN durumu:** API, liste, ayrıntı, PDF, dışa aktarma ve bildirimler `ettnStatus` ile yerel taslağı, portal taslağını, bekleyen gönderimi, test ortamını ve doğrulanmış belgeyi ayırır. `ettn` alanı uyumluluk için korunur.
 - **Tamamen sistem içi GİB e-Arşiv ve e-Fatura akışı:** e-Arşiv iki adımlı taslak gönderimi + GİB SMS/HSM imzalama ve e-Fatura sistem içi imzalama + zarf gönderimi (`GET /v3/api/efatura-portal/invoices/{id}/sign-params`, `POST /v3/api/efatura-portal/invoices/{id}/send`, alıcı PK çözümleme) eklendi; tüm harici portal yönlendirmeleri kaldırıldı.
 - **Kalıcı şifreli GİB Portal oturum saklama:** Firma başına en fazla 1 e-Arşiv ve 1 e-Fatura hesabı veritabanında şifreli olarak (bağlayan kullanıcı ve bağlantı zamanı ile birlikte) saklanır; yeni giriş yapıldığında eski kayıt otomatik değiştirilir ve oturum düştüğünde otomatik yeniden bağlanır (`WithSessionAsync`).
 - **Web E-İmza / Mali Mühür bağlantısı:** Tarayıcı üzerinden yerel USB akıllı kart köprüsü (`127.0.0.1:18543`), Windows sertifika deposu ve bellek içi PFX/P12 ile doğrudan XAdES-BES imzalama ve PIN doğrulama eklendi.
@@ -21,10 +72,30 @@ Bu sürüm; GİB e-Arşiv ve e-Fatura bağlantılarının tamamen sistem içine 
 
 ### Düzeltilenler
 
+- **Yerel USB köprüsüyle imza ([#10](https://github.com/hamzadenizyilmaz/GIB-Framework/issues/10)):** Köprüye gönderilen `SignedInfo`, faturanın içindeki ad alanlarıyla hazırlanır. PIN girildikten sonra "Belge imzasının bütünlüğü doğrulanamadı" hatası oluşmaz. İmzalanacak veri belgeyle eşleşmezse kullanıcıdan PIN istenmez.
+- **İnternet satışı serisi ([#11](https://github.com/hamzadenizyilmaz/GIB-Framework/issues/11)):** Firma ayarlarında girilen `eArsivInternetPrefix` kaydedilir. Alanı göndermeyen istemciler var olan seriyi silmez; boş gönderilirse seri kaldırılır.
+- **Firma ayrımı:** Şifreli portal hesaplarının tutulduğu `dbo.GibPortalCredentials` satır düzeyi güvenliğe alındı.
+- **Yükseltme betiği:** Şema 11'deki veritabanında yeniden çalıştırıldığında firmaların kendi kargo tanımlarını ve değiştirdikleri API adreslerini sıfırlamaz.
+- **Hazırlık denetimi:** Gerekli tablolardan biri oluşturulamadığında uygulama hazır görünmez.
+- **Süreli bağlantılar:** Paylaşım (400 gün) ve arşiv bağlantılarının süresi ile firması sunucuda uygulanır. Yayımlanmış kısa bağlantılar ve e-Arşiv raporundaki XML adresleri çalışmayı sürdürür.
+- **Taslak PDF ve bildirimleri:** GİB'e iletilmemiş belgenin yerel kimliği ETTN olarak yazılmaz.
+- **Portal ekranları:** Bağlantı kapalıyken kendine dönen düğmeler yerine nedeni ve yetkiliye ayar yolu gösterilir.
+- **Fatura ayrıntısı:** Beklenmeyen e-Arşiv rapor yanıtı ekranı düşürmez; hata ayrı gösterilir.
+- **Kargo:** Gider ve iptal iadesi aynı gönderi kimliğiyle kaydedilir.
+- **Hata kataloğu:** E-imza, portal ve güncelleme kodlarının tamamı eşlendi.
 - **Sıkı GİB ETTN kuralı:** Yerel/Sandbox imzalama ve taslak aşamasında GİB onayı olmadan ETTN gösterimi ve atanması kapatıldı; fatura GİB'e kabul edilmeden ETTN alınamaz.
 - **GİB Portal HTML / PDF önizleme:** `Signing` durumundaki imzasız e-Arşiv taslaklarında `approved=false` bayrağı düzeltilerek doğrudan GİB resmî PDF/HTML önizlemesi sağlandı.
 - **Web belge listesi ve detay araç çubuğu:** `gib-portal/documents` e-Fatura sekmesindeki yatay kaydırma kaldırıldı; aksiyon düğmeleri tek satırda (`Görüntüle | PDF | ⬇ ▾`) birleştirildi.
 - **Masaüstü görsel ve tablo hataları:** GDI+ ortak `Graphics` üzerindeki `SmoothingMode.AntiAlias` sızıntısından kaynaklanan hayalet koyu dikey tablo çizgileri, kırpılan KPI kartları, gizlenen 2. satır filtreler, Türkçe `İ` harfi nedeniyle griye düşen rozetler ve üst bar `2px` çizgi hizalama farkı tamamen giderildi.
+
+### Kaldırılanlar
+
+- Hiçbir yerden çağrılmayan yardımcılar, kullanılmayan `GibPortal:LabAutomation` ayarı, eski panel stilleri ve gereksiz kod yorumları.
+
+### Yükseltme
+
+- 7.5.1'e geçiş elle yapılır: veritabanını yedekleyin, `database/GIBFramework-Update-v7.5.0.sql` betiğini şema 11'de olsanız da bir kez çalıştırın, sonra dosyaları değiştirin. Şema sürümü 11'dir.
+- Sonraki sürümlerin panelden kurulabilmesi için kurulum yardımcısını ve yayın anahtarını tanımlayın.
 
 ---
 

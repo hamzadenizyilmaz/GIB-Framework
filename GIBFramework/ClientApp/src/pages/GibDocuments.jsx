@@ -282,7 +282,6 @@ function GibPdfOrHtmlModalBody({ row, pdfUrl, htmlUrl }) {
         setPdfObjUrl(createdUrl);
         setMode('pdf');
       } catch {
-        // PDF dönüştürücü yoksa doğrudan GİB HTML görünümüne düş.
         try {
           const html = await api.text(htmlUrl);
           if (!active) return;
@@ -387,8 +386,8 @@ function GibDocumentsView() {
     return { earsiv, efatura };
   }, []);
 
-  const [channelFilter, setChannelFilter] = useState('all'); // all | earsiv | efatura
-  const [tab, setTab] = useState('issued'); // issued | received
+  const [channelFilter, setChannelFilter] = useState('all');
+  const [tab, setTab] = useState('issued');
   const [range, setRange] = useState({ from: rangeStart(30), to: todayIso() });
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);

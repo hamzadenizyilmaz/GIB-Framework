@@ -14,13 +14,10 @@ public sealed class DemoOptions
 
     public string Password { get; set; } = string.Empty;
 
-    /// <summary>Tanıtım sitesi: giriş ekranındaki düğme, parola sormadan yalnız örnek veri içeren tanıtım firmasını açar.</summary>
     public bool PublicLogin { get; set; }
 
-    /// <summary>Tanıtım girişi açık bir demo ortamında açılışta atanır; ayar dosyasından okunmaz.</summary>
     internal Guid? VisitorTenantId { get; set; }
 
-    /// <summary>Ziyaretçi tek başına olduğu için dört göz kuralı yalnız tanıtım firmasında aranmaz.</summary>
     internal bool IsVisitorTenant(Guid? tenantId) => tenantId is not null && tenantId == VisitorTenantId;
 }
 
@@ -35,11 +32,9 @@ public sealed partial class DemoDataSeeder(
 {
     public const string TenantTaxId = "1234567890";
 
-    /// <summary>Ziyaretçilerin girdiği firma. Demo firmasından ayrıdır; oradaki kayıtlar ziyaretçilere görünmez.</summary>
     public const string VisitorTenantTaxId = "0000000001";
     public const string VisitorUserCode = "demo";
 
-    /// <summary>Fatura akışının tamamı; kullanıcı, ayar, entegrasyon, kargo tanımı ve platform yetkisi içermez.</summary>
     private static readonly string[] VisitorRoles =
         [Roles.Accountant, Roles.InvoiceApprover, Roles.InvoiceSigner, Roles.ReadOnlyAuditor];
 
@@ -102,9 +97,9 @@ public sealed partial class DemoDataSeeder(
             var targetTenantId = platformScope ? (Guid?)null : tenant.Id;
             if (await users.FindByCodeAsync(userCode, ct) is { } existing)
             {
-                if (existing.TenantId == targetTenantId && (!existing.Roles.Order().SequenceEqual(roles.Order()) || existing.DisplayName != displayName))
+                if (existing.TenantId == targetTenantId && (roles.Except(existing.Roles).Any() || existing.DisplayName != displayName))
                 {
-                    existing.Roles = [.. roles];
+                    existing.Roles = [.. existing.Roles.Union(roles)];
                     existing.DisplayName = displayName;
                     existing.SecurityStamp = Guid.NewGuid();
                     existing.UpdatedAt = now;
@@ -138,7 +133,6 @@ public sealed partial class DemoDataSeeder(
         }
     }
 
-    /// <summary>Tanıtım girişi açıksa ziyaretçi hesabını, değilse null döndürür.</summary>
     public async Task<UserAccount?> FindVisitorAsync(CancellationToken ct)
     {
         if (options.VisitorTenantId is not { } tenantId
@@ -213,7 +207,6 @@ public sealed partial class DemoDataSeeder(
             CreatedAt = now,
             UpdatedAt = now,
         };
-        // Parola rastgeledir ve saklanmaz; bu hesaba yalnız tanıtım düğmesiyle girilir.
         visitor.PasswordHash = hasher.HashPassword(visitor, Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
         await users.InsertAsync(visitor, ct);
         Log.UserCreated(logger, visitor.UserCode);

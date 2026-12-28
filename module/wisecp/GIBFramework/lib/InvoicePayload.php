@@ -4,10 +4,6 @@ namespace GibFramework\Wisecp;
 
 defined('CORE_FOLDER') || defined('COREMIO') || defined('ROOTDIR') || exit;
 
-/**
- * WISECP faturasını (Invoices/GetInvoice) GIB Framework'ün genel webhook JSON şemasına dönüştürür.
- * Dövizli faturalarda TL çevrimi yapar (birim fiyat 4 ondalık korunur), KDV/indirim/tutar mutabakatını doğrular.
- */
 final class InvoicePayload
 {
     private const VAT_RATES = [0, 1, 8, 10, 18, 20];
@@ -183,7 +179,6 @@ final class InvoicePayload
         return $body;
     }
 
-    /** @return array{0: list<array>, 1: bool} */
     private static function lines(array $invoice): array
     {
         $inclusive = ($invoice['taxation_type'] ?? '') === 'inclusive';

@@ -56,7 +56,6 @@ public sealed partial class NotificationService(
         ArgumentNullException.ThrowIfNull(request);
         if (demo.IsVisitorTenant(request.TenantId))
         {
-            // Tanıtım firması herkese açıktır; ziyaretçi platformun hesabıyla kimseye mesaj gönderemez.
             return new NotificationResult(0, ["Tanıtım firmasından e-posta ve SMS gönderilmez."]);
         }
 

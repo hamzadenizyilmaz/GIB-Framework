@@ -322,7 +322,6 @@ function ShipmentDetailView() {
         </div>
       </div>
 
-      {/* 7. Etiketler & Belgeler + 8. İptal & İade */}
       <div className="row g-4 mb-4">
         <div className="col-lg-7">
           <Card
@@ -405,7 +404,6 @@ function ShipmentDetailView() {
         </div>
       </div>
 
-      {/* Karşılaştırma Teklifleri ve 9. Denetim Geçmişi */}
       <div className="row g-4">
         {shipment.quotes?.length > 0 && (
           <div className="col-lg-6">

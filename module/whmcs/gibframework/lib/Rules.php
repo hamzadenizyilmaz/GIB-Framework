@@ -8,13 +8,8 @@ use WHMCS\Database\Capsule;
 
 defined('WHMCS') || exit;
 
-/**
- * WHMCS özel alan (TCKN/VKN/vergi dairesi) keşfi, ödeme yöntemi filtreleri ve
- * dinamik etiketleme kuralları yardımcısı (WISECP modülü ile 1-1 uyumlu).
- */
 final class Rules
 {
-    /** @return array<string, string> */
     public static function clientFieldOptions(string $kind = 'tckn', string $currentValue = ''): array
     {
         if ($kind === 'tax_office') {
@@ -49,7 +44,6 @@ final class Rules
         return $options;
     }
 
-    /** @return array<string, string> */
     public static function paymentMethodOptions(): array
     {
         $options = [
@@ -89,7 +83,6 @@ final class Rules
         return $options;
     }
 
-    /** @return list<string> */
     public static function parseList(mixed $raw): array
     {
         if (is_array($raw)) {
@@ -119,7 +112,6 @@ final class Rules
         return $out;
     }
 
-    /** @return array{0: bool, 1: ?string} */
     public static function isPaymentAllowed(?string $method, array $settings): array
     {
         $actual = strtolower(trim((string) $method));
@@ -151,7 +143,6 @@ final class Rules
         return is_string($encoded) ? $encoded : '[]';
     }
 
-    /** @return list<array{criterion: string, value: string, tag: string}> */
     public static function parseTagRules(mixed $raw): array
     {
         if (is_string($raw)) {
@@ -194,7 +185,6 @@ final class Rules
         return $clean;
     }
 
-    /** @return list<string> */
     public static function evaluateTags(string $country, string $language, string $currency, string $paymentMethod, array $settings): array
     {
         $rules = self::parseTagRules($settings['tagRules'] ?? '[]');

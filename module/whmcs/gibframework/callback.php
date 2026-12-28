@@ -2,18 +2,6 @@
 
 declare(strict_types=1);
 
-/**
- * GIB Framework -> WHMCS bildirim adresi.
- *
- * Paneldeki WHMCS entegrasyonunun "Bildirim adresi (webhook URL)" alanına bu dosyanın adresi yazılır:
- *   https://WHMCS_ADRESINIZ/modules/addons/gibframework/callback.php
- *
- * Panel her fatura olayında (invoice.created, invoice.awaiting_approval, invoice.approved, invoice.signed,
- * invoice.issued, invoice.cancelled, invoice.rejected, invoice.failed, ping) imzalı JSON gönderir:
- *   X-GibFramework-Timestamp: <unix saniye>
- *   X-GibFramework-Signature: sha256=HMAC_SHA256(imza anahtarı, timestamp + "." + gövde)
-**/
-
 use GibFramework\Whmcs\Queue;
 use GibFramework\Whmcs\WebhookClient;
 use WHMCS\Database\Capsule;

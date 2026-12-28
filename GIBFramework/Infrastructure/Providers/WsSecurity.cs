@@ -1,13 +1,10 @@
 using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography.Xml;
 using System.Xml;
+using GIBFramework.Services.Signing;
 
 namespace GIBFramework.Infrastructure.Providers;
 
-/// <summary>
-/// e-Arşiv Teknik Kılavuzu v1.19, bölüm 12: SOAP iletisindeki Timestamp ve Body blokları mali mühür ya da NES ile,
-/// DirectReference anahtar tanımlayıcısı, exc-c14n ve rsa-sha256 kullanılarak imzalanır.
-/// </summary>
 internal static class WsSecurity
 {
     internal const string Wsse = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd";
@@ -17,7 +14,7 @@ internal static class WsSecurity
     private const string Soap12 = "http://www.w3.org/2003/05/soap-envelope";
     private static readonly TimeSpan Validity = TimeSpan.FromMinutes(5);
 
-    public static string Sign(string soapXml, X509Certificate2 certificate, DateTimeOffset now)
+    public static string Sign(string soapXml, SigningCredential credential, DateTimeOffset now)
     {
         var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
         doc.LoadXml(soapXml);
@@ -49,14 +46,12 @@ internal static class WsSecurity
         token.SetAttribute("EncodingType", Base64Encoding);
         token.SetAttribute("ValueType", X509ValueType);
         SetId(doc, token, tokenId);
-        token.InnerText = Convert.ToBase64String(certificate.RawData);
+        token.InnerText = Convert.ToBase64String(credential.Certificate.RawData);
         security.AppendChild(token);
 
-        using var key = certificate.GetRSAPrivateKey()
-            ?? throw new DomainException("SIGN_NO_KEY", "SOAP iletisi için imza sertifikasının RSA özel anahtarına erişilemiyor.");
-        var signed = new WsuSignedXml(doc) { SigningKey = key };
+        var signed = new WsuSignedXml(doc) { SigningKey = credential.Key };
         signed.SignedInfo!.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
-        signed.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
+        signed.SignedInfo.SignatureMethod = SigningAlgorithms.SignatureMethod(credential.Key);
         foreach (var id in new[] { timestampId, bodyId })
         {
             var reference = new Reference("#" + id) { DigestMethod = SignedXml.XmlDsigSHA256Url };
@@ -76,7 +71,6 @@ internal static class WsSecurity
         return doc.OuterXml;
     }
 
-    /// <summary>İmzayı iletideki BinarySecurityToken ile doğrular ve kapsanan öğe kimliklerini döndürür.</summary>
     internal static (bool Valid, string[] SignedElements) Verify(string soapXml)
     {
         var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
@@ -87,7 +81,8 @@ internal static class WsSecurity
         signed.LoadXml((XmlElement)doc.GetElementsByTagName("Signature", SignedXml.XmlDsigNamespaceUrl)[0]!);
         var covered = signed.SignedInfo!.References.Cast<Reference>()
             .Select(r => signed.GetIdElement(doc, r.Uri!.TrimStart('#'))!.LocalName).ToArray();
-        return (signed.CheckSignature(certificate, verifySignatureOnly: true), covered);
+        using var publicKey = SigningAlgorithms.PublicKey(certificate);
+        return (signed.CheckSignature(publicKey), covered);
     }
 
     private static void SetId(XmlDocument doc, XmlElement element, string id)
@@ -108,7 +103,6 @@ internal static class WsSecurity
     {
         public override XmlElement? GetIdElement(XmlDocument? document, string idValue)
         {
-            // Aynı kimliğin iki öğede bulunması imza sarmalama belirtisidir; böyle bir ileti çözülmez.
             var matches = document!.GetElementsByTagName("*").OfType<XmlElement>()
                 .Where(e => e.GetAttribute("Id", Wsu) == idValue).Take(2).ToArray();
             return matches.Length == 1 ? matches[0] : null;

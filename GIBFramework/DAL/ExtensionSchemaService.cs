@@ -391,7 +391,39 @@ public sealed class ExtensionSchemaService(DatabaseOptions options, ILogger<Exte
         }
         catch (SqlException ex)
         {
-            logger.LogWarning(ex, "Ek modül şeması oluşturulamadı (veritabanı kullanıcısının CREATE TABLE yetkisini veya GIBFramework-Update-v7.5.0.sql betiğini kontrol edin).");
+            logger.LogWarning(ex, "Ek modül şeması oluşturulamadı (veritabanı kullanıcısının CREATE TABLE yetkisini veya GIBFramework-Update-v7.5.5.sql betiğini kontrol edin).");
+        }
+
+        await IsolatePortalCredentialsAsync(conn, ct);
+    }
+
+    private async Task IsolatePortalCredentialsAsync(SqlConnection conn, CancellationToken ct)
+    {
+        const string sql = """
+            DECLARE @policy int = OBJECT_ID(N'dbo.TenantIsolation', N'SP'), @table int = OBJECT_ID(N'dbo.GibPortalCredentials', N'U');
+            IF @policy IS NULL OR @table IS NULL
+               OR EXISTS (SELECT 1 FROM sys.security_predicates WHERE object_id = @policy AND target_object_id = @table)
+                SELECT 1;
+            ELSE IF ISNULL(HAS_PERMS_BY_NAME(DB_NAME(), N'DATABASE', N'ALTER ANY SECURITY POLICY'), 0) <> 1
+                SELECT 0;
+            ELSE
+            BEGIN
+                EXEC (N'ALTER SECURITY POLICY dbo.TenantIsolation
+                    ADD FILTER PREDICATE dbo.fn_TenantAccess(TenantId) ON dbo.GibPortalCredentials,
+                    ADD BLOCK PREDICATE dbo.fn_TenantAccess(TenantId) ON dbo.GibPortalCredentials AFTER INSERT,
+                    ADD BLOCK PREDICATE dbo.fn_TenantAccess(TenantId) ON dbo.GibPortalCredentials AFTER UPDATE;');
+                SELECT 1;
+            END;
+            """;
+        try
+        {
+            await using var cmd = new SqlCommand(sql, conn) { CommandTimeout = options.CommandTimeoutSeconds };
+            if (await cmd.ExecuteScalarAsync(ct) is 1) return;
+            logger.LogWarning("dbo.GibPortalCredentials satır düzeyi güvenlik kapsamında değil. Yetkili bir hesapla GIBFramework-Update-v7.5.5.sql betiğini çalıştırın.");
+        }
+        catch (SqlException ex)
+        {
+            logger.LogWarning(ex, "dbo.GibPortalCredentials satır düzeyi güvenlik kapsamına alınamadı. Yetkili bir hesapla GIBFramework-Update-v7.5.5.sql betiğini çalıştırın.");
         }
     }
 }

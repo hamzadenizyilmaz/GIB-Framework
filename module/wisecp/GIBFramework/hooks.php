@@ -1,12 +1,5 @@
 <?php
 
-/**
- * WISECP eklenti kancaları.
- * Kütüphane dosyaları (Queue, WebhookClient vb.) yalnızca ilgili kanca veya bildirim tetiklendiğinde
- * tembel olarak (lazy-load) yüklenir; normal sayfa yüklemelerinde sıfır yük ve sıfır çökme riski sağlar.
- * PHP 7.4–8.4 ile tam uyumludur.
- */
-
 if (defined('GIBFRAMEWORK_WISECP_HOOKS_LOADED')) {
     return;
 }
@@ -16,8 +9,6 @@ if (!defined('GIBFRAMEWORK_WISECP_VERSION')) {
     define('GIBFRAMEWORK_WISECP_VERSION', '3.0.0');
 }
 
-// WISECP /coremio/.htaccess çoğu sunucuda callback.php'ye doğrudan erişimi 403 ile engeller.
-// https://WISECP_ADRESI/?gibframework_callback=1 isteği doğrudan güvenli şekilde işlenir.
 if (($_GET['gibframework_callback'] ?? '') === '1') {
     require_once __DIR__ . '/lib/Config.php';
     require_once __DIR__ . '/lib/WebhookClient.php';
@@ -166,9 +157,6 @@ if (!function_exists('gibframework_wisecp_render_client_widget')) {
     }
 }
 
-/**
- * WISECP zamanlanmış görev kuyruğu kaydı (WISECP v3/v5 CronJobQueue).
- */
 \Hook::add('register:cronjobs', 1, static function (): void {
     try {
         gibframework_wisecp_boot();
@@ -184,9 +172,6 @@ if (!function_exists('gibframework_wisecp_render_client_widget')) {
     }
 });
 
-/**
- * Eski WISECP sürümleri için uyumlu CronJobs kancası.
- */
 \Hook::add('CronJobs', 10, static function (): void {
     try {
         gibframework_wisecp_boot();
@@ -200,9 +185,6 @@ if (!function_exists('gibframework_wisecp_render_client_widget')) {
     }
 });
 
-/**
- * WISECP fatura "paid" durumuna geçtiğinde kuyruğa ekler ve anlık gönderim açıksa gönderir.
- */
 \Hook::add('action:invoice.status_changed', 10, static function ($snapshot, $status = '', $oldStatus = null, $options = []): void {
     $id = (int) (is_array($snapshot) ? ($snapshot['id'] ?? 0)
         : (is_object($snapshot) ? ($snapshot->id ?? 0) : (is_numeric($snapshot) ? $snapshot : 0)));

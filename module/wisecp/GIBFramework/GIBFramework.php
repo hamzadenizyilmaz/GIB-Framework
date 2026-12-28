@@ -12,10 +12,6 @@ require_once __DIR__ . '/lib/WebhookClient.php';
 require_once __DIR__ . '/lib/InvoicePayload.php';
 require_once __DIR__ . '/lib/Queue.php';
 
-/**
- * WISECP GIB Framework Eklenti Modülü.
- * Resmi WISECP SampleAddon / AddonModule yapısıyla, PHP 7.4–8.4 ve GIB Framework paneliyle 1-1 uyumludur.
- */
 class GIBFramework extends AddonModule
 {
     public $version = '3.0.0';

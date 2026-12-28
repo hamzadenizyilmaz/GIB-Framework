@@ -1,10 +1,5 @@
 namespace GIBFramework.Models.Common;
 
-/// <param name="HttpStatus">Kanonik HTTP karşılığı; HTTP dışındaki (kurulum) hatalarda 0.</param>
-/// <param name="LegacyCodes">Bu kanonik koda eşlenen çalışma zamanı kodları.</param>
-/// <param name="NextStep">Kullanıcının uygulayabileceği çözüm.</param>
-/// <param name="AdminStep">Yönetici veya geliştirici için çözüm.</param>
-/// <param name="Tests">Davranışı doğrulayan test yöntemleri veya kurulum senaryoları.</param>
 public sealed record ErrorCatalogEntry(
     string Code,
     string Title,
@@ -21,7 +16,6 @@ public sealed record ErrorCatalogEntry(
     string Component,
     string[] Tests)
 {
-    /// <summary>Sunucu günlüğünde kullanılan düzey.</summary>
     public string LogLevel => Severity switch
     {
         "Critical" => "Error",
@@ -30,7 +24,6 @@ public sealed record ErrorCatalogEntry(
     };
 }
 
-/// <summary>Uygulama hata kodlarının tek kaynağı. Erorr_Code.md bu listeden üretilir (TC_ERR_SYNC).</summary>
 public static class ErrorCatalog
 {
     public static IReadOnlyList<ErrorCatalogEntry> All { get; } =
@@ -52,7 +45,8 @@ public static class ErrorCatalog
             "ACCESS_DENIED", "MAKER_CHECKER", "IP_ACCESS_DENIED", "TENANT_IP_ACCESS_DENIED", "IP_ACCESS_ADMIN_REQUIRED", "SELF_BAN_FORBIDDEN", "ONLY_LOCAL_LOCKOUT",
             "AUDIT_PLATFORM_SCOPE", "RULE_FOUR_EYES", "SNAPSHOT_FOUR_EYES", "FORBIDDEN", "METHOD_NOT_ALLOWED", "SCANNER_BLOCKED", "SCRAPER_BLOCKED", "WEBCOPY_BLOCKED",
             "USER_RANK", "USER_ROLE_ESCALATION", "USER_TENANT_SCOPE", "USER_SELF_DEACTIVATE", "TOKEN_ROLE", "API_KEY_ROLES", "SECURITY_POLICY_MFA_FIRST",
-            "SNAPSHOT_STATUS"
+            "SNAPSHOT_STATUS",
+            "ESIGN_DEV_FORBIDDEN", "ESIGN_SERVER_DEFAULT_FORBIDDEN"
             ],
             NextStep: "Yetkili rol/politika ve IP erişim kurallarını yönetici ile doğrulayın.",
             Meaning: "Kimlik doğrulandı, ancak kullanıcının rolü, ağ adresi veya görev ayrılığı kuralı işleme izin vermiyor.",
@@ -106,7 +100,8 @@ public static class ErrorCatalog
         new("GIBF-PRV-001", "Seçilen GİB bağlantı yöntemi bu operasyonu desteklemiyor", "GİB Bağlantı Yeteneği", 422, "Medium", false, false,
             [
             "PROVIDER_OPERATION_UNSUPPORTED", "GIB_PORTAL_UNSUPPORTED", "CARGO_CONFIRM_UNSUPPORTED", "EFATURA_PORTAL_SIGN_EXTERNAL", "CANCEL_VIA_GIB_PORTAL",
-            "CANCEL_NOT_SUPPORTED", "GIB_PORTAL_AUTOMATION_UNSUPPORTED", "INVOICE_CHANNEL"
+            "CANCEL_NOT_SUPPORTED", "GIB_PORTAL_AUTOMATION_UNSUPPORTED", "INVOICE_CHANNEL",
+            "GIB_PORTAL_TEST_SIGN_RESTRICTED"
             ],
             NextStep: "GİB Bağlantıları yetenek matrisini inceleyin ve bu işlem için yetkili resmî GİB kanalını kullanın.",
             Meaning: "Seçilen kanalın yayımlanmış resmî sözleşmesi bu işlemi kapsamıyor.",
@@ -117,7 +112,8 @@ public static class ErrorCatalog
         new("GIBF-PRV-002", "GİB yanıtı beklenen sözleşmeyle uyuşmuyor veya oturum geçersiz", "GİB Sözleşmesi", 502, "High", false, false,
             [
             "GIB_PORTAL_ERROR", "GIB_PORTAL_SESSION_EXPIRED", "GIB_PORTAL_NOT_CONNECTED", "EFATURA_PORTAL_NOT_CONNECTED", "GIB_PORTAL_EVIDENCE_INVALID",
-            "GIB_DIRECT_SOAP_FAULT", "GIB_DIRECT_CONTRACT_ERROR", "INVALID_RESPONSE", "GIB_USERLIST_FORMAT"
+            "GIB_DIRECT_SOAP_FAULT", "GIB_DIRECT_CONTRACT_ERROR", "INVALID_RESPONSE", "GIB_USERLIST_FORMAT",
+            "EFATURA_PORTAL_SESSION_EXPIRED"
             ],
             NextStep: "GİB oturumunu yenileyin, yanıt kaydını inceleyin ve belge durumunu sorgulamadan yeniden göndermeyin.",
             Meaning: "GİB veya başka bir uzak servis beklenen biçimde yanıt vermedi ya da oturumu geçersiz saydı.",
@@ -167,7 +163,8 @@ public static class ErrorCatalog
             Tests: ["ProductionRoutingUsesCurrentInvoiceMailboxes"]),
         new("GIBF-DIR-002", "Mükellef listesi veya PK etiketi güncelliği yetersiz", "Mükellef Dizini", 422, "Medium", false, false,
             [
-            "EFATURA_ALIAS"
+            "EFATURA_ALIAS",
+            "EFATURA_ALIAS_MISSING"
             ],
             NextStep: "GİB PK listesini eşitleyip güncel ve tekil alıcı posta kutusu etiketini seçin.",
             Meaning: "Alıcı için kullanılabilecek tek ve güncel posta kutusu etiketi belirlenemedi.",
@@ -177,7 +174,7 @@ public static class ErrorCatalog
             Tests: ["ProductionRoutingUsesCurrentInvoiceMailboxes"]),
         new("GIBF-INV-001", "Mükerrer belge, işlem veya kayıt tespit edildi", "Belge Bütünlüğü", 409, "High", false, false,
             [
-            "INVOICE_DUPLICATE", "INVOICE_NUMBER_DUPLICATE", "INCOMING_DUPLICATE", "ORDER_ALREADY_INVOICED", "ORDER_DUPLICATE", "ORDER_CARGO_EXISTS", "USER_EXISTS",
+            "INVOICE_DUPLICATE", "INVOICE_NUMBER_DUPLICATE", "INCOMING_DUPLICATE", "ORDER_ALREADY_INVOICED", "ORDER_POSSIBLY_INVOICED", "ORDER_DUPLICATE", "ORDER_CARGO_EXISTS", "USER_EXISTS",
             "TENANT_EXISTS", "CARGO_ALREADY_CONFIRMED", "INTEGRATION_ORDER_LINK", "INTEGRATION_LEGACY_ORDER", "TAX_OFFICE_DUPLICATE"
             ],
             NextStep: "Mevcut kaydı kontrol edin; aynı işlem için ikincisini oluşturmayın.",
@@ -222,7 +219,7 @@ public static class ErrorCatalog
         new("GIBF-VAL-001", "Alan veya alanlar arası doğrulama başarısız", "Doğrulama", 422, "Low", false, false,
             [
             "INVOICE_VALIDATION", "CUSTOMER_TAX_ID", "CUSTOMER_TAX_ID_CHANGE", "VKN_CHECKSUM", "TCKN_CHECKSUM", "VUK-230-001", "VUK-230-002", "VUK-230-003",
-            "VUK-230-004", "VUK-231-001", "DATE_RANGE", "GIB_PORTAL_RANGE", "DOCNO_FORMAT", "DOCNO_PREFIX", "INVOICE_PREFIX_RESERVED", "ETTN_FORMAT", "GIB_PORTAL_ETTN",
+            "VUK-230-004", "VUK-231-001", "DATE_RANGE", "GIB_PORTAL_RANGE", "DOCNO_FORMAT", "DOCNO_PREFIX", "INVOICE_PREFIX_RESERVED", "GIB_PORTAL_ETTN",
             "EFATURA_UUID", "INVOICE_STATUS_INVALID", "INVALID_HTTP_REQUEST", "IP_INVALID", "REQUEST_INVALID", "UNSUPPORTED_MEDIA_TYPE", "ANNOUNCEMENT_INVALID",
             "API_KEY_EXPIRY", "CATALOG_EXT_KIND", "CATALOG_EXT_NAME", "CUSTOMER_ANONYMOUS", "DOCNO_SEQUENCE", "DOCNO_YEAR", "INCOMING_UUID", "INTEGRATION_INVALID",
             "INTEGRATION_KIND", "INTEGRATION_NOT_MARKETPLACE", "LEDGER_FIELDS", "ORDER_CUSTOMER", "ORDER_ITEMS", "ORDER_LINE", "ORDER_RANGE", "TAXID_EMPTY",
@@ -282,19 +279,23 @@ public static class ErrorCatalog
             Tests: ["TC_UBL_SCHEMATRON_02_XsdValid_BusinessRuleViolations_Rejected_With_RuleId_And_CatalogCode", "TC_SCHEMATRON_EQ_01_CompiledRulesMatchIndependentXPath2Engine"]),
         new("GIBF-SIGN-001", "Gerekli imzalama aracı veya sertifika kullanılamıyor", "İmzalama", 422, "High", false, false,
             [
-            "CERTIFICATE_NOT_CONFIGURED", "SIGN_CERT_NOT_CONFIGURED", "SIGN_CERT_NOT_FOUND", "SIGN_NO_KEY", "SIGN_NO_PRIVATE_KEY", "SIGN_PKCS11_UNSUPPORTED",
-            "SIGN_STORE_INVALID"
+            "CERTIFICATE_NOT_CONFIGURED", "SIGN_CERT_NOT_CONFIGURED", "SIGN_CERT_NOT_FOUND", "SIGN_NO_KEY", "SIGN_NO_PRIVATE_KEY", "SIGN_PKCS11_LIBRARY", "SIGN_PKCS11_MODULE",
+            "SIGN_PKCS11_PIN", "SIGN_KEY_UNSUPPORTED", "SIGN_STORE_INVALID", "SIGN_SERVER_KEY_REQUIRED", "SIGN_POLICY_INVALID",
+            "ESIGN_NOT_CONNECTED", "ESIGN_BRIDGE_URL", "SIGN_NO_PUBLIC_KEY", "SIGN_USE_LOCAL_BRIDGE", "ESIGN_THUMBPRINT"
             ],
             NextStep: "Mali Mühür / e-İmza sertifikasının kurulu, erişilebilir ve geçerli olduğunu doğrulayın.",
             Meaning: "İmza sertifikasına veya özel anahtarına erişilemiyor.",
             Trigger: "Parmak izi tanımlı değil; sertifika depoda yok; mali mühür takılı değil; hizmet hesabının anahtar izni yok.",
             AdminStep: "Sertifikayı hizmet hesabının deposunda ve sürücüsüyle birlikte doğrulayın; özel anahtarı dışa aktarmayın.",
-            Component: "WindowsStoreCertificateProvider, XadesSigner, WsSecurity",
+            Component: "WindowsSigningProvider, Pkcs11SigningProvider, XadesSigner",
             Tests: ["DynamicSigningProviderReturnsDomainErrorAndRecoversOnModeChange"]),
         new("GIBF-SIGN-002", "İmzalama işlemi tamamlanamadı", "İmzalama", 422, "High", false, false,
             [
             "INVOICE_SIGN_FAILED", "SIGN_ALREADY_SIGNED", "SIGN_NO_EXTENSION", "GIB_PORTAL_SMS_CODE", "GIB_PORTAL_SMS_EXPIRED", "GIB_PORTAL_SMS_INVALID",
-            "GIB_PORTAL_TEST_NO_SMS"
+            "GIB_PORTAL_TEST_NO_SMS",
+            "ESIGN_BRIDGE_CERT", "ESIGN_CERT_INVALID", "ESIGN_PAYLOAD_INVALID", "ESIGN_PAYLOAD_REQUIRED", "ESIGN_PFX_INVALID",
+            "ESIGN_PFX_SIZE", "ESIGN_PREPARE_MISSING", "SIGN_BUILD_ERROR", "SIGN_TOKEN_ERROR", "SIGN_VERIFY_FAILED", "SIGN_BULK_SIZE", "SIGN_QUEUE_VIEW", "SIGN_DEVICE_INVALID",
+            "EFATURA_DRAFT_NOT_APPROVED"
             ],
             NextStep: "İmzalama veya SMS onay adımını hata açıklamasına göre yeniden deneyin.",
             Meaning: "İmza işlemi başladı, ancak tamamlanamadı veya onay kodu geçersiz.",
@@ -304,7 +305,8 @@ public static class ErrorCatalog
             Tests: ["TC_OTP_LIFECYCLE_01_PendingSms_Scoped_SingleUse_And_TenantIsolated"]),
         new("GIBF-SIGN-003", "Sertifika veya hesap düzenleyici firma ile uyuşmuyor", "İmza Güvenliği", 403, "High", false, false,
             [
-            "SIGN_CERT_TAXID_MISMATCH", "GIB_PORTAL_IDENTITY"
+            "SIGN_CERT_TAXID_MISMATCH", "GIB_PORTAL_IDENTITY",
+            "ESIGN_DOCUMENT_MISMATCH"
             ],
             NextStep: "Yalnızca belgeyi düzenleyen firmanın kendi Mali Mühür / sertifikasını kullanın.",
             Meaning: "İmza sertifikasındaki VKN/TCKN belgeyi düzenleyen firmanınkiyle aynı değil.",
@@ -323,6 +325,16 @@ public static class ErrorCatalog
             AdminStep: "Sistem ayarlarında zaman damgasını “Dene” ile sınayın, Signing:TrustedRootSha256 değerini Kamu SM kök sertifikasıyla karşılaştırın, sunucudan iptal listesi adresine erişimi denetleyin.",
             Component: "TimestampService, CertificateEvidenceSource, ArchiveSigner",
             Tests: ["TC_EARSIV_03", "TC_EARSIV_04"]),
+        new("GIBF-SIGN-005", "İmza sertifikası veya cihazı kullanılamıyor", "İmza Güvenliği", 403, "High", false, false,
+            [
+            "SIGN_CERT_INVALID", "SIGN_DEVICE_REVOKED"
+            ],
+            NextStep: "E-İmza Merkezi'nde sertifika geçerlilik durumunu denetleyin; kaldırılmış cihazı yeniden eşleştirin.",
+            Meaning: "Sertifikanın süresi, zinciri veya iptal durumu imzaya uygun değil ya da imza cihazının kaydı kaldırılmış.",
+            Trigger: "Sertifikanın süresi doldu, iptal edildi veya askıya alındı; kökü güvenilenler arasında değil; masaüstü cihazı kaldırıldı.",
+            AdminStep: "Sunucunun Kamu SM OCSP ve iptal listesi adreslerine çıkışını doğrulayın. İptal edilmiş sertifika için Kamu SM'den yenisini alın.",
+            Component: "CertificateValidationService, SigningDeviceService",
+            Tests: ["CERT_ValidationChecksChainOwnerPeriodAndRevocation", "ESIGN_01_QueueBulkSigningDevicesAndTenantIsolation"]),
         new("GIBF-EFAT-001", "e-Fatura işlemi GİB tarafından reddedildi", "e-Fatura", 422, "High", false, false,
             [
             "EFATURA_PORTAL_LOGIN_FAILED"
@@ -436,6 +448,58 @@ public static class ErrorCatalog
             AdminStep: "Paketi resmî kaynaktan yeniden alıp fark ekranında inceleyin.",
             Component: "TaxOfficeImportService",
             Tests: ["TC_ERR_CONTRACT_EveryCatalogCodeFollowsTheSharedResponseContract"]),
+        new("GIBF-UPD-002", "Yeni sürüm bilgisi alınamadı", "Sistem Güncellemesi", 503, "Low", true, false,
+            [
+            "UPDATE_SOURCE_NOT_FOUND", "UPDATE_SOURCE_FORBIDDEN", "UPDATE_SOURCE_RATE_LIMITED", "UPDATE_SOURCE_UNAVAILABLE",
+            "UPDATE_SOURCE_INVALID", "UPDATE_SOURCE_DNS", "UPDATE_SOURCE_TLS", "UPDATE_SOURCE_NETWORK", "UPDATE_SOURCE_TIMEOUT",
+            "UPDATE_DOWNLOAD_INTERRUPTED"
+            ],
+            NextStep: "Daha sonra yeniden denetleyin; mevcut sürüm çalışmayı sürdürür.",
+            Meaning: "GitHub yayın bilgisi veya paket dosyası okunamadı. Son başarılı denetim korunur.",
+            Trigger: "Ağ, DNS veya TLS hatası; GitHub istek sınırı; beklenmeyen yanıt.",
+            AdminStep: "Sunucunun api.github.com ve github.com adreslerine HTTPS çıkışını denetleyin. İstek sınırında panelde yazan zamana kadar bekleyin.",
+            Component: "GitHubReleaseClient, UpdateService",
+            Tests: ["UPD_SourceErrorsAreDistinctAndKeepTheLastSuccess"]),
+        new("GIBF-UPD-003", "Güncelleme paketi doğrulanamadı", "Sistem Güncellemesi", 422, "High", false, false,
+            [
+            "UPDATE_MANIFEST_INVALID", "UPDATE_MANIFEST_MISMATCH", "UPDATE_SIGNATURE_INVALID", "UPDATE_KEY_UNKNOWN",
+            "UPDATE_TRUST_INVALID", "UPDATE_TRUST_MISSING", "UPDATE_PACKAGE_SIZE", "UPDATE_PACKAGE_HASH", "UPDATE_PACKAGE_INVALID",
+            "UPDATE_PACKAGE_PATH", "UPDATE_PACKAGE_CONTENT", "UPDATE_PACKAGE_VERSION", "UPDATE_PACKAGE_TOO_LARGE",
+            "UPDATE_PACKAGE_MISSING", "UPDATE_REDIRECT_REJECTED", "UPDATE_PLATFORM", "UPDATE_NO_PACKAGE", "UPDATE_TAG_INVALID",
+            "UPDATE_NOT_NEWER", "UPDATE_SCHEMA_INCOMPATIBLE", "UPDATE_MIGRATION_REQUIRED"
+            ],
+            NextStep: "Paketi kurmayın. Yayın düzeltildiğinde yeniden indirin.",
+            Meaning: "İmza, yayın kimliği, dosya özeti, içerik veya veritabanı şeması beklenen değerle uyuşmuyor.",
+            Trigger: "Eksik ya da değiştirilmiş dosya, güvenilmeyen anahtar, yanlış platform, uyumsuz şema veya tehlikeli ZIP yolu.",
+            AdminStep: "Yayın sahibine bildirin. Doğrulamayı atlamak için ayar yoktur; gerekiyorsa docs/guncelleme.md içindeki elle dağıtımı kullanın.",
+            Component: "UpdateVerifier, PackageArchive",
+            Tests: ["UPD_VerifierRejectsEveryMismatch", "UPD_PackageRejectsUnsafeContent"]),
+        new("GIBF-UPD-004", "Güncelleme başlatılamadı veya tamamlanamadı", "Sistem Güncellemesi", 422, "High", false, false,
+            [
+            "UPDATE_DISABLED", "UPDATE_CONFIG_INVALID", "UPDATE_POLICY_INVALID", "UPDATE_NOTIFY_ONLY", "UPDATE_IN_PROGRESS",
+            "UPDATE_HELPER_UNAVAILABLE", "UPDATE_REQUEST_INVALID", "UPDATE_DISK_SPACE", "UPDATE_FILE_ACCESS", "UPDATE_TARGET_NOT_EMPTY",
+            "UPDATE_SITE_INVALID", "UPDATE_SITE_CHANGED", "UPDATE_SITE_UNHEALTHY", "UPDATE_FOREIGN_MAINTENANCE", "UPDATE_PREVIOUSLY_FAILED",
+            "UPDATE_WINDOW_MISSED", "UPDATE_DRAIN_TIMEOUT", "UPDATE_STOP_TIMEOUT", "UPDATE_INTERRUPTED", "UPDATE_HEALTH_FAILED",
+            "UPDATE_NOT_READY", "UPDATE_WRONG_VERSION", "UPDATE_NO_PREVIOUS", "UPDATE_ROLLBACK_INCOMPATIBLE", "UPDATE_ROLLED_BACK",
+            "UPDATE_RESTORE_INCOMPLETE", "UPDATE_ROLLBACK_FAILED", "UPDATE_UNEXPECTED", "UPDATE_DATABASE_ACCESS", "UPDATE_DATABASE_BACKUP",
+            "UPDATE_DATABASE_FAILED"
+            ],
+            NextStep: "İşlem kaydındaki açıklamayı izleyin. Önceki sürüm geri yüklendiyse sistemi kullanmayı sürdürebilirsiniz.",
+            Meaning: "Kurulum ön koşulu sağlanmadı ya da yeni sürüm açılmadığı için önceki sürüme dönüldü.",
+            Trigger: "Yardımcı uygulama çalışmıyor; işler zamanında bitmedi; disk veya yetki yetersiz; veritabanı yedeklenemedi veya güncellenemedi; sağlık denetimi başarısız.",
+            AdminStep: "Yardımcı uygulama günlüğünü ve docs/guncelleme.md içindeki kurtarma adımlarını inceleyin.",
+            Component: "UpdateService, UpdateEngine",
+            Tests: ["UPD_FailedStartRestoresThePreviousVersion", "UPD_FailedRollbackKeepsMaintenance"]),
+        new("GIBF-UPD-005", "Sistem güncelleme için bakımda", "Sistem Güncellemesi", 503, "Low", true, false,
+            [
+            "MAINTENANCE_MODE"
+            ],
+            NextStep: "Birkaç dakika bekleyip işlemi yeniden deneyin. Okuma ekranları çalışmayı sürdürür.",
+            Meaning: "Kurulumdan önce yeni yazma işlemleri durduruldu; başlamış işlemler tamamlanıyor.",
+            Trigger: "Yönetici onaylı veya zamanlanmış bir güncelleme başladı.",
+            AdminStep: "Bakım uzun sürerse Sistem durumu ekranındaki işlem kaydını inceleyin.",
+            Component: "MaintenanceGate",
+            Tests: ["UPD_MaintenanceBlocksNewWorkAndLetsStartedWorkFinish"]),
         new("GIBF-SETUP-001", "Bu bilgisayar kurulum için uygun değil", "Masaüstü Kurulumu", 0, "Medium", false, false,
             [
             "SETUP_UNSUPPORTED_WINDOWS"
@@ -506,10 +570,8 @@ public static class ErrorCatalog
 
     public static ErrorCatalogEntry? Find(string canonicalCode) => All.FirstOrDefault(e => string.Equals(e.Code, canonicalCode, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Kodun katalogda açıkça tanımlı veya numaralı bir aileye ait olup olmadığını bildirir.</summary>
     public static bool IsMapped(string runtimeCode) => Explicit(runtimeCode) is not null;
 
-    /// <param name="httpStatus">Tanınmayan kodda genel sistem hatası yerine duruma uygun kaydı seçer.</param>
     public static string CanonicalCode(string runtimeCode, int httpStatus = 500) => Explicit(runtimeCode) ?? httpStatus switch
     {
         400 or 415 or 422 => "GIBF-VAL-001",
