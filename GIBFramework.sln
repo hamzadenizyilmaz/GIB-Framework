@@ -7,17 +7,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GIBFramework", "GIBFramewor
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GIBFramework.Tests", "GIBFramework.Tests\GIBFramework.Tests.csproj", "{CED1C1E1-BD00-47A0-8B5B-0024F373A5F1}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GIBFramework.ReleaseTool", "tools\GIBFramework.ReleaseTool\GIBFramework.ReleaseTool.csproj", "{3D0C7E52-6E0B-4C35-9F0C-5B7A2F6D1E03}"
-EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{3D0C7E52-6E0B-4C35-9F0C-5B7A2F6D1E10}"
-	ProjectSection(SolutionItems) = preProject
-		tools\Compile-GibSchematron.ps1 = tools\Compile-GibSchematron.ps1
-		tools\Install-GibOfficialSchemas.ps1 = tools\Install-GibOfficialSchemas.ps1
-		tools\Install-GibUpdater.ps1 = tools\Install-GibUpdater.ps1
-		tools\New-GibRelease.ps1 = tools\New-GibRelease.ps1
-		tools\Publish-UpdateTestPackages.ps1 = tools\Publish-UpdateTestPackages.ps1
-	EndProjectSection
-EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "database", "database", "{3D0C7E52-6E0B-4C35-9F0C-5B7A2F6D1E11}"
 	ProjectSection(SolutionItems) = preProject
 		database\GIBFramework-Install-v7.5.5.sql = database\GIBFramework-Install-v7.5.5.sql
@@ -62,16 +51,9 @@ Global
 		{CED1C1E1-BD00-47A0-8B5B-0024F373A5F1}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{CED1C1E1-BD00-47A0-8B5B-0024F373A5F1}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{CED1C1E1-BD00-47A0-8B5B-0024F373A5F1}.Release|Any CPU.Build.0 = Release|Any CPU
-		{3D0C7E52-6E0B-4C35-9F0C-5B7A2F6D1E03}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{3D0C7E52-6E0B-4C35-9F0C-5B7A2F6D1E03}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{3D0C7E52-6E0B-4C35-9F0C-5B7A2F6D1E03}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{3D0C7E52-6E0B-4C35-9F0C-5B7A2F6D1E03}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
-	EndGlobalSection
-	GlobalSection(NestedProjects) = preSolution
-		{3D0C7E52-6E0B-4C35-9F0C-5B7A2F6D1E03} = {3D0C7E52-6E0B-4C35-9F0C-5B7A2F6D1E10}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {5C0F6B0E-7D7B-4E0B-9C51-2A7C0E1B7510}

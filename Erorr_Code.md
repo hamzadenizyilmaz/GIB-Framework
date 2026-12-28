@@ -381,7 +381,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Tetikleyen koşul:** Eksik zorunlu eleman, yanlış sıra, bozuk XML, sunucuda eksik veya bozuk şema paketi.
 - **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
 - **Kullanıcı çözümü:** Üretilen UBL-TR XML belgesindeki şema ihlallerini ayrıntı listesinden giderin.
-- **Yönetici/geliştirici çözümü:** Şema dosyaları eksikse tools/Install-GibOfficialSchemas.ps1 betiğini çalıştırın; doğrulamayı kapatmayın.
+- **Yönetici/geliştirici çözümü:** Şema dosyaları eksikse Scripts/Install-GibOfficialSchemas.ps1 betiğini çalıştırın; doğrulamayı kapatmayın.
 - **Önem ve günlük düzeyi:** High / Warning
 - **Bileşen:** UblValidator, UblInvoiceReader
 - **Test kimliği:** `TC_UBL_XSD_01_OfficialGibUblTr121SchemasValidateSignedInvoiceAndRejectTamperedXml`
@@ -396,7 +396,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Tetikleyen koşul:** GİB kuralı ihlali; Schematron paketinin eksik olması; dönüşümün çalıştırılamaması.
 - **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
 - **Kullanıcı çözümü:** GİB Schematron iş kuralı uyarılarını giderin ve şema paketinin güncel olduğundan emin olun.
-- **Yönetici/geliştirici çözümü:** details alanındaki GİB kural metnini izleyin; paket eksikse tools/Compile-GibSchematron.ps1 ile yeniden üretin.
+- **Yönetici/geliştirici çözümü:** details alanındaki GİB kural metnini izleyin; paket eksikse Scripts/Compile-GibSchematron.ps1 ile yeniden üretin.
 - **Önem ve günlük düzeyi:** High / Warning
 - **Bileşen:** UblValidator
 - **Test kimliği:** `TC_UBL_SCHEMATRON_02_XsdValid_BusinessRuleViolations_Rejected_With_RuleId_And_CatalogCode`, `TC_SCHEMATRON_EQ_01_CompiledRulesMatchIndependentXPath2Engine`
@@ -516,7 +516,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Tetikleyen koşul:** GİB doğrudan e-Arşiv bağlantısı yok; internet satışı bilgileri veya ayrı seri eksik; gün henüz bitmedi; rapor GİB'in şema/Schematron kurallarına uymuyor.
 - **HTTP:** 422 · **Geçici:** Hayır · **Güvenli otomatik tekrar:** Hayır
 - **Kullanıcı çözümü:** Hata açıklamasındaki eksik bilgiyi tamamlayın; rapor ekranını yenileyip günün durumunu denetleyin.
-- **Yönetici/geliştirici çözümü:** Varsayılan e-Arşiv bağlantısını, genel HTTPS adresini (App:PublicUrl) ve DAL/Gib/earsiv paketini denetleyin; paket eksikse tools/Install-GibOfficialSchemas.ps1 betiğini çalıştırın.
+- **Yönetici/geliştirici çözümü:** Varsayılan e-Arşiv bağlantısını, genel HTTPS adresini (App:PublicUrl) ve DAL/Gib/earsiv paketini denetleyin; paket eksikse Scripts/Install-GibOfficialSchemas.ps1 betiğini çalıştırın.
 - **Önem ve günlük düzeyi:** High / Warning
 - **Bileşen:** EArchiveReportService, EArchiveReportValidator, InvoiceService
 - **Test kimliği:** `TC_EARSIV_01`, `EARSIV_10_FromInvoiceToAcceptedReport_WithLostResponse_Rejection_And_LateRecords`

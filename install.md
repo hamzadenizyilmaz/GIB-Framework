@@ -4,7 +4,7 @@
 
 - Derleme için Windows x64, [.NET 10 SDK 10.0.302 veya daha yeni bir .NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) ve Node.js 24.
 - SQL Server 2019 veya üzeri. Yerel örnek SQL Server Express ve Windows kimlik doğrulaması kullanır.
-- Resmî GİB şemaları. `.\tools\Install-GibOfficialSchemas.ps1` UBL-TR ve e-Arşiv rapor paketlerini GİB'den indirir, özetlerini doğrular ve kurar. Şema yoksa imza, rapor ve gönderim durur.
+- Resmî GİB şemaları. `.\GIBFramework\Scripts\Install-GibOfficialSchemas.ps1` UBL-TR ve e-Arşiv rapor paketlerini GİB'den indirir, özetlerini doğrular ve kurar. Şema yoksa imza, rapor ve gönderim durur.
 - SQL betiklerini çalıştırmak için SSMS veya `sqlcmd`. Birleşik betikleri doğrulamak için PowerShell 7.
 - IIS/Plesk için [.NET 10 Hosting Bundle ve ASP.NET Core Module V2](https://learn.microsoft.com/aspnet/core/host-and-deploy/iis/hosting-bundle?view=aspnetcore-10.0).
 
@@ -103,7 +103,7 @@ ORDER BY c.key_ordinal;
    dotnet publish GIBFramework/GIBFramework.csproj -c Release -r win-x64 --self-contained true -o ./publish/httpdocs
    ```
 
-2. `publish/httpdocs/` içeriğini IIS/Plesk sitesi köküne aktarın. `GIBFramework.exe`, `web.config`, `wwwroot/app/`, `DAL/Seed/`, `database/` ve `tools/` yayın içinde yer alır. SQL betiklerini hedef veritabanına ayrı yönetici oturumundan uygulayın.
+2. `publish/httpdocs/` içeriğini IIS/Plesk sitesi köküne aktarın. `GIBFramework.exe`, `web.config`, `wwwroot/app/`, `DAL/Seed/`, `database/` ve `Scripts/` yayın içinde yer alır. SQL betiklerini hedef veritabanına ayrı yönetici oturumundan uygulayın.
 3. Uygulama havuzunu 64 bit ve tek işçi süreci ile çalıştırın. HTTPS sertifikasını siteye bağlayın ve aşağıdaki değerleri dağıtım ortamından sağlayın.
 
 | Ortam değişkeni | Değer veya açıklama |

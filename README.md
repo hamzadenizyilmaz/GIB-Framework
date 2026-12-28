@@ -74,8 +74,8 @@ e-ticaret altyapıları ve hosting faturalama sistemlerinden gelen siparişler o
 fatura müşteriye e-posta ve SMS ile, kaynak platforma ise PDF bağlantısı olarak geri bildirilir.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/baslik-koyu.svg">
-  <img src="assets/readme/baslik-acik.svg" alt="Faturanın taslaktan doğrulama, onay, imza, GİB, arşiv ve müşteriye uzanan yolu" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/baslik-koyu.gif">
+  <img src="assets/readme/baslik-acik.gif" alt="Faturanın taslaktan doğrulama, onay, imza, GİB, arşiv ve müşteriye uzanan yolu" width="100%">
 </picture>
 
 <img src="assets/readme/tanitim.gif" alt="Panelde fatura işlemleri" width="100%">
@@ -126,8 +126,8 @@ fatura müşteriye e-posta ve SMS ile, kaynak platforma ise PDF bağlantısı ol
 ### E-imza ve mali mühür
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/imza-koyu.svg">
-  <img src="assets/readme/imza-acik.svg" alt="Onaylanan fatura USB kartla veya sunucudaki anahtarla imzalanır, sonra GİB'e gönderilir" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/imza-koyu.gif">
+  <img src="assets/readme/imza-acik.gif" alt="Onaylanan fatura USB kartla veya sunucudaki anahtarla imzalanır, sonra GİB'e gönderilir" width="100%">
 </picture>
 
 | Alan | Kapsam |
@@ -142,8 +142,8 @@ Gerçek mali mühür, HSM ve canlı GİB ortamında henüz denenmedi. Kurulum, g
 ### Otomatik faturalama
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/otomatik-koyu.svg">
-  <img src="assets/readme/otomatik-acik.svg" alt="Ödemesi alınan sipariş denetim, onay ve imzadan geçip GİB'e ve müşteriye iletilir" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/otomatik-koyu.gif">
+  <img src="assets/readme/otomatik-acik.gif" alt="Ödemesi alınan sipariş denetim, onay ve imzadan geçip GİB'e ve müşteriye iletilir" width="100%">
 </picture>
 
 Bu özellik kapalı gelir. Açıldığında yalnız ödemesi alınan, vergi hesabı uyuşan, mükellef sorgusu geçen ve firmanın üst sınırını aşmayan siparişler kendiliğinden onaylanır. Olası mükerrer siparişler elle onay bekler. Ayrıntılar: [e-imza kılavuzu](docs/e-imza.md#otomatik-faturalama)
@@ -406,8 +406,8 @@ curl -H "X-Api-Key: gfk_..." "https://framework.hamzadenizyilmaz.com.tr/v3/api/i
 | Webhook | HMAC-SHA256 imza, zaman damgası, istek boyutu ve hız sınırı; canlı ortamda iç ağ adreslerine gönderim engellenir |
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/firma-koyu.svg">
-  <img src="assets/readme/firma-acik.svg" alt="Her firma yalnızca kendi kayıtlarını görür" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/firma-koyu.gif">
+  <img src="assets/readme/firma-acik.gif" alt="Her firma yalnızca kendi kayıtlarını görür" width="100%">
 </picture>
 
 Güvenlik açığı bildirimi için [SECURITY.md](SECURITY.md) dosyasına bakın.
@@ -468,8 +468,8 @@ Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde 
 Sunucu yeni sürümleri [GitHub Releases](https://github.com/hamzadenizyilmaz/GIB-Framework/releases) üzerinden denetler. Platform yöneticisi **Ayarlar › Sistem durumu** ekranında paketi indirip doğrular ve hemen ya da bakım saatinde kurar. Program dosyaları ve veritabanı aynı işlemde güncellenir; önce veritabanı yedeği alınır, yeni sürüm hazır olmazsa önceki sürüm geri yüklenir. Kurulumu, uygulamanın web kökü dışındaki kopyasında çalışan `GIBFramework.exe updater` komutu yapar. Yalnız yayın anahtarıyla imzalanmış paketler kabul edilir. Kurulum, Plesk ve kurtarma adımları: [docs/guncelleme.md](docs/guncelleme.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/guncelleme-koyu.svg">
-  <img src="assets/readme/guncelleme-acik.svg" alt="Güncelleme GitHub'dan bulunur, doğrulanır, yedek alınır, kurulur ve denetlenir" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/guncelleme-koyu.gif">
+  <img src="assets/readme/guncelleme-acik.gif" alt="Güncelleme GitHub'dan bulunur, doğrulanır, yedek alınır, kurulur ve denetlenir" width="100%">
 </picture>
 
 <img src="assets/readme/guncelleme.png" alt="Sistem durumu ekranındaki sürüm ve güncelleme kartı" width="100%">
@@ -482,8 +482,8 @@ Windows Forms istemcisi aynı `/v3/api` sunucusuna bağlanır. `GIBFramework-Des
 - Hata kodları: [Erorr_Code.md](Erorr_Code.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/kopru-koyu.svg">
-  <img src="assets/readme/kopru-acik.svg" alt="Web paneli imzayı masaüstü köprüsü üzerinden USB karttan alır" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/kopru-koyu.gif">
+  <img src="assets/readme/kopru-acik.gif" alt="Web paneli imzayı masaüstü köprüsü üzerinden USB karttan alır" width="100%">
 </picture>
 
 USB kartla imza için panelde **Cihazlar > Eşleştir** ile masaüstü uygulamasını bağlayın.

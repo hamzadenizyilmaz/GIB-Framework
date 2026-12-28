@@ -55,7 +55,7 @@
     <Content Update="appsettings.*.json" CopyToPublishDirectory="Never" />
     <Content Include="..\database\GIBFramework-Update-v7.5.5.sql" Link="database\GIBFramework-Update.sql" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
     <None Include="..\database\*.sql" Link="database\%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
-    <None Include="..\tools\Install-GibOfficialSchemas.ps1;..\tools\Compile-GibSchematron.ps1;..\tools\Install-GibUpdater.ps1" Link="tools\%(Filename)%(Extension)" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
+    <None Update="Scripts\Install-GibOfficialSchemas.ps1;Scripts\Compile-GibSchematron.ps1;Scripts\Install-GibUpdater.ps1" CopyToPublishDirectory="Always" />
     <Content Update="DAL\Gib\**" CopyToPublishDirectory="Never" />
   </ItemGroup>
 

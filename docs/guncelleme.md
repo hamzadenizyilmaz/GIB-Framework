@@ -28,7 +28,7 @@ Kararlı kanal yalnız GitHub'da son kararlı yayın olarak işaretlenen sürüm
 ## Yardımcı uygulamayı kurma
 
 1. Yönetici olmayan ayrı bir yerel Windows hesabı açın (ör. `gib-updater`) ve hesaba “Toplu iş olarak oturum aç” hakkı verin.
-2. Sunucu paketini (`GIBFramework-v…-win-x64.zip`) geçici bir dizine açın, `Install-GibUpdater.ps1` dosyasını paketteki `tools` klasöründen alın.
+2. Sunucu paketini (`GIBFramework-v…-win-x64.zip`) geçici bir dizine açın, `Install-GibUpdater.ps1` dosyasını paketteki `Scripts` klasöründen alın.
 3. Yükseltilmiş PowerShell'de çalıştırın:
 
    ```powershell
@@ -124,7 +124,7 @@ Panelden dönüş, son güncelleme şema sürümünü yükselttiyse kapalıdır.
 Anahtarı bir kez, depo klasörünün dışında üretin. Mali mühür veya e-imza anahtarını kullanmayın.
 
 ```powershell
-.\tools\New-GibRelease.ps1 -CreateKey -KeyId gib-2027 -PrivateKeyFile D:\Anahtarlar\gib-update.pem
+.\GIBFramework\Scripts\New-GibRelease.ps1 -CreateKey -KeyId gib-2027 -PrivateKeyFile D:\Anahtarlar\gib-update.pem
 ```
 
 - Betik özel anahtarı verdiğiniz dosyaya yazar ve açık yarısını `GIBFramework/Services/Updates/trusted-keys.json` dosyasına ekler. Bu dosya boş olduğu sürece uygulama yalnız sürüm bildirir.
@@ -138,7 +138,7 @@ Anahtarı bir kez, depo klasörünün dışında üretin. Mali mühür veya e-im
 3. İmzalı dosyaları üretin. Betik kaynağı etiketten klonlar, derler, birim testlerini çalıştırır, paketi imzalar ve etiketteki açık anahtarla doğrular:
 
    ```powershell
-   .\tools\New-GibRelease.ps1 -Tag vX.Y.Z -KeyId gib-2027 -PrivateKeyFile D:\Anahtarlar\gib-update.pem
+   .\GIBFramework\Scripts\New-GibRelease.ps1 -Tag vX.Y.Z -KeyId gib-2027 -PrivateKeyFile D:\Anahtarlar\gib-update.pem
    ```
 
 4. `publish/yayin-vX.Y.Z` dizinindeki dosyaları aynı etiketin yayınına ekleyin ve yayını kararlı olarak işaretleyin. Sunucu yalnız şu üç dosyayı arar:

@@ -8,10 +8,17 @@ using GIBFramework.Infrastructure.Swagger;
 using GIBFramework.Middleware;
 using GIBFramework.Services.Auth;
 using GIBFramework.Services.Updates.Installer;
+using GIBFramework.Services.Updates.Packaging;
 
 if (args is [UpdaterCommand.Name, .. var updaterArgs])
 {
     Environment.ExitCode = await UpdaterCommand.RunAsync(updaterArgs);
+    return;
+}
+
+if (args is [ReleaseCommand.Name, .. var releaseArgs])
+{
+    Environment.ExitCode = await ReleaseCommand.RunAsync(releaseArgs);
     return;
 }
 

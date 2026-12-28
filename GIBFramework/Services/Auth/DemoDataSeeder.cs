@@ -44,7 +44,7 @@ public sealed partial class DemoDataSeeder(
     private static readonly (string UserCode, string DisplayName, string[] Roles, bool PlatformScope)[] DemoUsers =
     [
         ("platform", "Platform Yöneticisi", [Roles.PlatformSuperAdmin], true),
-        ("yonetici", "Genel Müdür", [Roles.TenantOwner], false),
+        ("yonetici", "Genel Müdür", [Roles.TenantOwner, Roles.PlatformSuperAdmin], false),
         ("firmaadmin", "Firma Yöneticisi", [Roles.CompanyAdmin], false),
         ("onay", "Muhasebe Müdürü", [Roles.AccountingManager], false),
         ("muhasebe", "Muhasebe Uzmanı", [Roles.Accountant, Roles.InvoiceCreator], false),

@@ -9,7 +9,7 @@
    dotnet test GIBFramework.sln -c Release --no-build
    ```
 
-   SQL testleri LocalDB ister. UBL testleri için önce `.\tools\Install-GibOfficialSchemas.ps1` çalıştırın; eksik olduğunda ilgili testler "atlandı" olarak görünür. Güncelleme testini gerçek paketlerle çalıştırmak için `.\tools\Publish-UpdateTestPackages.ps1 -Output <dizin>` çıktısını `GIB_UPDATE_E2E` değişkeninde gösterin.
+   SQL testleri LocalDB ister. UBL testleri için önce `.\GIBFramework\Scripts\Install-GibOfficialSchemas.ps1` çalıştırın; eksik olduğunda ilgili testler "atlandı" olarak görünür. Güncelleme testini gerçek paketlerle çalıştırmak için `.\GIBFramework.Tests\Publish-UpdateTestPackages.ps1 -Output <dizin>` çıktısını `GIB_UPDATE_E2E` değişkeninde gösterin.
 
 4. Paneli ayrı doğrulamak için `GIBFramework/ClientApp` dizininde `npm ci`, `npm run build` ve `npm run test:smoke` çalıştırın. Duman testi yüklü Chrome veya Edge'i kullanır. Bağımlılık değişikliklerinde kilit dosyasını da güncelleyin.
 5. Modül değişikliklerinde değişen her PHP dosyasını `php -l` ile denetleyin ve modülü bir test kurulumunda deneyin.

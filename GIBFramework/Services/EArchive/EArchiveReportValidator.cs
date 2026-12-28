@@ -22,7 +22,7 @@ public sealed class EArchiveReportValidator(IHostEnvironment host)
             or XmlException or XmlSchemaException or XsltException)
         {
             throw new DomainException("EARSIV_PACKAGE_MISSING",
-                $"GİB e-Arşiv şema paketi kurulu değil veya bozuk ({ex.Message}). Sunucuda tools\\Install-GibOfficialSchemas.ps1 betiğini çalıştırın.");
+                $"GİB e-Arşiv şema paketi kurulu değil veya bozuk ({ex.Message}). Sunucuda Scripts\\Install-GibOfficialSchemas.ps1 betiğini çalıştırın.");
         }
 
         var problems = new List<string>();

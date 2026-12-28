@@ -29,7 +29,8 @@ Bu sürüm yeni EC 384 mali mühürleri destekler, onaylı faturaları kalıcı 
 - **Güvenilen kökler:** Kamu SM kökleri uygulamayla gelir; kurulumda elle SHA-256 girmek gerekmez.
 - **Masaüstü GİB girişi:** Ekran ikinci kez açıldığında oluşan hata giderildi.
 - **Masaüstü yüksek ölçek:** %125, %150 ve %200 ölçekte giriş, fatura listesi ve rapor ekranlarında ulaşılamayan düğmeler düzeltildi.
-- **Tek hesapla yönetim:** Firma sahibi (Genel Müdür / CEO) hesabına platform yöneticisi rolü de eklenebilir. Böylece güncelleme ve sistem ayarları için ayrı hesapla giriş gerekmez. Rolü yalnız platform yöneticisi verebilir; demo başlangıcı bu rolü artık geri almaz.
+- **Tek hesapla yönetim:** Firma sahibi (Genel Müdür / CEO) hesabına platform yöneticisi rolü de eklenebilir. Böylece güncelleme ve sistem ayarları için ayrı hesapla giriş gerekmez. Rolü yalnız platform yöneticisi verebilir. Demo kurulumunda `yonetici` hesabı bu iki rolle gelir.
+- **Tek proje:** Yayın aracı ayrı proje olmaktan çıktı, `GIBFramework.exe release` komutu oldu. Kurulum betikleri `GIBFramework/Scripts` klasörüne taşındı.
 
 ### Kapatılan sorunlar
 
@@ -56,8 +57,8 @@ Bu sürümle sunucu, [GitHub Releases](https://github.com/hamzadenizyilmaz/GIB-F
 
 - **Panelden güncelleme:** Yeni sürüm GitHub Releases üzerinden denetlenir; imzalı paket indirilir, doğrulanır ve yönetici onayıyla ya da bakım penceresinde kurulur. Yeni sürüm açılmazsa önceki sürüm geri yüklenir (`/v3/api/system/updates`). [Kılavuz](docs/guncelleme.md)
 - **Veritabanı güncellemesi:** Paketteki SQL betiği aynı işlemde çalışır. Önce veritabanı yedeği alınır, sonra şema yükseltilir, ardından program dosyaları değişir. Betik değişmemişse bu adım atlanır. Veritabanını değiştiren sürüm yönetici onayı olmadan kurulmaz.
-- **Kurulum komutu:** Kurulumu, uygulamanın web kökü dışındaki kopyasında çalışan `GIBFramework.exe updater` yapar. `tools/Install-GibUpdater.ps1` ile kurulur.
-- **İmzalı yayın hazırlama:** `tools/New-GibRelease.ps1` yayın anahtarını üretir; etiketten paketi derler, test eder, imzalar ve doğrular.
+- **Kurulum komutu:** Kurulumu, uygulamanın web kökü dışındaki kopyasında çalışan `GIBFramework.exe updater` yapar. `Scripts/Install-GibUpdater.ps1` ile kurulur.
+- **İmzalı yayın hazırlama:** `Scripts/New-GibRelease.ps1` yayın anahtarını üretir; etiketten paketi derler, test eder, imzalar ve doğrular.
 - **Bakım durumu:** Kurulumdan önce yeni yazma işlemleri durur; başlamış gönderim, SMS onayı ve imza tamamlanır.
 - **ETTN durumu:** API, liste, ayrıntı, PDF, dışa aktarma ve bildirimler `ettnStatus` ile yerel taslağı, portal taslağını, bekleyen gönderimi, test ortamını ve doğrulanmış belgeyi ayırır. `ettn` alanı uyumluluk için korunur.
 - **Tamamen sistem içi GİB e-Arşiv ve e-Fatura akışı:** e-Arşiv iki adımlı taslak gönderimi + GİB SMS/HSM imzalama ve e-Fatura sistem içi imzalama + zarf gönderimi (`GET /v3/api/efatura-portal/invoices/{id}/sign-params`, `POST /v3/api/efatura-portal/invoices/{id}/send`, alıcı PK çözümleme) eklendi; tüm harici portal yönlendirmeleri kaldırıldı.
