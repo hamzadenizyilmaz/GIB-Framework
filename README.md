@@ -478,7 +478,7 @@ Sunucu yeni sürümleri [GitHub Releases](https://github.com/hamzadenizyilmaz/GI
 
 Windows Forms istemcisi aynı `/v3/api` sunucusuna bağlanır. `GIBFramework-Desktop-v7.5.5-win-x64.zip` (veya kurulum sihirbazı) yönetici yetkisi ve ayrıca .NET kurulumu istemez. Sunucu güncellemesi masaüstü uygulamasını güncellemez.
 
-- Kaynak kodu bu depoda değildir; `GIBFramework.sln` sunucuyu, paneli, güncelleyiciyi ve testleri masaüstü kaynağı olmadan derler.
+- Kaynak kodu bu depoda değildir; `GIBFramework.sln` sunucuyu, paneli ve güncelleyiciyi masaüstü kaynağı olmadan derler.
 - Hata kodları: [Erorr_Code.md](Erorr_Code.md)
 
 <picture>

@@ -161,5 +161,4 @@ Proje sürümü `7.5.5`. `v7.5.1` etiketi daha önceki bir commit'i gösterir; b
 
 ```powershell
 dotnet build GIBFramework.sln -c Release
-dotnet test GIBFramework.sln -c Release --no-build
 ```

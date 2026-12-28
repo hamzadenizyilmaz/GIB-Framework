@@ -135,7 +135,7 @@ Anahtarı bir kez, depo klasörünün dışında üretin. Mali mühür veya e-im
 
 1. `Directory.Build.props` sürümünü, `npm version <sürüm> --no-git-tag-version` ile panel sürümünü ve etiketi aynı değere getirin. Kurulu sunucular yalnız kendilerinden büyük sürümü kurar.
 2. Değişikliği gönderip yeni etiketi oluşturun. Var olan etiketi taşımayın.
-3. İmzalı dosyaları üretin. Betik kaynağı etiketten klonlar, derler, birim testlerini çalıştırır, paketi imzalar ve etiketteki açık anahtarla doğrular:
+3. İmzalı dosyaları üretin. Betik kaynağı etiketten klonlar, derler, paketi imzalar ve etiketteki açık anahtarla doğrular:
 
    ```powershell
    .\GIBFramework\Scripts\New-GibRelease.ps1 -Tag vX.Y.Z -KeyId gib-2027 -PrivateKeyFile D:\Anahtarlar\gib-update.pem

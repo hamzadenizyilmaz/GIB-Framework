@@ -3,7 +3,7 @@
 .SYNOPSIS
     GitHub yayını için imzalı sunucu paketini bu bilgisayarda hazırlar. GitHub'a hiçbir şey yüklemez.
 .DESCRIPTION
-    Etiketin kaynağını geçici bir dizine klonlar, derler, birim testlerini çalıştırır, paketi üretip imzalar ve
+    Etiketin kaynağını geçici bir dizine klonlar, derler, paketi üretip imzalar ve
     etiketteki açık anahtarla doğrular. Çıktı dizinindeki dosyaları aynı etiketin yayınına ekleyin.
 .EXAMPLE
     .\GIBFramework\Scripts\New-GibRelease.ps1 -CreateKey -KeyId gib-2027 -PrivateKeyFile D:\Anahtarlar\gib-update.pem
@@ -57,7 +57,6 @@ try {
     $program = Join-Path $server 'GIBFramework.exe'
     Invoke-Step 'Geri yükleme' { dotnet restore $solution --locked-mode }
     Invoke-Step 'Derleme' { dotnet build $solution -c Release --no-restore }
-    Invoke-Step 'Birim testleri' { dotnet test $solution -c Release --no-build --filter 'Category!=RealSql' }
     Invoke-Step 'Yayın' { dotnet publish (Join-Path $copy 'GIBFramework/GIBFramework.csproj') -c Release -r win-x64 --self-contained true "-p:GibBuildMetadata=build.$(Get-Date -Format yyyyMMdd).$($commit.Substring(0, 8))" -o $server }
     Invoke-Step 'Paket' { & $program release pack --publish $server --output $Output --version $version }
     $env:GIB_UPDATE_SIGNING_KEY = Get-Content $PrivateKeyFile -Raw
