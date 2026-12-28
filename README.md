@@ -64,7 +64,8 @@ Gelir İdaresi Başkanlığı e-Fatura ve e-Arşiv süreçleri için çok amaçl
 12. [Güvenlik](#güvenlik)
 13. [Canlı ortama alma](#canlı-ortama-alma)
 14. [Veritabanı](#veritabanı)
-15. [Lisans ve iletişim](#lisans-ve-iletişim)
+15. [Sponsorlar](#sponsorlar)
+16. [Lisans ve iletişim](#lisans-ve-iletişim)
 
 ## Genel bakış
 
@@ -498,6 +499,23 @@ USB kartla imza için panelde **Cihazlar > Eşleştir** ile masaüstü uygulamas
 | `GIBFramework-Update-v7.5.5.sql` | Mevcut eski sürüm veritabanlarını tek seferde şema 12’ye yükselten idempotent güncelleme betiği |
 
 Boş veritabanında doğrudan `database/GIBFramework-Install-v7.5.5.sql` betiğini çalıştırın. Mevcut bir kurulumu güncelliyorsanız `database/GIBFramework-Update-v7.5.5.sql` betiğini çalıştırın (`sqlcmd` ile `-b -f 65001` kullanın). Uygulama başlangıcında şema sürümü doğrulanır.
+
+## Sponsorlar
+
+GIB Framework'ün geliştirilmesini destekleyen firma:
+
+<p align="center">
+  <a href="https://www.bilhost.com/panel/aff.php?aff=37">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/branding/bilhost-logo-dark.svg">
+      <img src="assets/branding/bilhost-logo.svg" alt="Bilhost" width="40%">
+    </picture>
+  </a>
+  <br>
+  <a href="https://www.bilhost.com/panel/aff.php?aff=37"><b>www.bilhost.com</b></a>
+</p>
+
+Sponsor olmak için: info@hamzadenizyilmaz.com.tr
 
 ## Lisans ve iletişim
 
