@@ -4,8 +4,8 @@
 
 <a href="https://www.bilhost.com/panel/aff.php?aff=37">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bilhost-kupon-koyu.svg">
-    <img src="assets/readme/bilhost-kupon-acik.svg" alt="Bilhost, GIB Framework projesinin sponsorudur. İndirim kodu: HDY20" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bilhost-kitap-koyu.svg">
+    <img src="assets/readme/bilhost-kitap-acik.svg" alt="Bilhost, GIB Framework projesinin sponsorudur. İndirim kodu: HDY20" width="100%">
   </picture>
 </a>
 
@@ -500,8 +500,8 @@ Boş veritabanında doğrudan `database/GIBFramework-Install-v7.5.5.sql` betiği
 
 <a href="https://www.bilhost.com/panel/aff.php?aff=37">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bilhost-kupon-koyu.svg">
-    <img src="assets/readme/bilhost-kupon-acik.svg" alt="Bilhost, GIB Framework projesinin sponsorudur. İndirim kodu: HDY20" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bilhost-kitap-koyu.svg">
+    <img src="assets/readme/bilhost-kitap-acik.svg" alt="Bilhost, GIB Framework projesinin sponsorudur. İndirim kodu: HDY20" width="100%">
   </picture>
 </a>
 
