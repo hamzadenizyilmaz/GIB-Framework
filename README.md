@@ -5,7 +5,7 @@
 <a href="https://www.bilhost.com/panel/aff.php?aff=37">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/sponsor-koyu.svg">
-    <img src="assets/readme/sponsor-acik.svg" alt="Bilhost, GIB Framework projesinin sponsorudur" width="100%">
+    <img src="assets/readme/sponsor-acik.svg" alt="Bilhost, GIB Framework projesinin sponsorudur. İndirim kodu: HDY20" width="100%">
   </picture>
 </a>
 
@@ -501,9 +501,15 @@ Boş veritabanında doğrudan `database/GIBFramework-Install-v7.5.5.sql` betiği
 <a href="https://www.bilhost.com/panel/aff.php?aff=37">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/sponsor-koyu.svg">
-    <img src="assets/readme/sponsor-acik.svg" alt="Bilhost, GIB Framework projesinin sponsorudur" width="100%">
+    <img src="assets/readme/sponsor-acik.svg" alt="Bilhost, GIB Framework projesinin sponsorudur. İndirim kodu: HDY20" width="100%">
   </picture>
 </a>
+
+**Bilhost indirim kodu:** TR lokasyon hosting ve sunucularda, aylık ve 3 aylık ödemelerde geçerlidir.
+
+```text
+HDY20
+```
 
 Sponsor olmak için: info@hamzadenizyilmaz.com.tr
 
