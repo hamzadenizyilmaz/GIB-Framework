@@ -214,6 +214,12 @@ export function UsersSettings() {
                             <BusyButton className="btn btn-outline-secondary" title="Profil" onClick={() => editProfile(u)}><i className="bi bi-pencil" /></BusyButton>
                             <BusyButton className="btn btn-outline-primary" title="Roller" onClick={() => editRoles(u)}><i className="bi bi-person-badge" /></BusyButton>
                             <BusyButton className="btn btn-outline-warning" title="Şifre sıfırla" onClick={() => resetPassword(u)}><i className="bi bi-key" /></BusyButton>
+                            {u.totpEnabled && u.userCode !== session.permissions.userId && <BusyButton className="btn btn-outline-warning" title="İki adımlı doğrulamayı sıfırla" onClick={async () => {
+                              if (!await dialogs.confirm('İki adımlı doğrulamayı sıfırla', `${u.displayName} bütün oturumlardan çıkarılır ve yeni cihaz bağlayana kadar yalnızca şifresiyle giriş yapar. Talebi bu kişiden aldığınızı doğrulayın.`, 'Sıfırla', 'warning')) return;
+                              await api.post(`/v3/api/users/${u.id}/reset-totp`);
+                              toast('İki adımlı doğrulama sıfırlandı.');
+                              await reload();
+                            }}><i className="bi bi-phone-flip" /></BusyButton>}
                             <BusyButton className={`btn btn-outline-${u.isActive ? 'danger' : 'success'}`} title={u.isActive ? 'Pasifleştir' : 'Aktifleştir'} onClick={async () => {
                               await api.patch(`/v3/api/users/${u.id}`, { isActive: !u.isActive });
                               toast('Kullanıcı durumu güncellendi.');

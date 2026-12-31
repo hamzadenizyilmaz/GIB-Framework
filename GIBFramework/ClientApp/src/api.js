@@ -43,7 +43,19 @@ export const PASSWORD_CHANGE_EVENT = 'gibframework:password-change';
 export const LOGO_EVENT = 'gibframework:logo';
 export const MFA_REQUIRED_EVENT = 'gibframework:mfa-required';
 
-async function request(method, path, {
+let reauthenticate = null;
+export function setReauthentication(handler) { reauthenticate = handler; }
+
+async function request(method, path, options) {
+  try {
+    return await send(method, path, options);
+  } catch (error) {
+    if (error.code !== 'REAUTH_REQUIRED' || !reauthenticate || !await reauthenticate()) throw error;
+    return await send(method, path, options);
+  }
+}
+
+async function send(method, path, {
   body, headers = {}, raw, responseType = 'json', signal, timeoutMs = 30000, quietUnauthorized = false,
 } = {}) {
   const url = new URL(path, window.location.origin);

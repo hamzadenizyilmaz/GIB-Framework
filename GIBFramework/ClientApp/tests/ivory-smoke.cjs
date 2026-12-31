@@ -193,6 +193,7 @@ const policies = [
   'UserManage',
   'PlatformAdmin',
   'IpAccessManage',
+  'BackupManage',
   'SecurityManage',
   'SystemRead',
   'IntegrationManage',
@@ -205,6 +206,9 @@ let reportsBroken = false;
 const localUuid = '0f8fad5b-d9cb-469f-a165-70867728950e';
 let authMode = 'normal';
 let loginMode = 'deny';
+let recentAuth = true;
+let totpEnabled = false;
+const backupCalls = [];
 function data(path, method, body) {
   if (path.endsWith('/auth/login')) {
     if (loginMode === 'deny')
@@ -333,7 +337,7 @@ function data(path, method, body) {
             label: 'WHMCS',
             category: 'Hosting faturalama',
             icon: 'plug',
-            fields: [],
+            fields: [{ key: 'signingSecret', type: 'generated', label: 'İmza anahtarı' }],
             inbound: true,
           },
         ],
@@ -353,7 +357,7 @@ function data(path, method, body) {
       },
     ];
   if (path.endsWith('/integrations/example/setup'))
-    return [200, { steps: [], inboundUrl: 'https://example.invalid/' }];
+    return [200, { steps: [], inboundUrl: 'https://example.invalid/', hasSigningSecret: true, signingSecret: null, signatureHeader: 'X-GibFramework-Signature' }];
   if (path.endsWith('/messaging/templates')) return [200, []];
   if (path.endsWith('/messaging/settings')) return [200, { smtp: {}, sms: {} }];
   if (path.endsWith('/settings/security'))
@@ -401,7 +405,29 @@ function data(path, method, body) {
       { id: 'example', draftNumber: 'TEST-0001', documentType: 'EArsiv' },
     ];
   if (path.endsWith('/auth/me'))
-    return [200, { displayName: 'Test', roles: ['TenantOwner'] }];
+    return [200, { displayName: 'Test', roles: ['TenantOwner'], totpEnabled }];
+  if (path.endsWith('/auth/reauthenticate')) {
+    if (body?.password !== 'dogru') return [403, { code: 'PASSWORD_WRONG', title: 'Mevcut şifre hatalı.' }];
+    recentAuth = true;
+    return [200, { expiresAt: '2027-01-01T00:00:00Z' }];
+  }
+  if (path.endsWith('/auth/totp/setup'))
+    return body?.password === 'dogru' ? [200, { secret: 'ABCDEFGH', otpAuthUri: 'otpauth://totp/test', qrPngBase64: 'iVBORw0KGgo=' }] : [403, { code: 'PASSWORD_WRONG', title: 'Mevcut şifre hatalı.' }];
+  if (path.endsWith('/auth/totp/enable')) {
+    totpEnabled = true;
+    return [200, { recoveryCodes: ['AAAA-BBBB-CCCC', 'DDDD-EEEE-FFFF'] }];
+  }
+  if (path.endsWith('/backups/providers')) return [200, [{ kind: 'LocalDisk', label: 'Yerel Disk', description: 'Sunucu diski' }]];
+  if (path.endsWith('/backups/configs') && method === 'GET') return [200, []];
+  if (path.endsWith('/backups/runs') && method === 'GET') return [200, []];
+  if (path.endsWith('/backups/runs')) {
+    backupCalls.push(body.encryptionPassphrase);
+    if (!recentAuth) return [403, { code: 'REAUTH_REQUIRED', title: 'Bu işlem için şifrenizi yeniden girmelisiniz.' }];
+    if (!body.encryptionPassphrase) return [422, { code: 'BACKUP_PASSPHRASE_REQUIRED', title: 'Yedek parolası gerekli.' }];
+    return [200, { fileName: 'deneme.gfbak', sizeBytes: 10 }];
+  }
+  if (path.endsWith('/integrations/example/rotate-secret'))
+    return [200, { setup: { steps: [], inboundUrl: 'https://example.invalid/', hasSigningSecret: true, signingSecret: 'gfs_yeni', signatureHeader: 'X-GibFramework-Signature' } }];
   if (method === 'GET' && emptyLists.has(path)) return [200, []];
   if (path.endsWith('/auth/demo')) return [200, { enabled: false }];
   if (path.endsWith('/certificates/current')) return [200, { configured: false, title: 'İmza sertifikası henüz yapılandırılmadı.' }];
@@ -469,7 +495,7 @@ async function configure(page, loggedIn) {
     loginMode = 'mfa';
     await page.getByLabel('Şifre', { exact: true }).fill('fixture');
     await page.getByRole('button', { name: 'Güvenli giriş yap' }).click();
-    await page.getByLabel('Doğrulama kodu').fill('123456');
+    await page.getByLabel('Doğrulama veya kurtarma kodu').fill('123456');
     await page.getByRole('button', { name: 'Güvenli giriş yap' }).click();
     await page
       .getByRole('heading', { name: 'Şifre değiştir', exact: true })
@@ -850,6 +876,26 @@ async function configure(page, loggedIn) {
     assert.deepEqual(updateCalls.at(-1), ['settings', { ...updatePolicy, mode: 'Automatic', windowDays: ['Sunday', 'Monday'] }]);
     updates = updateBase;
     console.log('PASS update states, confirmation, restart, rollback notice and policy');
+    recentAuth = false;
+    await app.goto(base + '#/settings/backup');
+    await app.getByRole('button', { name: 'Şimdi Tam Yedek Al' }).click();
+    await app.getByRole('dialog').getByLabel('Mevcut şifreniz').fill('yanlis');
+    await app.keyboard.press('Enter');
+    await app.getByText('Mevcut şifre hatalı.').first().waitFor();
+    await app.getByRole('button', { name: 'Şimdi Tam Yedek Al' }).click();
+    await app.getByRole('dialog').getByLabel('Mevcut şifreniz').fill('dogru');
+    await app.keyboard.press('Enter');
+    await app.getByRole('dialog').getByLabel('Yedek parolası').fill('Yedek-Parolasi-2027');
+    await app.keyboard.press('Enter');
+    await app.getByText(/Yedek alındı: deneme/).waitFor();
+    assert.deepEqual(backupCalls, [null, null, null, 'Yedek-Parolasi-2027']);
+    await app.goto(base + '#/settings/integrations/example');
+    assert.equal(await app.getByLabel('İmza anahtarı', { exact: true }).inputValue(), 'Kayıtlı (gizli)');
+    await app.getByTitle('Yeni anahtar üret').click();
+    await app.getByRole('dialog').getByRole('button', { name: 'Yeni anahtar üret' }).click();
+    await app.getByText(/yeniden gösterilmez/).waitFor();
+    assert.equal(await app.getByLabel('İmza anahtarı', { exact: true }).inputValue(), 'gfs_yeni');
+    console.log('PASS re-authentication, backup passphrase and one-time signing secret');
     let checks = 0;
     const problems = [];
     for (const route of allRoutes.filter((x) => x !== '/login')) {
@@ -930,6 +976,14 @@ async function configure(page, loggedIn) {
     authMode = 'mfa';
     await app.reload();
     await app.waitForURL('**/#/settings/account');
+    await app.getByRole('button', { name: 'Kurulumu başlat' }).click();
+    await app.getByRole('dialog').getByLabel('Mevcut şifreniz').fill('dogru');
+    await app.keyboard.press('Enter');
+    await app.getByLabel('Doğrulama kodu').fill('123456');
+    await app.getByRole('button', { name: 'Etkinleştir' }).click();
+    await app.getByRole('dialog').getByText(/AAAA-BBBB-CCCC/).waitFor();
+    await app.keyboard.press('Escape');
+    await app.getByText(/tekrar giriş yapın/).first().waitFor();
     authMode = 'normal';
     await app.goto(base + '#/settings');
     await app.reload();

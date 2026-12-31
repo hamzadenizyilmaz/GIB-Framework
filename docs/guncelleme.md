@@ -21,7 +21,7 @@ Bu özellik ilk kez **elle dağıtımla** gelir. Güncelleyicisi olmayan eski ku
 | Kapalı | GitHub denetlenmez. |
 | Yalnız bildir | Yeni sürüm gösterilir, panelden indirilmez. |
 | Onayla kur (varsayılan) | Yönetici indirir, doğrular ve şifresiyle onaylar. |
-| Yamaları otomatik kur | Aynı ana ve alt sürümdeki yamalar (7.5.5 → 7.5.6) bakım penceresinde kurulur. Veritabanını değiştiren sürüm yine yönetici onayı bekler. |
+| Yamaları otomatik kur | Aynı ana ve alt sürümdeki yamalar (7.5.7 → 7.5.8) bakım penceresinde kurulur. Veritabanını değiştiren sürüm yine yönetici onayı bekler. |
 
 Kararlı kanal yalnız GitHub'da son kararlı yayın olarak işaretlenen sürümü görür. "Pre-release" işaretli yayınlar için **Kanal** ayarını “Ön sürümler dahil” yapın.
 
@@ -32,7 +32,7 @@ Kararlı kanal yalnız GitHub'da son kararlı yayın olarak işaretlenen sürüm
 3. Yükseltilmiş PowerShell'de çalıştırın:
 
    ```powershell
-   .\Install-GibUpdater.ps1 -PackageRoot 'C:\gecici\GIBFramework-v7.5.5-win-x64' -SiteRoot 'C:\inetpub\vhosts\example.com\httpdocs' -HealthUrl 'https://panel.example.com' -AppPoolAccount 'IIS AppPool\panel' -TaskAccount 'SUNUCU\gib-updater'
+   .\Install-GibUpdater.ps1 -PackageRoot 'C:\gecici\GIBFramework-v7.5.7-win-x64' -SiteRoot 'C:\inetpub\vhosts\example.com\httpdocs' -HealthUrl 'https://panel.example.com' -AppPoolAccount 'IIS AppPool\panel' -TaskAccount 'SUNUCU\gib-updater'
    ```
 
 Betik program dosyalarını `Program Files` altına kopyalar (panel ve ayar dosyaları hariç), dizin yetkilerini sınırlar ve dakikada bir çalışan görevi oluşturur. Sonda kurulum yetkisi, veritabanı yetkisi ve sağlık denetimi `tamam` görünmelidir. Aynı denetimi sonra da yapabilirsiniz:
@@ -61,9 +61,11 @@ Sunucuda (`appsettings.json` veya ortam değişkeni):
 
 ### Veritabanı yetkisi
 
-Yardımcı uygulama, sitenin `ConnectionStrings:GibFramework` bağlantısını `appsettings.json`, `appsettings.Production.json` ve `web.config` ortam değişkenlerinden okur. Hesabın veritabanında `db_owner` rolü olmalıdır.
+Güncelleme için ayrı bir SQL hesabı açın, hesaba bu veritabanında `db_owner` rolünü verin ve bağlantısını `updater.json` içindeki `databaseConnection` alanına yazın. Dosyayı yalnız yöneticiler ve görev hesabı okuyabilir.
 
-- Bağlantı uygulama havuzunda tanımlıysa, Windows kimlik doğrulaması kullanıyorsa veya uygulama hesabının yetkisi bilerek kısıtlıysa `updater.json` içinde ayrı bir `databaseConnection` tanımlayın. Dosyayı yalnız yöneticiler ve görev hesabı okuyabilir.
+**Sitenin kendi hesabına `db_owner` vermeyin.** Bu yetki, firmaları ayıran satır güvenliğini ve denetim izini koruyan tetikleyicileri kapatabilir. Site hesabı için [sınırlı rolü](../install.md#uygulama-hesabının-yetkisi) kullanın.
+
+- `databaseConnection` boşsa yardımcı uygulama, sitenin `ConnectionStrings:GibFramework` bağlantısını `appsettings.json`, `appsettings.Production.json` ve `web.config` ortam değişkenlerinden okur. Sınırlı hesap şemayı değiştiremeyeceği için kurulum bu durumda başlamaz.
 - Yedek, SQL Server'ın varsayılan yedek dizinine `GIBFramework-<sürüm>-<işlem>.bak` adıyla yazılır. Başka bir dizin için `databaseBackupDirectory` kullanın; dizine SQL Server hizmet hesabı yazabilmelidir. Yedekler kendiliğinden silinmez.
 
 ### Plesk

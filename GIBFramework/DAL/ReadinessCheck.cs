@@ -6,7 +6,7 @@ using GIBFramework.Services.Ubl;
 
 namespace GIBFramework.DAL;
 
-public sealed record ReadinessResult(bool Ready, string? Reason, long DurationMs);
+public sealed record ReadinessResult(bool Ready, string? Reason, long DurationMs, IReadOnlyList<string> Warnings);
 
 public sealed class ReadinessCheck(
     DatabaseOptions database,
@@ -19,12 +19,30 @@ public sealed class ReadinessCheck(
     ComplianceEngine compliance,
     EFaturaDirectory directory,
     IClock clock,
-    UblValidator ubl)
+    UblValidator ubl,
+    DatabasePrivilegeCheck privileges,
+    Middleware.UntrustedProxyMonitor proxies)
 {
+    private List<string> Warnings()
+    {
+        var warnings = new List<string>();
+        if (proxies.Active)
+        {
+            warnings.Add("Tanımlı olmayan bir ters vekilden istek geliyor. IP kuralları ve hız sınırları için ReverseProxy:KnownProxies veya ReverseProxy:KnownNetworks ayarını yapın.");
+        }
+
+        if (privileges.Excessive)
+        {
+            warnings.Add("Uygulamanın SQL hesabı veritabanı sahibi (db_owner) yetkisiyle çalışıyor. Hesabı db_owner rolünden çıkarıp database/GIBFramework-AppRole.sql betiğindeki rolü verin.");
+        }
+
+        return warnings;
+    }
+
     public async Task<ReadinessResult> CheckAsync(CancellationToken ct)
     {
         var timer = Stopwatch.StartNew();
-        ReadinessResult Result(string? reason = null) => new(reason is null, reason, timer.ElapsedMilliseconds);
+        ReadinessResult Result(string? reason = null) => new(reason is null, reason, timer.ElapsedMilliseconds, Warnings());
 
         if (string.IsNullOrWhiteSpace(database.ConnectionString))
         {

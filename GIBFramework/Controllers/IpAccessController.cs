@@ -28,6 +28,7 @@ public sealed class IpAccessController(
 
     [HttpPut]
     [HttpPost("update")]
+    [RequireRecentAuth]
     public async Task<IActionResult> Put(IpAccessSettings payload, CancellationToken ct)
     {
         var scope = Scope;

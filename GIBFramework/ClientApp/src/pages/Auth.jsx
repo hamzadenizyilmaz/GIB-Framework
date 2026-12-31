@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { api, ApiError, storage } from '../api.js';
 import { fmtDate, ROLE_LABELS } from '../format.js';
 import { useSession } from '../session.jsx';
-import { BusyButton, Card, ErrorAlert, Modal, PageHeader, useToast } from '../components/ui.jsx';
+import { BusyButton, Card, ErrorAlert, Modal, PageHeader, useDialogs, useToast } from '../components/ui.jsx';
 import { Brand, LegalStrip } from '../components/Brand.jsx';
 import { Icon } from '../components/Icon.jsx';
 
@@ -106,7 +106,7 @@ export function Login() {
     }
   };
 
-  const set = (name) => (e) => setForm((f) => ({ ...f, [name]: name === 'totpCode' ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value }));
+  const set = (name) => (e) => setForm((f) => ({ ...f, [name]: name === 'totpCode' ? e.target.value.replace(/[^0-9A-Za-z-]/g, '').slice(0, 14) : e.target.value }));
 
   return (
     <div className="login-page" data-bs-theme="light">
@@ -144,10 +144,10 @@ export function Login() {
             </div>
             {needTotp && (
               <>
-              <label className="form-label" htmlFor="totpCode">Doğrulama kodu</label>
+              <label className="form-label" htmlFor="totpCode">Doğrulama veya kurtarma kodu</label>
               <div className="login-field">
                 <i className="bi bi-shield-lock" aria-hidden="true" />
-                <input ref={totpRef} className="form-control" id="totpCode" inputMode="numeric" autoComplete="one-time-code" value={form.totpCode} onChange={set('totpCode')} />
+                <input ref={totpRef} className="form-control" id="totpCode" autoComplete="one-time-code" value={form.totpCode} onChange={set('totpCode')} />
               </div>
               </>
             )}
@@ -251,6 +251,7 @@ export function Account() {
   const relogin = useRelogin();
   const [me, setMe] = useState(undefined);
   const [setup, setSetup] = useState(null);
+  const dialogs = useDialogs();
   const [code, setCode] = useState('');
   const [error, setError] = useState(null);
   const p = session.permissions;
@@ -263,13 +264,45 @@ export function Account() {
     return () => { active = false; };
   }, []);
 
+  const askIdentity = (title, body, submitText, withCode) => dialogs.form({
+    title, body: <p>{body}</p>, submitText,
+    fields: [
+      { name: 'password', label: 'Mevcut şifreniz', type: 'password', required: true, autocomplete: 'current-password' },
+      ...(withCode ? [{ name: 'totpCode', label: 'Doğrulama veya kurtarma kodu', required: true, autocomplete: 'one-time-code' }] : []),
+    ],
+  });
+
+  const startSetup = async () => {
+    const form = await askIdentity('İki adımlı doğrulama', 'Kuruluma başlamak için şifrenizi girin.', 'Devam et', false);
+    if (form) setSetup(await api.post('/v3/api/auth/totp/setup', { password: form.password }));
+  };
+
+  const showRecoveryCodes = (codes) => dialogs.show('Kurtarma kodlarınızı kaydedin', <>
+    <p>Telefonunuza erişemezseniz bu kodlardan biriyle giriş yapabilirsiniz. Her kod bir kez kullanılır ve bu liste yeniden gösterilmez.</p>
+    <pre className="code-block user-select-all mb-0">{codes.join('\n')}</pre>
+  </>, 'md');
+
+  const renewCodes = async () => {
+    const form = await askIdentity('Kurtarma kodlarını yenile', 'Eski kurtarma kodlarınız geçersiz olur.', 'Yenile', true);
+    if (!form) return;
+    const result = await api.post('/v3/api/auth/totp/recovery-codes', { password: form.password, totpCode: form.totpCode.trim() });
+    await showRecoveryCodes(result.recoveryCodes);
+  };
+
+  const resetTotp = async () => {
+    const form = await askIdentity('Cihazı değiştir', 'Mevcut cihazınızın bağlantısı kaldırılır. Yeniden giriş yapıp yeni cihazınızı bağlarsınız.', 'Kaldır', true);
+    if (!form) return;
+    await api.post('/v3/api/auth/totp/reset', { password: form.password, totpCode: form.totpCode.trim() });
+    await relogin('İki adımlı doğrulama kaldırıldı. Giriş yapıp yeni cihazınızı bağlayın.');
+  };
+
   return (
     <>
       <PageHeader breadcrumb={[['Ayarlar', '/settings'], ['Hesabım ve 2FA']]} icon="person-gear" title="Hesabım ve güvenlik" />
       {p.mfaRequired && (
         <div className="alert alert-warning d-flex gap-2 align-items-start">
           <i className="bi bi-shield-exclamation fs-5" />
-          <div><div className="fw-semibold">İki adımlı doğrulama zorunlu</div>Firma güvenlik politikası gereği devam etmek için aşağıdan iki adımlı doğrulamayı etkinleştirin.</div>
+          <div><div className="fw-semibold">İki adımlı doğrulama zorunlu</div>Yönetici rolleri ve bu kuralı açan firmalar için zorunludur. Devam etmek için aşağıdan etkinleştirin.</div>
         </div>
       )}
       <ErrorAlert error={error} />
@@ -295,7 +328,7 @@ export function Account() {
         <div className="col-lg-4">
           <Card title="İki adımlı doğrulama" icon="shield-lock" className="h-100">
             {me && !me.totpEnabled && !setup && (
-              <BusyButton className="btn btn-outline-primary" onClick={async () => setSetup(await api.post('/v3/api/auth/totp/setup'))}>
+              <BusyButton className="btn btn-outline-primary" onClick={startSetup}>
                 <i className="bi bi-qr-code me-1" />Kurulumu başlat
               </BusyButton>
             )}
@@ -310,7 +343,8 @@ export function Account() {
                 <form className="input-group" onSubmit={async (e) => {
                   e.preventDefault();
                   try {
-                    await api.post('/v3/api/auth/totp/enable', { code });
+                    const result = await api.post('/v3/api/auth/totp/enable', { code });
+                    await showRecoveryCodes(result.recoveryCodes);
                     await relogin('İki adımlı doğrulama etkinleştirildi; tekrar giriş yapın.');
                   } catch (err) {
                     setError(err);
@@ -321,7 +355,13 @@ export function Account() {
                 </form>
               </>
             )}
-            {me?.totpEnabled && <p className="small mb-2"><i className="bi bi-shield-check text-success me-1" />Girişlerde doğrulama kodu istenir.</p>}
+            {me?.totpEnabled && <>
+              <p className="small mb-2"><i className="bi bi-shield-check text-success me-1" />Girişlerde doğrulama kodu istenir.</p>
+              <div className="d-flex flex-wrap gap-2">
+                <BusyButton className="btn btn-outline-primary btn-sm" onClick={renewCodes}><i className="bi bi-key me-1" />Kurtarma kodlarını yenile</BusyButton>
+                <BusyButton className="btn btn-outline-secondary btn-sm" onClick={resetTotp}><i className="bi bi-phone me-1" />Cihazı değiştir</BusyButton>
+              </div>
+            </>}
             <hr />
             <BusyButton className="btn btn-outline-danger btn-sm" onClick={async () => {
               await api.post('/v3/api/auth/logout');

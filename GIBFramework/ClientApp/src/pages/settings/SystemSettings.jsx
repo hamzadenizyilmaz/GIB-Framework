@@ -181,6 +181,7 @@ export function SystemSettings() {
             <span className="ms-2">{status.readiness.durationMs} ms</span>
             {status.readiness.reason && <div>{status.readiness.reason}</div>}
           </div>}
+          {status.readiness?.warnings?.map((warning) => <div key={warning} className="alert alert-warning" role="status"><i className="bi bi-shield-exclamation me-2" />{warning}</div>)}
           <div className="row g-3 mb-4">
             <div className="col-sm-6 col-xl-3">
               <div className="card stat-card shadow-sm h-100"><div className="card-body">

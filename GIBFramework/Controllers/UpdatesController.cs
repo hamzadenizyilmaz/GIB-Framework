@@ -11,9 +11,9 @@ namespace GIBFramework.Controllers;
 
 public sealed record StageUpdateRequest([Range(1, long.MaxValue)] long ReleaseId);
 
-public sealed record ApplyUpdateRequest([Range(1, long.MaxValue)] long ReleaseId, bool InWindow, [Required, StringLength(200)] string Password, [StringLength(6)] string? TotpCode);
+public sealed record ApplyUpdateRequest([Range(1, long.MaxValue)] long ReleaseId, bool InWindow, [Required, StringLength(200)] string Password, [StringLength(20)] string? TotpCode);
 
-public sealed record RollbackUpdateRequest([Required, StringLength(200)] string Password, [StringLength(6)] string? TotpCode);
+public sealed record RollbackUpdateRequest([Required, StringLength(200)] string Password, [StringLength(20)] string? TotpCode);
 
 [ApiController]
 [Route("v3/api/system/updates")]

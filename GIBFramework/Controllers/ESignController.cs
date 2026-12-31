@@ -73,7 +73,7 @@ public sealed class ESignController(
         try
         {
             var cert = certificates.GetSigningCertificate();
-            serverDefault = new
+            serverDefault = !WebSigningSessionStore.IsServerCertificateVisible(certificates.Mode, cert, tenantTaxId, User.IsInRole(Roles.PlatformSuperAdmin)) ? ForeignServerCertificate : new
             {
                 configured = true,
                 mode = certificates.Mode.ToString(),
@@ -118,6 +118,14 @@ public sealed class ESignController(
         });
     }
 
+    private object ForeignServerCertificate => new
+    {
+        configured = false,
+        mode = certificates.Mode.ToString(),
+        code = "SIGN_CERT_TAXID_MISMATCH",
+        title = "Sunucunun varsayılan sertifikası bu firmaya ait değil.",
+    };
+
     [HttpGet("certificates")]
     [Authorize(Policy = Policies.InvoiceSign)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -125,7 +133,7 @@ public sealed class ESignController(
     {
         var tenantId = context.TenantId;
         var tenant = tenantId is { } tid ? await tenants.GetAsync(tid, ct) : null;
-        var items = sessions.DiscoverWindowsCertificates(tenant?.Profile.TaxId);
+        var items = sessions.DiscoverWindowsCertificates(tenant?.Profile.TaxId, User.IsInRole(Roles.PlatformSuperAdmin));
         return Ok(new
         {
             isWindowsHost = OperatingSystem.IsWindows(),
@@ -148,7 +156,8 @@ public sealed class ESignController(
             request.Thumbprint,
             request.StoreLocation,
             request.VerifyPrivateKey,
-            tenant?.Profile.TaxId);
+            tenant?.Profile.TaxId,
+            User.IsInRole(Roles.PlatformSuperAdmin));
 
         if (request.SaveAsServerDefault)
         {

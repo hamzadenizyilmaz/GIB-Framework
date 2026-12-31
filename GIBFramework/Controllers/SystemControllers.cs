@@ -7,6 +7,7 @@ using GIBFramework.Base.Extensions;
 using GIBFramework.DAL;
 using GIBFramework.Infrastructure;
 using GIBFramework.Infrastructure.Swagger;
+using GIBFramework.Middleware;
 using GIBFramework.Models.Audit;
 using GIBFramework.Services.Auth;
 using GIBFramework.Services.Compliance;
@@ -52,6 +53,7 @@ public sealed class SecurityPolicyController(SecurityPolicyService policies, ITe
     [HttpPut]
     [HttpPost("update")]
     [Authorize(Policy = Policies.SecurityManage)]
+    [RequireRecentAuth]
     public async Task<IActionResult> Save([FromBody] SecurityPolicyRequest request, CancellationToken ct) =>
         Ok(await policies.SaveAsync(request, User.IsInRole(Roles.PlatformSuperAdmin) || User.HasClaim(TokenService.AuthMethodClaim, "mfa"), ct));
 }
@@ -182,6 +184,7 @@ public sealed class SystemSettingsController(AppSettingsSync appSettings, IAudit
 
     [HttpPut]
     [HttpPost("update")]
+    [RequireRecentAuth]
     public async Task<SystemAppSettingsDto> Save([FromBody] SystemAppSettingsDto request, CancellationToken ct)
     {
         var saved = appSettings.SaveSystemSettings(request);

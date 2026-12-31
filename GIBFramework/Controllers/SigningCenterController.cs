@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using GIBFramework.DAL.Signing;
 using GIBFramework.DAL.Tenants;
 using GIBFramework.Infrastructure.Background;
+using GIBFramework.Middleware;
 using GIBFramework.Models.Audit;
 using GIBFramework.Models.Signing;
 using GIBFramework.Services.Invoices;
@@ -83,12 +84,14 @@ public sealed class SigningCenterController(
 
     [HttpPut("server-key")]
     [HttpPost("server-key/update")]
+    [RequireRecentAuth]
     [Authorize(Policy = Policies.PlatformAdmin)]
     public async Task<SigningPolicyView> AssignServerKey([FromBody] AssignServerKeyRequest request, CancellationToken ct) =>
         View(await policies.AssignKeyAsync(context.RequireTenant(), new SigningKeyReference(request.Source, request.Thumbprint, request.StoreLocation, request.Module), ct));
 
     [HttpDelete("server-key")]
     [HttpPost("server-key/delete")]
+    [RequireRecentAuth]
     [Authorize(Policy = Policies.PlatformAdmin)]
     public async Task<SigningPolicyView> RemoveServerKey(CancellationToken ct) => View(await policies.AssignKeyAsync(context.RequireTenant(), null, ct));
 

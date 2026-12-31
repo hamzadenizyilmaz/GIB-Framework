@@ -13,6 +13,7 @@ public sealed class TokenService(JwtOptions options, IClock clock)
     public const string SecurityStampClaim = "sstamp";
     public const string PasswordChangeClaim = "pwd_change";
     public const string AuthMethodClaim = "amr";
+    public const string AuthTimeClaim = "auth_time";
 
     public IssuedToken IssueForUser(UserAccount user, bool mfa, TimeSpan? lifetime = null)
     {
@@ -57,6 +58,7 @@ public sealed class TokenService(JwtOptions options, IClock clock)
         claims.AddRange(extra);
 
         var now = clock.UtcNow;
+        claims.Add(new Claim(AuthTimeClaim, now.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture), ClaimValueTypes.Integer64));
         var expires = now.Add(lifetime);
         var token = new JwtSecurityToken(
             issuer: options.Issuer,

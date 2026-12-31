@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.DataProtection;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using GIBFramework.DAL.Identity;
 using GIBFramework.DAL.Tenants;
@@ -99,6 +102,7 @@ public sealed class AuthService(
             return await FailAsync(user, "Hatalı şifre", ct);
         }
 
+        var recoveryUsed = false;
         if (user.TotpEnabled)
         {
             if (string.IsNullOrWhiteSpace(totpCode))
@@ -106,13 +110,13 @@ public sealed class AuthService(
                 return new LoginResult(LoginOutcome.TotpRequired, null, null, null);
             }
 
-            var step = Totp.Verify(UnprotectSecret(user), totpCode, now, user.TotpLastStep);
-            if (step is null)
+            var factor = VerifySecondFactor(user, totpCode, now);
+            if (factor == SecondFactor.Rejected)
             {
                 return await FailAsync(user, "Hatalı doğrulama kodu", ct, passwordVerified: true);
             }
 
-            user.TotpLastStep = step;
+            recoveryUsed = factor == SecondFactor.RecoveryCode;
         }
 
         if (user.TenantId is { } scope && !ipAccess.Allows(address, scope))
@@ -131,7 +135,7 @@ public sealed class AuthService(
         user.LastLoginAt = now;
         user.UpdatedAt = now;
         await users.UpdateAsync(user, ct);
-        await AuditAsync(user, "AUTH_LOGIN_SUCCESS", user.UserCode, "Success", null, ct);
+        await AuditAsync(user, "AUTH_LOGIN_SUCCESS", user.UserCode, "Success", recoveryUsed ? "Kurtarma kodu kullanıldı" : null, ct);
         TimeSpan? lifetime = null;
         if (user.TenantId is { } policyTenant && (await policies.GetAsync(policyTenant, ct)).SessionMinutes is { } minutes)
         {
@@ -177,7 +181,14 @@ public sealed class AuthService(
         await AuditAsync(user, "AUTH_PASSWORD_CHANGED", user.UserCode, "Success", null, ct);
     }
 
-    public Task ReauthenticateAsync(string password, string? totpCode, CancellationToken ct) => WithFreshUserAsync(async () =>
+    public async Task<IssuedToken> RenewAsync(string password, string? totpCode, DateTimeOffset sessionEnd, CancellationToken ct)
+    {
+        await RejectVisitorAsync(ct);
+        var user = await ReauthenticateAsync(password, totpCode, ct);
+        return tokens.IssueForUser(user, user.TotpEnabled, sessionEnd - clock.UtcNow);
+    }
+
+    public Task<UserAccount> ReauthenticateAsync(string password, string? totpCode, CancellationToken ct) => WithFreshUserAsync(async () =>
     {
         var user = await CurrentUserAsync(ct);
         var now = clock.UtcNow;
@@ -191,20 +202,18 @@ public sealed class AuthService(
         if (user.TotpEnabled)
         {
             if (string.IsNullOrWhiteSpace(totpCode)) throw new ValidationFailedException("TOTP_REQUIRED", "İki adımlı doğrulama kodu gerekli.", []);
-            if (Totp.Verify(UnprotectSecret(user), totpCode, now, user.TotpLastStep) is not { } step)
+            if (VerifySecondFactor(user, totpCode, now) == SecondFactor.Rejected)
             {
                 await FailAsync(user, "Yeniden doğrulamada hatalı kod", ct);
                 throw new ForbiddenOperationException("TOTP_INVALID", "Doğrulama kodu hatalı.");
             }
-
-            user.TotpLastStep = step;
         }
 
         user.FailedLoginCount = 0;
         user.UpdatedAt = now;
         await users.UpdateAsync(user, ct);
         await AuditAsync(user, "AUTH_REAUTHENTICATED", user.UserCode, "Success", null, ct);
-        return true;
+        return user;
     }, ct);
 
     public Task LogoutEverywhereAsync(CancellationToken ct) => WithFreshUserAsync(async () =>
@@ -223,24 +232,25 @@ public sealed class AuthService(
         return true;
     }, ct);
 
-    public async Task<TotpSetup> BeginTotpSetupAsync(CancellationToken ct)
+    public async Task<TotpSetup> BeginTotpSetupAsync(string password, CancellationToken ct)
     {
         await RejectVisitorAsync(ct);
-        var user = await CurrentUserAsync(ct);
-        if (user.TotpEnabled)
+        if ((await CurrentUserAsync(ct)).TotpEnabled)
         {
             throw new DomainException("TOTP_ALREADY_ENABLED", "İki adımlı doğrulama zaten etkin.");
         }
 
+        await ReauthenticateAsync(password, null, ct);
+        var user = await CurrentUserAsync(ct);
         var secret = Totp.NewSecret();
-        user.TotpSecretProtected = _totpProtector.Protect(Convert.ToBase64String(secret));
+        ProtectTotp(user, new TotpMaterial(Convert.ToBase64String(secret), []));
         user.UpdatedAt = clock.UtcNow;
         await users.UpdateAsync(user, ct);
         var uri = Totp.OtpAuthUri("GIB Framework", user.UserCode, secret);
         return new TotpSetup(Totp.ToBase32(secret), uri, qr.RenderPng(uri, 5));
     }
 
-    public async Task EnableTotpAsync(string code, CancellationToken ct)
+    public async Task<IReadOnlyList<string>> EnableTotpAsync(string code, CancellationToken ct)
     {
         await RejectVisitorAsync(ct);
         var user = await CurrentUserAsync(ct);
@@ -249,14 +259,59 @@ public sealed class AuthService(
             throw new DomainException("TOTP_NOT_STARTED", "Önce iki adımlı doğrulama kurulumunu başlatın.");
         }
 
-        var step = Totp.Verify(UnprotectSecret(user), code, clock.UtcNow, null)
+        if (user.TotpEnabled)
+        {
+            throw new DomainException("TOTP_ALREADY_ENABLED", "İki adımlı doğrulama zaten etkin.");
+        }
+
+        var material = UnprotectTotp(user);
+        var step = Totp.Verify(Convert.FromBase64String(material.Secret), code, clock.UtcNow, null)
             ?? throw new ValidationFailedException("TOTP_INVALID", "Doğrulama kodu hatalı.", []);
+        var codes = NewRecoveryCodes(user, material);
         user.TotpEnabled = true;
         user.TotpLastStep = step;
         user.SecurityStamp = Guid.NewGuid();
         user.UpdatedAt = clock.UtcNow;
         await users.UpdateAsync(user, ct);
         await AuditAsync(user, "AUTH_TOTP_ENABLED", user.UserCode, "Success", null, ct);
+        return codes;
+    }
+
+    public async Task<IReadOnlyList<string>> RenewRecoveryCodesAsync(string password, string? totpCode, CancellationToken ct)
+    {
+        await RejectVisitorAsync(ct);
+        var user = await ReauthenticateEnabledAsync(password, totpCode, ct);
+        var codes = NewRecoveryCodes(user, UnprotectTotp(user));
+        user.UpdatedAt = clock.UtcNow;
+        await users.UpdateAsync(user, ct);
+        await AuditAsync(user, "AUTH_TOTP_RECOVERY_RENEWED", user.UserCode, "Success", null, ct);
+        return codes;
+    }
+
+    public async Task ResetOwnTotpAsync(string password, string? totpCode, CancellationToken ct)
+    {
+        await RejectVisitorAsync(ct);
+        var user = await ReauthenticateEnabledAsync(password, totpCode, ct);
+        ClearTotp(user);
+        await users.UpdateAsync(user, ct);
+        await AuditAsync(user, "AUTH_TOTP_RESET", user.UserCode, "Success", null, ct);
+    }
+
+    public void ClearTotp(UserAccount user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        user.TotpEnabled = false;
+        user.TotpSecretProtected = null;
+        user.TotpLastStep = null;
+        user.SecurityStamp = Guid.NewGuid();
+        user.UpdatedAt = clock.UtcNow;
+    }
+
+    private async Task<UserAccount> ReauthenticateEnabledAsync(string password, string? totpCode, CancellationToken ct)
+    {
+        await ReauthenticateAsync(password, totpCode, ct);
+        var user = await CurrentUserAsync(ct);
+        return user.TotpEnabled ? user : throw new DomainException("TOTP_NOT_STARTED", "Önce iki adımlı doğrulama kurulumunu başlatın.");
     }
 
     public async Task<UserView> MeAsync(CancellationToken ct) => UserView.From(await CurrentUserAsync(ct), clock.UtcNow);
@@ -305,7 +360,52 @@ public sealed class AuthService(
     private async Task<UserAccount> CurrentUserAsync(CancellationToken ct) =>
         await users.FindByCodeAsync(context.RequireUser(), ct) ?? throw new NotFoundException("Kullanıcı hesabı bulunamadı (yerel hesap değil).");
 
-    private byte[] UnprotectSecret(UserAccount user) => Convert.FromBase64String(_totpProtector.Unprotect(user.TotpSecretProtected!));
+    private enum SecondFactor
+    {
+        Rejected,
+        Totp,
+        RecoveryCode,
+    }
+
+    private sealed record TotpMaterial(string Secret, string[] Recovery);
+
+    private SecondFactor VerifySecondFactor(UserAccount user, string code, DateTimeOffset now)
+    {
+        var material = UnprotectTotp(user);
+        if (Totp.Verify(Convert.FromBase64String(material.Secret), code, now, user.TotpLastStep) is { } step)
+        {
+            user.TotpLastStep = step;
+            return SecondFactor.Totp;
+        }
+
+        var presented = RecoveryHash(material.Secret, code);
+        var match = Array.FindIndex(material.Recovery, stored => CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(stored), Convert.FromBase64String(presented)));
+        if (match < 0)
+        {
+            return SecondFactor.Rejected;
+        }
+
+        ProtectTotp(user, material with { Recovery = [.. material.Recovery.Where((_, index) => index != match)] });
+        return SecondFactor.RecoveryCode;
+    }
+
+    private string[] NewRecoveryCodes(UserAccount user, TotpMaterial material)
+    {
+        var codes = Enumerable.Range(0, Totp.RecoveryCodeCount).Select(_ => Totp.NewRecoveryCode()).ToArray();
+        ProtectTotp(user, material with { Recovery = [.. codes.Select(code => RecoveryHash(material.Secret, code))] });
+        return codes;
+    }
+
+    private static string RecoveryHash(string secret, string code) =>
+        Convert.ToBase64String(HMACSHA256.HashData(Convert.FromBase64String(secret), Encoding.UTF8.GetBytes(Totp.NormalizeRecoveryCode(code))).AsSpan(0, 16));
+
+    private void ProtectTotp(UserAccount user, TotpMaterial material) => user.TotpSecretProtected = _totpProtector.Protect(JsonSerializer.Serialize(material));
+
+    private TotpMaterial UnprotectTotp(UserAccount user)
+    {
+        var text = _totpProtector.Unprotect(user.TotpSecretProtected!);
+        return text.StartsWith('{') ? JsonSerializer.Deserialize<TotpMaterial>(text)! : new TotpMaterial(text, []);
+    }
 
     private Task AuditAsync(UserAccount? user, string action, string userCode, string result, string? reason, CancellationToken ct) =>
         audit.AppendAuthenticationAsync(

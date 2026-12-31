@@ -47,10 +47,29 @@ public sealed class AuthController(AuthService auth) : ControllerBase
         if (Request.Headers[PanelHeader].ToString() != "1")
             return Ok(new LoginResponse(token.AccessToken, "Bearer", token.ExpiresAt, result.User!));
 
+        AppendPanelCookie(token);
+        return Ok(new { token.ExpiresAt, result.User });
+    }
+
+    private void AppendPanelCookie(IssuedToken token)
+    {
         var cookie = PanelCookieOptions();
         cookie.Expires = token.ExpiresAt;
         Response.Cookies.Append(PanelCookie, token.AccessToken, cookie);
-        return Ok(new { token.ExpiresAt, result.User });
+    }
+
+    [HttpPost("reauthenticate")]
+    [Authorize(AuthenticationSchemes = "Bearer")]
+    [EnableRateLimiting(LoginRateLimitPolicy)]
+    public async Task<IActionResult> Reauthenticate([FromBody] ReauthenticateRequest request, CancellationToken ct)
+    {
+        var sessionEnd = DateTimeOffset.FromUnixTimeSeconds(long.Parse(User.FindFirst("exp")!.Value, System.Globalization.CultureInfo.InvariantCulture));
+        var token = await auth.RenewAsync(request.Password, request.TotpCode, sessionEnd, ct);
+        if (Request.Headers[PanelHeader].ToString() != "1")
+            return Ok(new { token.AccessToken, tokenType = "Bearer", token.ExpiresAt });
+
+        AppendPanelCookie(token);
+        return Ok(new { token.ExpiresAt });
     }
 
     private static CookieOptions PanelCookieOptions() =>
@@ -94,7 +113,7 @@ public sealed class AuthController(AuthService auth) : ControllerBase
             User.HasClaim(TokenService.PasswordChangeClaim, "true"),
             workflow.RequireMakerChecker && !demo.IsVisitorTenant(tenant.TenantId),
             [.. workflow.SelfApprovalRoles.Distinct(StringComparer.Ordinal)],
-            await Middleware.PasswordChangeMiddleware.MfaMissingAsync(HttpContext, securityPolicies),
+            await Middleware.PasswordChangeMiddleware.MfaMissingAsync(HttpContext, securityPolicies, demo),
             idle,
             providers.IntegratorAvailable,
             portal.Allowed));
@@ -128,9 +147,10 @@ public sealed class AuthController(AuthService auth) : ControllerBase
 
     [HttpPost("totp/setup")]
     [Authorize(AuthenticationSchemes = "Bearer")]
-    public async Task<IActionResult> TotpSetup(CancellationToken ct)
+    [EnableRateLimiting(LoginRateLimitPolicy)]
+    public async Task<IActionResult> TotpSetup([FromBody] TotpSetupRequest request, CancellationToken ct)
     {
-        var setup = await auth.BeginTotpSetupAsync(ct);
+        var setup = await auth.BeginTotpSetupAsync(request.Password, ct);
         return Ok(new { setup.Secret, setup.OtpAuthUri, qrPngBase64 = Convert.ToBase64String(setup.QrPng) });
     }
 
@@ -138,7 +158,21 @@ public sealed class AuthController(AuthService auth) : ControllerBase
     [Authorize(AuthenticationSchemes = "Bearer")]
     public async Task<IActionResult> TotpEnable([FromBody] TotpCodeRequest request, CancellationToken ct)
     {
-        await auth.EnableTotpAsync(request.Code, ct);
+        return Ok(new { recoveryCodes = await auth.EnableTotpAsync(request.Code, ct) });
+    }
+
+    [HttpPost("totp/recovery-codes")]
+    [Authorize(AuthenticationSchemes = "Bearer")]
+    [EnableRateLimiting(LoginRateLimitPolicy)]
+    public async Task<IActionResult> TotpRecoveryCodes([FromBody] ReauthenticateRequest request, CancellationToken ct) =>
+        Ok(new { recoveryCodes = await auth.RenewRecoveryCodesAsync(request.Password, request.TotpCode, ct) });
+
+    [HttpPost("totp/reset")]
+    [Authorize(AuthenticationSchemes = "Bearer")]
+    [EnableRateLimiting(LoginRateLimitPolicy)]
+    public async Task<IActionResult> TotpReset([FromBody] ReauthenticateRequest request, CancellationToken ct)
+    {
+        await auth.ResetOwnTotpAsync(request.Password, request.TotpCode, ct);
         return NoContent();
     }
 
@@ -154,6 +188,7 @@ public sealed class UsersController(UserAdminService users) : ControllerBase
     public async Task<IActionResult> List([FromQuery] Guid? tenantId, CancellationToken ct) => Ok(await users.ListAsync(tenantId, ct));
 
     [HttpPost]
+    [RequireRecentAuth]
     public async Task<IActionResult> Create([FromBody] CreateUserRequest request, CancellationToken ct)
     {
         var (user, notification) = await users.CreateAsync(
@@ -165,18 +200,25 @@ public sealed class UsersController(UserAdminService users) : ControllerBase
 
     [HttpPatch("{id:guid}")]
     [HttpPost("{id:guid}/update")]
+    [RequireRecentAuth]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateUserRequest request, CancellationToken ct) =>
         Ok(await users.UpdateAsync(id, new UserChanges(request.Roles, request.IsActive, request.DisplayName, request.Email, request.Phone), ct));
 
     [HttpDelete("{id:guid}")]
     [HttpPost("{id:guid}/delete")]
+    [RequireRecentAuth]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
         await users.UpdateAsync(id, new UserChanges(null, false, null, null, null), ct, removeAccess: true);
         return NoContent();
     }
 
+    [HttpPost("{id:guid}/reset-totp")]
+    [RequireRecentAuth]
+    public async Task<IActionResult> ResetTotp(Guid id, CancellationToken ct) => Ok(await users.ResetTotpAsync(id, ct));
+
     [HttpPost("{id:guid}/reset-password")]
+    [RequireRecentAuth]
     public async Task<IActionResult> ResetPassword(Guid id, [FromBody] ResetPasswordRequest request, CancellationToken ct) =>
         Ok(new { notification = await users.ResetPasswordAsync(id, request.TemporaryPassword, request.Send ?? [], ct) });
 }

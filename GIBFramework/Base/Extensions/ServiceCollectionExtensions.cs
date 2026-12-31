@@ -248,6 +248,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<DatabaseInitialization>();
         services.AddHostedService(sp => sp.GetRequiredService<DatabaseInitialization>());
         services.AddSingleton<ReadinessCheck>();
+        services.AddSingleton<DatabasePrivilegeCheck>();
+        services.AddSingleton<Middleware.UntrustedProxyMonitor>();
 
         services.AddScoped<RequestTenantContext>();
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<RequestTenantContext>());

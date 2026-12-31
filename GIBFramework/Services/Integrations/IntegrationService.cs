@@ -28,7 +28,8 @@ public sealed record IntegrationView(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? LastInboundAt,
-    DateTimeOffset? LastOutboundAt);
+    DateTimeOffset? LastOutboundAt,
+    IntegrationSetup? Setup = null);
 
 public sealed record SaveIntegrationRequest(
     IntegrationKind Kind,
@@ -38,7 +39,7 @@ public sealed record SaveIntegrationRequest(
     Dictionary<string, string?>? Secrets,
     List<string>? Events);
 
-public sealed record IntegrationSetup(string InboundUrl, string SignatureHeader, string? SigningSecret, string? FileName, string? Code, IReadOnlyList<string> Steps);
+public sealed record IntegrationSetup(string InboundUrl, string SignatureHeader, bool HasSigningSecret, string? SigningSecret, string? FileName, string? Code, IReadOnlyList<string> Steps);
 
 public sealed record InboundResult(int StatusCode, object Body);
 
@@ -79,7 +80,7 @@ public sealed partial class IntegrationService(
     public string InboundUrl(Guid id) => $"{app.BaseUrl}/v3/api/hooks/{id}";
 
     public async Task<IReadOnlyList<IntegrationView>> ListAsync(CancellationToken ct) =>
-        [.. (await repository.ListAsync(context.RequireTenant(), ct)).Select(View)];
+        [.. (await repository.ListAsync(context.RequireTenant(), ct)).Select(i => View(i))];
 
     public async Task<IntegrationView> GetAsync(Guid id, CancellationToken ct) => View(await LoadOwnedAsync(id, ct));
 
@@ -99,7 +100,7 @@ public sealed partial class IntegrationService(
         Apply(integration, request, []);
         await repository.InsertAsync(integration, ct);
         await AuditAsync(integration, "INTEGRATION_CREATED", ct);
-        return View(integration);
+        return ViewAfterSave(integration, request, null);
     }
 
     public async Task<IntegrationView> UpdateAsync(Guid id, SaveIntegrationRequest request, CancellationToken ct)
@@ -111,11 +112,12 @@ public sealed partial class IntegrationService(
             throw new ValidationFailedException("INTEGRATION_KIND", "Entegrasyon türü değiştirilemez.", []);
         }
 
-        Apply(integration, request, Secrets(integration));
+        var existing = Secrets(integration);
+        Apply(integration, request, existing);
         integration.UpdatedAt = clock.UtcNow;
         await repository.UpdateAsync(integration, ct);
         await AuditAsync(integration, "INTEGRATION_UPDATED", ct);
-        return View(integration);
+        return ViewAfterSave(integration, request, existing.GetValueOrDefault(IntegrationCatalog.SigningSecret));
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken ct)
@@ -134,23 +136,33 @@ public sealed partial class IntegrationService(
         integration.UpdatedAt = clock.UtcNow;
         await repository.UpdateAsync(integration, ct);
         await AuditAsync(integration, "INTEGRATION_SECRET_ROTATED", ct);
-        return View(integration);
+        return View(integration, Setup(integration, reveal: true));
     }
 
-    public async Task<IntegrationSetup> SetupAsync(Guid id, CancellationToken ct)
+    public async Task<IntegrationSetup> SetupAsync(Guid id, CancellationToken ct) => Setup(await LoadOwnedAsync(id, ct), reveal: false);
+
+    private IntegrationView ViewAfterSave(Integration integration, SaveIntegrationRequest request, string? previousSecret)
     {
-        var integration = await LoadOwnedAsync(id, ct);
+        var generated = string.IsNullOrWhiteSpace(request.Secrets?.GetValueOrDefault(IntegrationCatalog.SigningSecret))
+            && Secrets(integration).GetValueOrDefault(IntegrationCatalog.SigningSecret) is { } current && current != previousSecret;
+        return View(integration, generated ? Setup(integration, reveal: true) : null);
+    }
+
+    private IntegrationSetup Setup(Integration integration, bool reveal)
+    {
         var info = IntegrationCatalog.Get(integration.Kind);
-        var secret = Secrets(integration).GetValueOrDefault(IntegrationCatalog.SigningSecret);
+        var stored = Secrets(integration).GetValueOrDefault(IntegrationCatalog.SigningSecret);
+        var secret = reveal ? stored : null;
+        var codeSecret = secret ?? "IMZA_ANAHTARINIZ";
         var url = InboundUrl(integration.Id);
         var (file, code) = integration.Kind switch
         {
-            IntegrationKind.Whmcs => ("gibframework.php", HookCode.Whmcs(url, secret ?? string.Empty, integration.Setting("taxIdField") ?? "TC Kimlik / Vergi No")),
-            IntegrationKind.WiseCp => ("hooks.php", HookCode.WiseCp(url, secret ?? string.Empty)),
-            IntegrationKind.Webhook => ("ornek-istek.sh", HookCode.Curl(url, secret ?? string.Empty)),
+            IntegrationKind.Whmcs => ("gibframework.php", HookCode.Whmcs(url, codeSecret, integration.Setting("taxIdField") ?? "TC Kimlik / Vergi No")),
+            IntegrationKind.WiseCp => ("hooks.php", HookCode.WiseCp(url, codeSecret)),
+            IntegrationKind.Webhook => ("ornek-istek.sh", HookCode.Curl(url, codeSecret)),
             _ => ((string?)null, (string?)null),
         };
-        return new IntegrationSetup(url, info.Inbound ? info.SignatureHeader : SignatureHeader, secret, file, code, info.Steps);
+        return new IntegrationSetup(url, info.Inbound ? info.SignatureHeader : SignatureHeader, !string.IsNullOrEmpty(stored), secret, file, code, info.Steps);
     }
 
     public async Task<IReadOnlyList<IntegrationDelivery>> DeliveriesAsync(Guid id, CancellationToken ct)
@@ -516,33 +528,32 @@ public sealed partial class IntegrationService(
                     order.Customer.EFaturaRegistered is true && draft.Customer.TaxId != AnonymousConsumer ? true : null),
                 new InvoiceOrderLink(integration.Id, externalId, order.ExpectedTotal));
             string? warning = null;
-            var autoSubmit = order.Formalize ?? (integration.Flag(IntegrationCatalog.AutoSubmit) || integration.Setting(IntegrationCatalog.AutoSubmit) is null);
+            var formalize = order.Formalize == true && integration.Flag(IntegrationCatalog.AllowFormalize);
+            var autoSubmit = formalize || (order.Formalize != false && (integration.Flag(IntegrationCatalog.AutoSubmit) || integration.Setting(IntegrationCatalog.AutoSubmit) is null));
             if (created && autoSubmit)
             {
                 try
                 {
                     invoice = await invoices.SubmitAsync(invoice.Id, ct);
-                    var approve = order.Formalize == true;
-                    if (!approve && invoice.Status == DocumentStatus.AwaitingApproval)
+                    if (invoice.Status == DocumentStatus.AwaitingApproval)
                     {
                         warning = await AutoApprovalObstacleAsync(invoice, order, ct);
-                        approve = warning is null;
                     }
 
-                    if (approve)
+                    if (warning is null)
                     {
                         requestContext.SetUser(
                             integration.TenantId,
-                            $"entegrasyon:{integration.Name}:{(order.Formalize == true ? "resmilestirme" : "otomatik-onay")}",
+                            $"entegrasyon:{integration.Name}:{(formalize ? "resmilestirme" : "otomatik-onay")}",
                             prior.Ip,
                             $"GIBFramework-{integration.Kind}",
                             prior.CorrelationId,
-                            [Roles.ApiClient, Roles.TenantOwner]);
+                            [Roles.ApiClient]);
                         if (invoice.Status == DocumentStatus.AwaitingApproval)
                         {
                             invoice = await invoices.ApproveAsync(invoice.Id, ct);
                         }
-                        if (order.Formalize == true && invoice.Status == DocumentStatus.Approved)
+                        if (formalize && invoice.Status == DocumentStatus.Approved)
                         {
                             invoice = await invoices.SignAsync(invoice.Id, ct);
                         }
@@ -1040,6 +1051,13 @@ public sealed partial class IntegrationService(
             settings[field.Key] = raw is null ? null : Truncate(raw, 500);
         }
 
+        if (settings.GetValueOrDefault(IntegrationCatalog.AllowFormalize) == "true"
+            && !integration.Flag(IntegrationCatalog.AllowFormalize)
+            && !context.Roles.Contains(Roles.TenantOwner, StringComparer.Ordinal))
+        {
+            throw new ForbiddenOperationException("INTEGRATION_FORMALIZE_OWNER", "Otomatik resmileştirme iznini yalnızca Genel Müdür / CEO açabilir.");
+        }
+
         var known = InvoiceEvents.Catalog.Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
         var events = (request.Events ?? []).Where(known.Contains).Distinct(StringComparer.Ordinal).ToList();
         if (errors.Count > 0)
@@ -1073,13 +1091,13 @@ public sealed partial class IntegrationService(
         }
     }
 
-    private IntegrationView View(Integration i)
+    private IntegrationView View(Integration i, IntegrationSetup? setup = null)
     {
         var secrets = Secrets(i);
         var info = IntegrationCatalog.Get(i.Kind);
         return new IntegrationView(i.Id, i.Kind, i.Name, i.IsActive, i.Settings, i.Events,
             info.Fields.Where(f => f.Type is "secret" or "generated").ToDictionary(f => f.Key, f => secrets.ContainsKey(f.Key), StringComparer.Ordinal),
-            InboundUrl(i.Id), i.CreatedAt, i.UpdatedAt, i.LastInboundAt, i.LastOutboundAt);
+            InboundUrl(i.Id), i.CreatedAt, i.UpdatedAt, i.LastInboundAt, i.LastOutboundAt, setup);
     }
 
     private async Task<Integration> LoadOwnedAsync(Guid id, CancellationToken ct)

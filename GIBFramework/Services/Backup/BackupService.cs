@@ -20,7 +20,16 @@ public sealed class BackupService(
     IClock clock,
     ILogger<BackupService> logger)
 {
-    private static readonly byte[] EncMagic = "GFBAK1"u8.ToArray();
+    private static readonly byte[] LegacyMagic = "GFBAK1"u8.ToArray();
+    private static readonly byte[] EncMagic = "GFBAK2"u8.ToArray();
+    private const int LegacyIterations = 100_000;
+    private const int KeyIterations = 600_000;
+    private const int MinPassphraseLength = 12;
+
+    private static readonly string[] RestorableSettings = ["timestamp.json"];
+    private static readonly string[] SecuritySettings = ["ip-access.json", "outbound-network.json", "rule-reviews.json", "security-shield.json"];
+    private const string TenantSecuritySettings = "tenant-ip-access/";
+
     private IDataProtector SecretProtector => dataProtection.CreateProtector("GIBFramework.BackupSecret.v1");
 
     public async Task<IReadOnlyList<BackupConfigView>> ListConfigsAsync(CancellationToken ct)
@@ -42,6 +51,17 @@ public sealed class BackupService(
         var now = clock.UtcNow;
         if (!string.IsNullOrWhiteSpace(req.ScheduleCron) && BackupWorker.ParseScheduleInterval(req.ScheduleCron) is null)
             throw new ValidationFailedException("BACKUP_SCHEDULE", "Desteklenmeyen yedekleme aralığı.", []);
+        adapters.AssertSecureTransport(req.Provider, req.Settings);
+        if (!string.IsNullOrEmpty(req.EncryptionPassphrase) && req.EncryptionPassphrase.Length < MinPassphraseLength)
+            throw new ValidationFailedException("BACKUP_PASSPHRASE_WEAK", $"Yedek parolası en az {MinPassphraseLength} karakter olmalıdır.", []);
+
+        var stored = id is { } existingId ? await StoredSecretsAsync(existingId, ct) : null;
+        var bundle = new SecretPayload(
+            string.IsNullOrEmpty(req.SecretKeyOrPassword) ? stored?.SecretKeyOrPassword : req.SecretKeyOrPassword,
+            string.IsNullOrEmpty(req.EncryptionPassphrase) ? stored?.EncryptionPassphrase : req.EncryptionPassphrase);
+        if (req.EncryptArchive && string.IsNullOrEmpty(bundle.EncryptionPassphrase))
+            throw PassphraseRequired();
+
         var configId = id ?? Guid.CreateVersion7(now);
         await using var conn = await connections.OpenSystemAsync(ct);
         if (req.IsDefault)
@@ -53,8 +73,7 @@ public sealed class BackupService(
         string? protectedSecrets = null;
         if (!string.IsNullOrEmpty(req.SecretKeyOrPassword) || !string.IsNullOrEmpty(req.EncryptionPassphrase))
         {
-            var bundle = JsonSerializer.Serialize(new SecretPayload(req.SecretKeyOrPassword, req.EncryptionPassphrase));
-            protectedSecrets = SecretProtector.Protect(bundle);
+            protectedSecrets = SecretProtector.Protect(JsonSerializer.Serialize(bundle));
         }
 
         var settingsJson = JsonDefaults.Serialize(req.Settings);
@@ -109,27 +128,27 @@ public sealed class BackupService(
         return list;
     }
 
-    public async Task<BackupRunView> ExecuteBackupAsync(RunBackupRequest req, string actor, string kind, CancellationToken ct)
+    public async Task<BackupRunView> ExecuteBackupAsync(RunBackupRequest req, string actor, string kind, CancellationToken ct, string? fallbackPassphrase = null)
     {
         var started = clock.UtcNow;
         var runId = Guid.CreateVersion7(started);
 
         BackupConfigView cfg;
-        SecretPayload secrets;
+        SecretPayload? loaded;
         if (req.ConfigId is { } cid)
         {
-            (cfg, secrets) = await LoadConfigWithSecretsAsync(cid, ct);
+            (cfg, loaded) = await LoadConfigAsync(cid, ct);
         }
         else
         {
             var all = await ListConfigsAsync(ct);
             if ((all.FirstOrDefault(c => c.IsDefault) ?? all.FirstOrDefault()) is { } existing)
-                (cfg, secrets) = await LoadConfigWithSecretsAsync(existing.Id, ct);
+                (cfg, loaded) = await LoadConfigAsync(existing.Id, ct);
             else
             {
                 cfg = new BackupConfigView(Guid.Empty, "Varsayılan Yerel Disk", BackupProviderKind.LocalDisk, "Yerel Disk", true, true, null, 14, true, true, true, true,
                     new BackupConfigSettings(null, null, null, null, null, null, null, null, null, null, null, null, null), false, null, null, actor, started);
-                secrets = new SecretPayload(null, null);
+                loaded = new SecretPayload(null, null);
             }
         }
 
@@ -156,6 +175,11 @@ public sealed class BackupService(
 
         try
         {
+            var secrets = loaded ?? throw SecretsUnreadable();
+            var passphrase = new[] { req.EncryptionPassphrase, secrets.EncryptionPassphrase, fallbackPassphrase }.FirstOrDefault(p => !string.IsNullOrEmpty(p));
+            if (cfg.EncryptArchive && passphrase is null)
+                throw PassphraseRequired();
+
             byte[] archiveBytes;
             using (var ms = new MemoryStream())
             {
@@ -198,10 +222,7 @@ public sealed class BackupService(
 
             if (cfg.EncryptArchive)
             {
-                var pass = !string.IsNullOrEmpty(req.EncryptionPassphrase)
-                    ? req.EncryptionPassphrase
-                    : !string.IsNullOrEmpty(secrets.EncryptionPassphrase) ? secrets.EncryptionPassphrase : jwt.SigningKey;
-                archiveBytes = Encrypt(archiveBytes, pass);
+                archiveBytes = Encrypt(archiveBytes, passphrase!);
             }
 
             var sha = Hashing.Sha256Hex(archiveBytes);
@@ -276,9 +297,7 @@ public sealed class BackupService(
 
         try
         {
-            var zipBytes = IsEncrypted(rawBytes)
-                ? Decrypt(rawBytes, !string.IsNullOrEmpty(req.EncryptionPassphrase) ? req.EncryptionPassphrase : (!string.IsNullOrEmpty(fallbackPass) ? fallbackPass : jwt.SigningKey))
-                : rawBytes;
+            var zipBytes = IsEncrypted(rawBytes) ? DecryptArchive(rawBytes, req.EncryptionPassphrase, fallbackPass) : rawBytes;
 
             int restoredTables = 0;
             long restoredRows = 0;
@@ -290,11 +309,12 @@ public sealed class BackupService(
                 throw new ValidationFailedException("RESTORE_SCOPE", "Geçersiz geri yükleme kapsamı.", []);
             if (scope is "Full" or "Database" && !req.ConfirmMerge)
                 throw new ValidationFailedException("RESTORE_MERGE_CONFIRMATION",
-                    "Mevcut kayıtlar korunur ve yalnızca eksik kayıtlar eklenir. Dosyalar seçildiyse ayar dosyalarının üzerine yazılır, belge arşivindeki dosyalar korunur. Birleştirmeyi onaylayın.", []);
+                    "Mevcut kayıtlar korunur ve yalnızca eksik kayıtlar eklenir. Belge arşivindeki dosyalar korunur. Güvenlik ayarları yalnızca ayrıca seçilirse değiştirilir. Birleştirmeyi onaylayın.", []);
 
             if (!string.IsNullOrWhiteSpace(dbOptions.ConnectionString) && scope is "Full" or "Database")
             {
-                await ExecuteBackupAsync(new RunBackupRequest(null, "Full", null), $"{actor} (PreRestore)", "PreRestore", ct);
+                await ExecuteBackupAsync(new RunBackupRequest(null, "Full", null), $"{actor} (PreRestore)", "PreRestore", ct,
+                    string.IsNullOrEmpty(req.EncryptionPassphrase) ? fallbackPass : req.EncryptionPassphrase);
             }
 
             if (scope is "Full" or "Database")
@@ -302,14 +322,15 @@ public sealed class BackupService(
                 (restoredTables, restoredRows) = await RestoreDatabaseAsync(zip, req.RestoreAuditEvents, ct);
             }
 
+            IReadOnlyList<string> skipped = [];
             if (scope is "Full" or "Files")
             {
-                await RestoreFilesAsync(zip, ct);
+                skipped = await RestoreFilesAsync(zip, req.RestoreSecuritySettings, ct);
             }
 
             await RecordRunAsync(runId, null, "Geri Yükleme", "Restore", "Restore", scope, "Succeeded", fileName, null,
                 rawBytes.LongLength, Hashing.Sha256Hex(rawBytes), IsEncrypted(rawBytes), restoredTables, restoredRows,
-                $"{restoredTables} tablo, {restoredRows} yeni kayıt eklendi. Mevcut kayıtlar korundu.", null, actor, started, clock.UtcNow, ct);
+                $"{restoredTables} tablo, {restoredRows} yeni kayıt eklendi. Mevcut kayıtlar korundu.{(skipped.Count == 0 ? string.Empty : $" Geri yüklenmeyen ayar dosyaları: {string.Join(", ", skipped.Take(10))}.")}", null, actor, started, clock.UtcNow, ct);
             return await GetRunAsync(runId, ct);
         }
         catch (CryptographicException)
@@ -413,6 +434,11 @@ public sealed class BackupService(
                     for (var n = 0; n < insertCols.Count; n++) AddValue(cmd, $"@p{n}", row[insertCols[n].Name], insertCols[n]);
                     totalRows += Convert.ToInt32(await cmd.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
                 }
+            }
+            catch (SqlException ex) when (ex.Number is 229 or 1088)
+            {
+                throw new ValidationFailedException("BACKUP_RESTORE_PERMISSION",
+                    "Uygulamanın SQL hesabı veritabanı geri yüklemesi için yetkili değil. Hiçbir kayıt değiştirilmedi. Geri yüklemeyi yetkili bir bağlantıyla yapın.", [table]);
             }
             catch (SqlException ex) when (ex.Number is 547 or 2601 or 2627 or 515 or 33504)
             {
@@ -562,8 +588,9 @@ public sealed class BackupService(
         }
     }
 
-    private async Task RestoreFilesAsync(ZipArchive zip, CancellationToken ct)
+    private async Task<IReadOnlyList<string>> RestoreFilesAsync(ZipArchive zip, bool restoreSecuritySettings, CancellationToken ct)
     {
+        var skipped = new List<string>();
         var vaultRoot = Path.GetFullPath(ResolvePath(vaultOptions.RootPath)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var appDataRoot = Path.GetFullPath(Path.Combine(env.ContentRootPath, "App_Data")).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         foreach (var entry in zip.Entries)
@@ -577,6 +604,12 @@ public sealed class BackupService(
             }
             else if (entry.FullName.StartsWith("appdata/", StringComparison.OrdinalIgnoreCase))
             {
+                if (!IsRestorableSetting(entry.FullName[8..], restoreSecuritySettings))
+                {
+                    if (!entry.FullName.StartsWith("appdata/pdf-work/", StringComparison.OrdinalIgnoreCase)) skipped.Add(entry.FullName[8..]);
+                    continue;
+                }
+
                 var cand = Path.GetFullPath(Path.Combine(appDataRoot, entry.FullName[8..]));
                 if (cand.StartsWith(appDataRoot, StringComparison.OrdinalIgnoreCase)) target = cand;
             }
@@ -593,6 +626,18 @@ public sealed class BackupService(
 
             if (archived) File.SetAttributes(target, FileAttributes.ReadOnly);
         }
+
+        return skipped;
+    }
+
+    internal static bool IsRestorableSetting(string relativePath, bool includeSecurity)
+    {
+        var path = relativePath.Replace('\\', '/');
+        if (RestorableSettings.Contains(path, StringComparer.OrdinalIgnoreCase)) return true;
+        return includeSecurity && (SecuritySettings.Contains(path, StringComparer.OrdinalIgnoreCase)
+            || (path.StartsWith(TenantSecuritySettings, StringComparison.OrdinalIgnoreCase)
+                && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                && Guid.TryParse(path[TenantSecuritySettings.Length..^5], out _)));
     }
 
     private async Task ApplyRetentionAsync(BackupConfigView cfg, string? secret, CancellationToken ct)
@@ -655,13 +700,34 @@ public sealed class BackupService(
         }
     }
 
-    internal static bool IsEncrypted(byte[] data) => data.Length >= EncMagic.Length && data.AsSpan(0, EncMagic.Length).SequenceEqual(EncMagic);
+    private static ValidationFailedException PassphraseRequired() =>
+        new("BACKUP_PASSPHRASE_REQUIRED", "Şifreli yedek için bir yedek parolası tanımlayın. Parolayı sunucunun dışında, güvenli bir yerde saklayın.", []);
+
+    private byte[] DecryptArchive(byte[] archive, string? passphrase, string? profilePassphrase)
+    {
+        if (!string.IsNullOrEmpty(passphrase)) return Decrypt(archive, passphrase);
+        if (!IsLegacy(archive))
+            return !string.IsNullOrEmpty(profilePassphrase) ? Decrypt(archive, profilePassphrase) : throw PassphraseRequired();
+
+        try
+        {
+            return Decrypt(archive, string.IsNullOrEmpty(profilePassphrase) ? jwt.SigningKey : profilePassphrase);
+        }
+        catch (AuthenticationTagMismatchException) when (!string.IsNullOrEmpty(profilePassphrase))
+        {
+            return Decrypt(archive, jwt.SigningKey);
+        }
+    }
+
+    private static bool IsLegacy(byte[] data) => data.AsSpan().StartsWith(LegacyMagic);
+
+    internal static bool IsEncrypted(byte[] data) => data.AsSpan().StartsWith(EncMagic) || IsLegacy(data);
 
     internal static byte[] Encrypt(byte[] plain, string passphrase)
     {
         var salt = RandomNumberGenerator.GetBytes(16);
         var nonce = RandomNumberGenerator.GetBytes(12);
-        var key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase), salt, 100_000, HashAlgorithmName.SHA256, 32);
+        var key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase), salt, KeyIterations, HashAlgorithmName.SHA256, 32);
         var cipher = new byte[plain.Length];
         var tag = new byte[16];
         using var aes = new AesGcm(key, 16);
@@ -684,7 +750,7 @@ public sealed class BackupService(
         var nonce = span.Slice(16, 12);
         var tag = span.Slice(28, 16);
         var cipher = span[44..];
-        var key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase), salt, 100_000, HashAlgorithmName.SHA256, 32);
+        var key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase), salt, IsLegacy(packed) ? LegacyIterations : KeyIterations, HashAlgorithmName.SHA256, 32);
         var plain = new byte[cipher.Length];
         using var aes = new AesGcm(key, 16);
         aes.Decrypt(nonce, cipher, tag, plain);
@@ -693,7 +759,16 @@ public sealed class BackupService(
 
     private string ResolvePath(string p) => Path.IsPathRooted(p) ? p : Path.Combine(env.ContentRootPath, p);
 
+    private static ValidationFailedException SecretsUnreadable() =>
+        new("BACKUP_SECRET_UNREADABLE", "Yedek profilinin kayıtlı parolası çözülemedi. Profili açıp bağlantı ve yedek parolalarını yeniden girin.", []);
+
     private async Task<(BackupConfigView Config, SecretPayload Secrets)> LoadConfigWithSecretsAsync(Guid id, CancellationToken ct)
+    {
+        var (config, secrets) = await LoadConfigAsync(id, ct);
+        return (config, secrets ?? throw SecretsUnreadable());
+    }
+
+    private async Task<(BackupConfigView Config, SecretPayload? Secrets)> LoadConfigAsync(Guid id, CancellationToken ct)
     {
         await using var conn = await connections.OpenSystemAsync(ct);
         await using var cmd = conn.Command("SELECT * FROM dbo.BackupConfigs WHERE Id = @id");
@@ -701,14 +776,26 @@ public sealed class BackupService(
         await using var r = await cmd.ExecuteReaderAsync(ct);
         if (!await r.ReadAsync(ct)) throw new NotFoundException("Yedekleme profili bulunamadı.");
         var cfg = ReadConfig(r);
-        var prot = r.GetNullableString("SecretsProtected");
-        SecretPayload sec = new(null, null);
-        if (!string.IsNullOrEmpty(prot))
+        return (cfg, r.GetNullableString("SecretsProtected") is { Length: > 0 } text ? Unprotect(text) : new SecretPayload(null, null));
+    }
+
+    private async Task<SecretPayload?> StoredSecretsAsync(Guid id, CancellationToken ct)
+    {
+        await using var conn = await connections.OpenSystemAsync(ct);
+        await using var cmd = conn.Command("SELECT SecretsProtected FROM dbo.BackupConfigs WHERE Id = @id");
+        return await cmd.With("@id", id).ExecuteScalarAsync(ct) is string { Length: > 0 } text ? Unprotect(text) : null;
+    }
+
+    private SecretPayload? Unprotect(string text)
+    {
+        try
         {
-            try { sec = JsonSerializer.Deserialize<SecretPayload>(SecretProtector.Unprotect(prot)) ?? sec; }
-            catch (CryptographicException) { }
+            return JsonSerializer.Deserialize<SecretPayload>(SecretProtector.Unprotect(text));
         }
-        return (cfg, sec);
+        catch (CryptographicException)
+        {
+            return null;
+        }
     }
 
     private async Task RecordRunAsync(Guid id, Guid? cfgId, string cfgName, string provider, string kind, string scope, string status,
@@ -746,7 +833,7 @@ public sealed class BackupService(
         return ReadRun(r);
     }
 
-    private static BackupConfigView ReadConfig(SqlDataReader r)
+    private BackupConfigView ReadConfig(SqlDataReader r)
     {
         var provider = Enum.TryParse<BackupProviderKind>(r.Get<string>("Provider"), out var p) ? p : BackupProviderKind.LocalDisk;
         var settings = JsonDefaults.Deserialize<BackupConfigSettings>(r.Get<string>("SettingsJson"));
@@ -768,7 +855,8 @@ public sealed class BackupService(
             r.GetNullableDateTimeOffset("LastRunAt"),
             r.GetNullableString("LastStatus"),
             r.Get<string>("CreatedBy"),
-            r.Get<DateTimeOffset>("UpdatedAt"));
+            r.Get<DateTimeOffset>("UpdatedAt"),
+            r.GetNullableString("SecretsProtected") is { Length: > 0 } text && !string.IsNullOrEmpty(Unprotect(text)?.EncryptionPassphrase));
     }
 
     private static BackupRunView ReadRun(SqlDataReader r) => new(

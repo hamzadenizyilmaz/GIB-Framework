@@ -412,7 +412,7 @@ $subtitles = [
                             <input type="checkbox" name="formalizeInvoices" value="on"<?= $formalizeInv ? ' checked' : '' ?>>
                             <span class="gf-check-copy">
                                 <strong>Faturaları Resmileştir</strong>
-                                <small>Açıksa aktarılan faturalar panelde otomatik doğrulanır, onaylanır ve imzalama/iletim kuyruğuna alınır.</small>
+                                <small>Aktarılan faturaların otomatik onaylanıp imzalanmasını ister. Panelde entegrasyonun Resmileştirme isteğini kabul et ayarı ve otomatik onay politikası da açık olmalıdır.</small>
                             </span>
                         </label>
                     </div>

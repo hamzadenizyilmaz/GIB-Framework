@@ -5,7 +5,7 @@ namespace GIBFramework.DTOs;
 public sealed record LoginRequest(
     [Required, StringLength(50)] string UserCode,
     [Required, StringLength(200)] string Password,
-    [StringLength(6)] string? TotpCode);
+    [StringLength(20)] string? TotpCode);
 
 public sealed record LoginResponse(string AccessToken, string TokenType, DateTimeOffset ExpiresAt, Models.Identity.UserView User);
 
@@ -26,6 +26,12 @@ public sealed record PermissionsResponse(
 public sealed record ChangePasswordRequest(
     [Required, StringLength(200)] string CurrentPassword,
     [Required, StringLength(200, MinimumLength = 10)] string NewPassword);
+
+public sealed record TotpSetupRequest([Required, StringLength(200)] string Password);
+
+public sealed record ReauthenticateRequest(
+    [Required, StringLength(200)] string Password,
+    [StringLength(20)] string? TotpCode = null);
 
 public sealed record TotpCodeRequest([Required, StringLength(6, MinimumLength = 6)] string Code);
 

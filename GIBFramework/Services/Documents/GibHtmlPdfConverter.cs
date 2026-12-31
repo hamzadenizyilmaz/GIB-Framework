@@ -72,7 +72,6 @@ public sealed partial class GibHtmlPdfConverter(IHostEnvironment host, IConfigur
             }
 
             Directory.CreateDirectory(jobDir);
-            var htmlPath = Path.Combine(jobDir, "invoice.html");
             var pdfPath = Path.Combine(jobDir, "invoice.pdf");
             var profileDir = Path.Combine(jobDir, "profile");
             var crashDir = Path.Combine(jobDir, "crashes");
@@ -81,7 +80,7 @@ public sealed partial class GibHtmlPdfConverter(IHostEnvironment host, IConfigur
             Directory.CreateDirectory(crashDir);
             Directory.CreateDirectory(tempDir);
 
-            await File.WriteAllTextAsync(htmlPath, prepared, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), ct);
+            await using var page = new OneTimePage(prepared);
 
             var psi = new ProcessStartInfo
             {
@@ -100,7 +99,10 @@ public sealed partial class GibHtmlPdfConverter(IHostEnvironment host, IConfigur
             psi.Environment["TMP"] = tempDir;
             psi.ArgumentList.Add("--headless=new");
             psi.ArgumentList.Add("--disable-gpu");
-            psi.ArgumentList.Add("--no-sandbox");
+            if (config.GetValue<bool>("PdfRenderer:DisableSandbox"))
+            {
+                psi.ArgumentList.Add("--no-sandbox");
+            }
             psi.ArgumentList.Add("--disable-dev-shm-usage");
             psi.ArgumentList.Add("--disable-extensions");
             psi.ArgumentList.Add("--disable-background-networking");
@@ -110,10 +112,12 @@ public sealed partial class GibHtmlPdfConverter(IHostEnvironment host, IConfigur
             psi.ArgumentList.Add("--disable-crash-reporter");
             psi.ArgumentList.Add("--crash-dumps-dir=" + crashDir);
             psi.ArgumentList.Add("--user-data-dir=" + profileDir);
-            psi.ArgumentList.Add("--host-resolver-rules=MAP * ~NOTFOUND");
+            psi.ArgumentList.Add("--no-proxy-server");
+            psi.ArgumentList.Add("--disable-features=HttpsUpgrades");
+            psi.ArgumentList.Add(page.HostResolverRules);
             psi.ArgumentList.Add("--no-pdf-header-footer");
             psi.ArgumentList.Add("--print-to-pdf=" + pdfPath);
-            psi.ArgumentList.Add(new Uri(htmlPath).AbsoluteUri);
+            psi.ArgumentList.Add(page.Address);
 
             using var proc = Process.Start(psi);
             if (proc is null)
@@ -239,10 +243,7 @@ public sealed partial class GibHtmlPdfConverter(IHostEnvironment host, IConfigur
         html = html.Replace("<!--email_off-->", string.Empty, StringComparison.OrdinalIgnoreCase)
                    .Replace("<!--/email_off-->", string.Empty, StringComparison.OrdinalIgnoreCase);
 
-        const string policy = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">""";
         html = RefreshRegex().Replace(html, string.Empty);
-        var head = HeadRegex().Match(html);
-        html = head.Success ? html.Insert(head.Index + head.Length, policy) : policy + html;
         const string printCss = """
             <style data-gib-pdf="1">
             @page { size: A4 portrait; margin: 8mm; }
@@ -288,9 +289,6 @@ public sealed partial class GibHtmlPdfConverter(IHostEnvironment host, IConfigur
 
     [GeneratedRegex(@"<meta\b[^>]*http-equiv\s*=\s*[""']?\s*refresh[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex RefreshRegex();
-
-    [GeneratedRegex(@"<head\b[^>]*>", RegexOptions.IgnoreCase)]
-    private static partial Regex HeadRegex();
 
     [GeneratedRegex(@"<script\b[^>]*\/cdn-cgi\/scripts\/[^>]*>[\s\S]*?</script>", RegexOptions.IgnoreCase)]
     private static partial Regex CfScriptRegex();

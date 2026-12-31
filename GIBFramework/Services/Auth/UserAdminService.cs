@@ -122,6 +122,21 @@ public sealed partial class UserAdminService(
         return send.Count > 0 ? await notifier.CredentialsAsync(user, temporaryPassword, welcome: false, send, context.UserId ?? "system", ct) : null;
     }
 
+    public async Task<UserView> ResetTotpAsync(Guid id, CancellationToken ct)
+    {
+        var user = await LoadInScopeAsync(id, ct);
+        GuardTarget(user.Roles);
+        if (string.Equals(user.UserCode, context.UserId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainException("USER_SELF_TOTP_RESET", "Kendi iki adımlı doğrulamanızı Hesabım sayfasından sıfırlayın.");
+        }
+
+        auth.ClearTotp(user);
+        await users.UpdateAsync(user, ct);
+        await AuditAsync(user, "USER_TOTP_RESET", null, ct);
+        return UserView.From(user, clock.UtcNow);
+    }
+
     private static string? CleanEmail(string? email)
     {
         if (string.IsNullOrWhiteSpace(email))

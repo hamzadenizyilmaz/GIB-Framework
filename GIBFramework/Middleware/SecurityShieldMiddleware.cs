@@ -33,6 +33,8 @@ public sealed class SecurityShieldMiddleware(
         await shield.EnsureLoadedAsync(context.RequestAborted);
         var settings = shield.GetSettings();
         var ip = context.Connection.RemoteIpAddress;
+        var client = UntrustedProxyMonitor.ClientAddress(context);
+        var sharedProxyAddress = UntrustedProxyMonitor.IsViaUntrustedProxy(context);
         var path = context.Request.Path.Value ?? string.Empty;
         var ua = context.Request.Headers.UserAgent.ToString();
 
@@ -50,17 +52,17 @@ public sealed class SecurityShieldMiddleware(
         }
 
         var isPublicInvoicePath = context.Request.Path.StartsWithSegments("/f", StringComparison.OrdinalIgnoreCase);
-        var isLocalOrLan = shield.IsLocalOrLan(ip, loopbackOnly: false);
-        var isAllowedByIpList = ipAccess.IsExplicitlyAllowed(ip);
+        var isLocalOrLan = shield.IsLocalOrLan(client, loopbackOnly: false);
+        var isAllowedByIpList = ipAccess.IsExplicitlyAllowed(client);
 
         if (settings.OnlyLocalMode)
         {
             var isPublicInvoice = settings.AllowPublicInvoiceLinksInOnlyLocal && isPublicInvoicePath;
             var isAllowedForOnlyLocal = !settings.StrictLoopbackOnly && isAllowedByIpList;
 
-            if (!isPublicInvoice && !shield.IsLocalOrLan(ip, settings.StrictLoopbackOnly) && !isAllowedForOnlyLocal)
+            if (!isPublicInvoice && !shield.IsLocalOrLan(client, settings.StrictLoopbackOnly) && !isAllowedForOnlyLocal)
             {
-                logger.LogWarning("Dış IP erişimi engellendi (Only-Local / IP Listesi dışı): {Ip} -> {Path}", IpAccessPolicy.FormatAddress(ip), path);
+                logger.LogWarning("Dış IP erişimi engellendi (Only-Local / IP Listesi dışı): {Ip} -> {Path}", IpAccessPolicy.FormatAddress(client), path);
                 await RejectAsync(context, StatusCodes.Status403Forbidden, "ACCESS_DENIED", "Sisteme erişiminiz yok.");
                 return;
             }
@@ -68,7 +70,7 @@ public sealed class SecurityShieldMiddleware(
 
         if (ExploitProbePaths.Any(p => path.Contains(p, StringComparison.OrdinalIgnoreCase)))
         {
-            await shield.RecordStrikeAsync(ip, "Scanner", $"Zararlı tarama isteği: {path}", path, ua, immediateBan: true, CancellationToken.None);
+            await StrikeAsync("Scanner", $"Zararlı tarama isteği: {path}", immediateBan: true);
             await RejectAsync(context, StatusCodes.Status403Forbidden, "SCANNER_BLOCKED", "Güvenlik ihlali algılandı.");
             return;
         }
@@ -81,7 +83,7 @@ public sealed class SecurityShieldMiddleware(
         {
             if (AlwaysBlockedCopierAgents.Any(sig => ua.Contains(sig, StringComparison.OrdinalIgnoreCase)))
             {
-                await shield.RecordStrikeAsync(ip, "WebCopy", $"Site kopyalama / tarama aracı engellendi ({ua})", path, ua, immediateBan: true, CancellationToken.None);
+                await StrikeAsync("WebCopy", $"Site kopyalama / tarama aracı engellendi ({ua})", immediateBan: true);
                 await RejectAsync(context, StatusCodes.Status403Forbidden, "WEBCOPY_BLOCKED", "Otomatik site kopyalama ve tarama araçlarına izin verilmez.");
                 return;
             }
@@ -90,15 +92,15 @@ public sealed class SecurityShieldMiddleware(
                 && (context.Request.Path.StartsWithSegments("/app", StringComparison.OrdinalIgnoreCase) || context.Request.Path == "/")
                 && ScraperAgentsOnUi.Any(sig => ua.Contains(sig, StringComparison.OrdinalIgnoreCase)))
             {
-                await shield.RecordStrikeAsync(ip, "Scraper", $"Yetkisiz içerik kazıma aracı ({ua})", path, ua, immediateBan: false, CancellationToken.None);
+                await StrikeAsync("Scraper", $"Yetkisiz içerik kazıma aracı ({ua})");
                 await RejectAsync(context, StatusCodes.Status403Forbidden, "SCRAPER_BLOCKED", "Otomatik içerik indirme araçlarına izin verilmez.");
                 return;
             }
 
-            if (!hasApiAuth && !isHealth && !isAsset && !isLocalOrLan && !isAllowedByIpList
+            if (!sharedProxyAddress && !hasApiAuth && !isHealth && !isAsset && !isLocalOrLan && !isAllowedByIpList
                 && shield.CheckVelocityExceeded(ip, maxRequestsPer15Sec: 60))
             {
-                await shield.RecordStrikeAsync(ip, "CrawlerBurst", "Kısa sürede olağan dışı tarama / kopyalama hızı algılandı", path, ua, immediateBan: false, CancellationToken.None);
+                await StrikeAsync("CrawlerBurst", "Kısa sürede olağan dışı tarama / kopyalama hızı algılandı");
                 await RejectAsync(context, StatusCodes.Status429TooManyRequests, "CRAWL_RATE_LIMITED", "Çok hızlı toplu istek tespit edildi; erişiminiz geçici olarak sınırlandırıldı.");
                 return;
             }
@@ -119,8 +121,12 @@ public sealed class SecurityShieldMiddleware(
             && !path.Equals("/favicon.ico", StringComparison.OrdinalIgnoreCase)
             && !path.Equals("/robots.txt", StringComparison.OrdinalIgnoreCase))
         {
-            await shield.RecordStrikeAsync(ip, "Spam", $"Art arda HTTP {status} denemesi", path, ua, immediateBan: false, CancellationToken.None);
+            await StrikeAsync("Spam", $"Art arda HTTP {status} denemesi");
         }
+
+        Task StrikeAsync(string category, string reason, bool immediateBan = false) => sharedProxyAddress
+            ? Task.CompletedTask
+            : shield.RecordStrikeAsync(ip, category, reason, path, ua, immediateBan, CancellationToken.None);
     }
 
     private static Task RejectAsync(HttpContext context, int statusCode, string code, string title)

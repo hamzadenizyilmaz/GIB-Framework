@@ -1,7 +1,7 @@
 {
   "name": "gibframework-panel",
   "private": true,
-  "version": "7.5.5",
+  "version": "7.5.7",
   "type": "module",
   "scripts": {
     "dev": "vite",

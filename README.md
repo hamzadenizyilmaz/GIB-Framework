@@ -18,7 +18,7 @@ Gelir İdaresi Başkanlığı e-Fatura ve e-Arşiv süreçleri için çok amaçl
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
 ![SQL Server](https://img.shields.io/badge/SQL%20Server-2019%2B-CC2927?logo=microsoftsqlserver&logoColor=white)
-![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.5.5-0778E6)
+![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-7.5.7-0778E6)
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/hamzadenizyilmaz/gib-framework)
 
 [Proje sitesi](https://framework.hamzadenizyilmaz.com.tr) &nbsp;|&nbsp;
@@ -396,6 +396,7 @@ curl -H "X-Api-Key: gfk_..." "https://framework.hamzadenizyilmaz.com.tr/v3/api/i
 |---|---|
 | HTTP başlıkları | Content-Security-Policy, Strict-Transport-Security, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, Cross-Origin-Opener/Resource/Embedder-Policy |
 | Kimlik | JWT ve güvenlik damgası, TOTP iki adımlı doğrulama, hesap kilitleme, zorunlu şifre değişikliği |
+| Yönetici hesapları | Platform yöneticisi ve firma sahibi için zorunlu 2FA, tek kullanımlık kurtarma kodları, kritik işlemlerde yeniden şifre |
 | Firma politikası | 2FA zorunluluğu, oturum süresi, hareketsizlik süresi, API anahtarı ömrü |
 | Veri izolasyonu | SQL Server Row-Level Security ile firma bazlı satır filtresi |
 | Denetim | Hash zincirli denetim izi ve kanıt kasası |
@@ -453,7 +454,8 @@ Varsayılanlar `appsettings.json` dosyasındadır. Ortama özel değişkenlerde 
 | `Providers:PortalOnly` | `true` ise belge gönderimi kapalıdır; yalnız portalda düzenlenen belgeler içe aktarılır. |
 | `Ubl:RequireSchemaValidation`, `Ubl:SchemaVersion`, `Ubl:SchemaDirectory`, `Ubl:SchemaSha256` | Onaylı UBL-TR XSD paketi. Dizin özetinde her satır `göreli/yol.xsd:SHA256` biçimindedir. Yollar ordinal sıralanır, özetler büyük harftir, satırlar LF ile birleştirilir ve UTF-8 metne SHA-256 uygulanır. |
 | `Ubl:SchematronPath`, `Ubl:SchematronSha256` | SVRL üreten bağımsız XSLT 1.0 şematron çıktısı ve dosyanın SHA-256 özeti |
-| `ReverseProxy:KnownProxies` | Güvenilen ters vekillerin IP adresleri. IP listeleri boşsa uygulamanın forwarded headers işlemesi kapalıdır. |
+| `ReverseProxy:KnownProxies` | Güvenilen ters vekillerin IP adresleri. IP listeleri boşsa uygulamanın forwarded headers işlemesi kapalıdır. Site ters vekil arkasındaysa zorunludur; eksikse salt yerel mod dış ziyaretçileri reddeder. |
+| `PdfRenderer:BrowserPath`, `PdfRenderer:DisableSandbox` | PDF dönüşümünde kullanılacak Chrome veya Edge yolu. `DisableSandbox` varsayılan olarak `false` değerindedir; yalnızca uygulama havuzu hesabı Chrome sandbox ile çalışamıyorsa açın. |
 | `ReverseProxy:KnownNetworks` | Uygulamaya doğrudan bağlanan güvenilir ters vekillerin CIDR ağları. Vekilin ilettiği istemci IP adresi, IP erişim denetiminden önce işlenir. |
 | `OutboundNetwork:WebhookHosts`, `OutboundNetwork:SmtpHosts` | Firma tarafından seçilebilecek tam hedef adlarının başlangıç değerleri. Platform yöneticisi listeleri **Ayarlar › Güvenlik › Dış bağlantı izinleri** sayfasından düzenler; kaydedilen liste `App_Data/outbound-network.json` dosyasında tutulur ve yapılandırmanın yerine geçer. |
 | `Messaging:Smtp`, `Messaging:Sms` | Platform geneli varsayılan SMTP ve Netgsm ayarları |

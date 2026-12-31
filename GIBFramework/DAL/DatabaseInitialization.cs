@@ -8,6 +8,7 @@ public sealed class DatabaseInitialization(
     DatabaseOptions options,
     SchemaVerifier schema,
     IServiceScopeFactory scopes,
+    DatabasePrivilegeCheck privileges,
     ILogger<DatabaseInitialization> logger) : BackgroundService
 {
     private readonly TaskCompletionSource _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -33,6 +34,7 @@ public sealed class DatabaseInitialization(
                 await schema.VerifyAsync(deadline.Token);
                 await scope.ServiceProvider.GetRequiredService<UserBootstrapper>().EnsureAdminAsync(deadline.Token);
                 await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().EnsureAsync(deadline.Token);
+                await privileges.RunAsync(deadline.Token);
                 _initialized.TrySetResult();
                 return;
             }

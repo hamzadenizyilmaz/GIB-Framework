@@ -1,4 +1,5 @@
 using GIBFramework.Infrastructure;
+using GIBFramework.Middleware;
 using GIBFramework.Models.Audit;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,6 +16,7 @@ public sealed class OutboundNetworkController(OutboundNetwork network, IAuditTra
 
     [HttpPut]
     [HttpPost("update")]
+    [RequireRecentAuth]
     public async Task<IActionResult> Put(OutboundNetworkSettings payload, CancellationToken ct)
     {
         OutboundNetworkSettings saved;

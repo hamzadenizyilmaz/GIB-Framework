@@ -1,6 +1,6 @@
 # E-İmza, Mali Mühür ve otomatik faturalama kılavuzu
 
-GIB Framework 7.5.5, faturaları iki yoldan imzalar. Hangi yolun kullanılacağını her firma **Ayarlar > E-İmza / Mali Mühür > İmzalama ayarları** bölümünden seçer.
+GIB Framework 7.5.7, faturaları iki yoldan imzalar. Hangi yolun kullanılacağını her firma **Ayarlar > E-İmza / Mali Mühür > İmzalama ayarları** bölümünden seçer.
 
 | Yöntem | Ne zaman uygun | Bilgisayar kapalıyken |
 |---|---|---|
@@ -103,6 +103,8 @@ Onaylanan fatura, onayla aynı veritabanı işleminde kuyruğa girer. Bir fatura
 - Vergi hesabı kaynak toplamıyla uyuştu, mükellef sorgusu ve belge doğrulaması geçti.
 - Tutar üst sınırın altında ve para birimi TL (sınır tanımlıysa).
 - Son 90 günde aynı sipariş numarası, alıcı ve tutarla başka fatura yok.
+
+Entegrasyondaki **Resmileştirme isteğini kabul et** ayarı, eklentilerin "Faturaları Resmileştir" isteğine izin verir. Bu ayarı yalnızca Genel Müdür / CEO açabilir. İstek yukarıdaki koşulları atlamaz; koşullar sağlanırsa fatura onaylanır ve sunucu anahtarı varsa hemen imzalanır.
 
 Koşullardan biri sağlanmazsa fatura elle onay bekler ve nedeni denetim izine yazılır. Aynı siparişin tekrar bildirilmesi yeni fatura oluşturmaz.
 

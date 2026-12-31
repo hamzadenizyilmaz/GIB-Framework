@@ -31,7 +31,7 @@ public static class ErrorCatalog
         new("GIBF-AUTH-001", "Oturum geçersiz veya süresi dolmuş", "Kimlik Doğrulama", 401, "Warning", false, false,
             [
             "UNAUTHORIZED", "INVALID_CREDENTIALS", "ACCOUNT_LOCKED", "AUTH_LOGIN_FAILED", "AUTH_LOGIN_LOCKED", "AUTH_NO_SUBJECT", "TOTP_REQUIRED",
-            "PASSWORD_CHANGE_REQUIRED", "MFA_REQUIRED", "PASSWORD_WRONG", "PASSWORD_POLICY", "PASSWORD_MISMATCH", "TOTP_INVALID", "TOTP_NOT_STARTED",
+            "PASSWORD_CHANGE_REQUIRED", "MFA_REQUIRED", "REAUTH_REQUIRED", "PASSWORD_WRONG", "PASSWORD_POLICY", "PASSWORD_MISMATCH", "TOTP_INVALID", "TOTP_NOT_STARTED",
             "TOTP_ALREADY_ENABLED", "SESSION_CLOSED", "SESSION_USER_MISMATCH", "USER_REQUIRED", "WEBHOOK_INVALID_SECRET"
             ],
             NextStep: "Yeniden giriş yapın; MFA veya parola değişikliği gerekiyorsa ilgili adımı tamamlayın.",
@@ -44,9 +44,9 @@ public static class ErrorCatalog
             [
             "ACCESS_DENIED", "MAKER_CHECKER", "IP_ACCESS_DENIED", "TENANT_IP_ACCESS_DENIED", "IP_ACCESS_ADMIN_REQUIRED", "SELF_BAN_FORBIDDEN", "ONLY_LOCAL_LOCKOUT",
             "AUDIT_PLATFORM_SCOPE", "RULE_FOUR_EYES", "SNAPSHOT_FOUR_EYES", "FORBIDDEN", "METHOD_NOT_ALLOWED", "SCANNER_BLOCKED", "SCRAPER_BLOCKED", "WEBCOPY_BLOCKED",
-            "USER_RANK", "USER_ROLE_ESCALATION", "USER_TENANT_SCOPE", "USER_SELF_DEACTIVATE", "TOKEN_ROLE", "API_KEY_ROLES", "SECURITY_POLICY_MFA_FIRST",
+            "USER_RANK", "USER_ROLE_ESCALATION", "USER_TENANT_SCOPE", "USER_SELF_DEACTIVATE", "USER_SELF_TOTP_RESET", "TOKEN_ROLE", "API_KEY_ROLES", "SECURITY_POLICY_MFA_FIRST",
             "SNAPSHOT_STATUS",
-            "ESIGN_DEV_FORBIDDEN", "ESIGN_SERVER_DEFAULT_FORBIDDEN"
+            "ESIGN_DEV_FORBIDDEN", "ESIGN_SERVER_DEFAULT_FORBIDDEN", "INTEGRATION_FORMALIZE_OWNER", "TENANT_TAX_ID_PLATFORM_ONLY"
             ],
             NextStep: "Yetkili rol/politika ve IP erişim kurallarını yönetici ile doğrulayın.",
             Meaning: "Kimlik doğrulandı, ancak kullanıcının rolü, ağ adresi veya görev ayrılığı kuralı işleme izin vermiyor.",
@@ -68,7 +68,7 @@ public static class ErrorCatalog
             [
             "SETTINGS_INVALID", "SYSTEM_SETTINGS_INVALID", "GIB_PORTAL_CREDENTIALS", "EFATURA_PORTAL_CREDENTIALS", "GIB_DIRECT_ENDPOINT_REQUIRED",
             "CARGO_CREDENTIALS_MISSING", "KARGONOMI_NOT_CONFIGURED", "KARGONOMI_TOKEN_MISSING", "NETGSM_NOT_CONFIGURED", "PROFILE_SECRET_REQUIRED", "CARGO_DISABLED",
-            "SECURITY_POLICY_INVALID", "BACKUP_CONFIG_INVALID", "BACKUP_SCHEDULE", "INTEGRATION_NO_WEBHOOK"
+            "SECURITY_POLICY_INVALID", "BACKUP_CONFIG_INVALID", "BACKUP_SCHEDULE", "INTEGRATION_NO_WEBHOOK", "BACKUP_PASSPHRASE_REQUIRED", "BACKUP_PASSPHRASE_WEAK", "BACKUP_SECRET_UNREADABLE"
             ],
             NextStep: "GİB Bağlantıları veya ilgili ayar ekranındaki zorunlu alanları tamamlayın.",
             Meaning: "İşlemin gerektirdiği bağlantı, hesap veya sistem ayarı kaydedilmemiş ya da geçersiz.",
@@ -78,7 +78,7 @@ public static class ErrorCatalog
             Tests: ["QA05_ProfileCrud_MaskedSecret_Concurrency_And_PortalTypesRejected"]),
         new("GIBF-CFG-002", "Endpoint güvenlik veya doğrulama koşullarını karşılamıyor", "Yapılandırma Güvenliği", 422, "High", false, false,
             [
-            "BACKUP_SSRF_BLOCKED", "BACKUP_ENDPOINT", "PROVIDER_ENDPOINT_DISALLOWED", "PROFILE_HOST_SECRET_RESET_REQUIRED", "INVALID_URL", "SERVER_ADDRESS_INVALID"
+            "BACKUP_SSRF_BLOCKED", "BACKUP_ENDPOINT", "BACKUP_INSECURE_TRANSPORT", "PROVIDER_ENDPOINT_DISALLOWED", "PROFILE_HOST_SECRET_RESET_REQUIRED", "INVALID_URL", "SERVER_ADDRESS_INVALID"
             ],
             NextStep: "Yalnızca HTTPS üzerinden doğrulanmış resmî GİB veya sunucu adresini kullanın; adres değiştiyse parolayı yeniden girin.",
             Meaning: "Yapılandırılan adres izin listesinde değil, HTTPS kullanmıyor veya beklenmeyen bir hedefe yönlendiriyor.",
@@ -400,7 +400,7 @@ public static class ErrorCatalog
             Tests: ["QA25_InstallScriptIsRepeatable", "QA25_FailedRestoreLeavesDatabaseUnchanged"]),
         new("GIBF-JOB-001", "Yedekleme veya geri yükleme işi başlatılamadı", "Arka Plan İşleri", 422, "High", false, false,
             [
-            "RESTORE_MERGE_CONFIRMATION", "RESTORE_SCOPE", "BACKUP_EMPTY", "BACKUP_NO_TABLES"
+            "RESTORE_MERGE_CONFIRMATION", "RESTORE_SCOPE", "BACKUP_EMPTY", "BACKUP_NO_TABLES", "BACKUP_RESTORE_PERMISSION"
             ],
             NextStep: "Kapsamı ve onay kutusunu kontrol edip işlemi yeniden başlatın.",
             Meaning: "Yedekleme veya geri yükleme işi güvenli biçimde sürdürülemiyor.",

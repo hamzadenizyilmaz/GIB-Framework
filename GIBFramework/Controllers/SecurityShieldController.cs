@@ -21,7 +21,7 @@ public sealed class SecurityShieldController(
     public async Task<IActionResult> Get(CancellationToken ct)
     {
         await shield.EnsureLoadedAsync(ct);
-        var caller = HttpContext.Connection.RemoteIpAddress;
+        var caller = UntrustedProxyMonitor.ClientAddress(HttpContext);
         return Ok(new
         {
             settings = shield.GetSettings(),
@@ -37,9 +37,10 @@ public sealed class SecurityShieldController(
 
     [HttpPut]
     [HttpPost("update")]
+    [RequireRecentAuth]
     public async Task<IActionResult> Save([FromBody] SecurityShieldSettings request, CancellationToken ct)
     {
-        var ip = HttpContext.Connection.RemoteIpAddress;
+        var ip = UntrustedProxyMonitor.ClientAddress(HttpContext);
         var saved = shield.SaveSettings(request, ip, ipAccess.IsExplicitlyAllowed(ip));
         await audit.AppendActorAsync(context.TenantId ?? Guid.Empty,
             new AuditEntry("SECURITY_SHIELD_UPDATED", "Security", "shield", Data: saved), ct);

@@ -117,9 +117,9 @@ function CompanyForm() {
             <div className="row g-3">
               <div className="col-md-4">
                 <label className="form-label" htmlFor="c-tax">VKN / TCKN</label>
-                <input className="form-control font-monospace" id="c-tax" required inputMode="numeric" pattern="[0-9]{10,11}" maxLength={11} value={form.taxId}
+                <input className="form-control font-monospace" id="c-tax" required inputMode="numeric" pattern="[0-9]{10,11}" maxLength={11} value={form.taxId} readOnly={!session.hasRole('PlatformSuperAdmin')}
                   onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 11); setForm((f) => ({ ...f, taxId: v, kind: v.length === 11 ? 'NaturalPerson' : v.length === 10 ? 'LegalEntity' : f.kind })); }} />
-                <div className="form-text">Numara almış fatura varsa değiştirilemez.</div>
+                <div className="form-text">Yalnızca platform yöneticisi değiştirebilir. Numara almış fatura varsa değiştirilemez.</div>
               </div>
               <div className="col-md-4">
                 <label className="form-label" htmlFor="c-kind">Mükellef türü</label>

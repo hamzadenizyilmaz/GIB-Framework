@@ -108,11 +108,11 @@ export function UpdateCard({ onRestarting }) {
       title, body: <p>{body}</p>, submitText,
       fields: [
         { name: 'password', label: 'Mevcut şifreniz', type: 'password', required: true, autocomplete: 'current-password' },
-        { name: 'totpCode', label: 'Doğrulama kodu (iki adımlı doğrulama açıksa)', pattern: '[0-9]{6}', invalid: '6 haneli kodu girin.', inputmode: 'numeric', autocomplete: 'one-time-code' },
+        { name: 'totpCode', label: 'Doğrulama veya kurtarma kodu (iki adımlı doğrulama açıksa)', autocomplete: 'one-time-code' },
       ],
     });
     if (!form) return false;
-    await submit({ password: form.password, totpCode: form.totpCode || null });
+    await submit({ password: form.password, totpCode: form.totpCode?.trim() || null });
     return true;
   };
 

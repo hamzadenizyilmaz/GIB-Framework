@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <Version>7.5.5</Version>
+    <Version>7.5.7</Version>
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
     <InformationalVersion Condition="'$(GibBuildMetadata)' == ''">$(Version)</InformationalVersion>

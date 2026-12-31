@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using GIBFramework.Middleware;
 using GIBFramework.Models.Audit;
 using GIBFramework.Services.Backup;
 
@@ -17,6 +18,7 @@ public sealed class BackupController(BackupService backups, IAuditTrail audit, I
     public async Task<IActionResult> ListConfigs(CancellationToken ct) => Ok(await backups.ListConfigsAsync(ct));
 
     [HttpPost("configs")]
+    [RequireRecentAuth]
     public async Task<IActionResult> CreateConfig([FromBody] SaveBackupConfigRequest request, CancellationToken ct)
     {
         var saved = await backups.SaveConfigAsync(null, request, context.RequireUser(), ct);
@@ -26,6 +28,7 @@ public sealed class BackupController(BackupService backups, IAuditTrail audit, I
 
     [HttpPut("configs/{id:guid}")]
     [HttpPost("configs/{id:guid}/update")]
+    [RequireRecentAuth]
     public async Task<IActionResult> UpdateConfig(Guid id, [FromBody] SaveBackupConfigRequest request, CancellationToken ct)
     {
         var saved = await backups.SaveConfigAsync(id, request, context.RequireUser(), ct);
@@ -35,6 +38,7 @@ public sealed class BackupController(BackupService backups, IAuditTrail audit, I
 
     [HttpDelete("configs/{id:guid}")]
     [HttpPost("configs/{id:guid}/delete")]
+    [RequireRecentAuth]
     public async Task<IActionResult> DeleteConfig(Guid id, CancellationToken ct)
     {
         var deleted = await backups.DeleteConfigAsync(id, ct);
@@ -53,6 +57,7 @@ public sealed class BackupController(BackupService backups, IAuditTrail audit, I
     public async Task<IActionResult> Runs(CancellationToken ct) => Ok(await backups.ListRunsAsync(ct));
 
     [HttpPost("runs")]
+    [RequireRecentAuth]
     public async Task<IActionResult> RunNow([FromBody] RunBackupRequest request, CancellationToken ct)
     {
         var run = await backups.ExecuteBackupAsync(request, context.RequireUser(), "Manual", ct);
@@ -61,6 +66,7 @@ public sealed class BackupController(BackupService backups, IAuditTrail audit, I
     }
 
     [HttpGet("runs/{id:guid}/download")]
+    [RequireRecentAuth]
     public async Task<IActionResult> Download(Guid id, CancellationToken ct)
     {
         var (data, fileName) = await backups.DownloadRunAsync(id, ct);
@@ -69,23 +75,25 @@ public sealed class BackupController(BackupService backups, IAuditTrail audit, I
     }
 
     [HttpPost("runs/{id:guid}/restore")]
+    [RequireRecentAuth]
     public async Task<IActionResult> Restore(Guid id, [FromBody] RestoreBackupRequest request, CancellationToken ct)
     {
         var run = await backups.RestoreFromRunAsync(id, request, context.RequireUser(), ct);
-        await audit.AppendActorAsync(context.TenantId ?? Guid.Empty, new AuditEntry("BACKUP_RESTORED", "Backup", id.ToString(), Data: new { run.Scope, run.TableCount, run.RecordCount }), ct);
+        await audit.AppendActorAsync(context.TenantId ?? Guid.Empty, new AuditEntry("BACKUP_RESTORED", "Backup", id.ToString(), Data: new { run.Scope, run.TableCount, run.RecordCount, request.RestoreSecuritySettings }), ct);
         return Ok(run);
     }
 
     [HttpPost("restore/upload")]
+    [RequireRecentAuth]
     [RequestSizeLimit(512 * 1024 * 1024)]
-    public async Task<IActionResult> RestoreUpload(IFormFile file, [FromForm] string? scope, [FromForm] string? encryptionPassphrase, [FromForm] bool restoreAuditEvents, [FromForm] bool confirmMerge, CancellationToken ct)
+    public async Task<IActionResult> RestoreUpload(IFormFile file, [FromForm] string? scope, [FromForm] string? encryptionPassphrase, [FromForm] bool restoreAuditEvents, [FromForm] bool confirmMerge, [FromForm] bool restoreSecuritySettings, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(file);
         using var ms = new MemoryStream();
         await file.CopyToAsync(ms, ct);
         var run = await backups.RestoreBytesAsync(ms.ToArray(), file.FileName,
-            new RestoreBackupRequest(scope ?? "Full", encryptionPassphrase, restoreAuditEvents, confirmMerge), null, context.RequireUser(), ct);
-        await audit.AppendActorAsync(context.TenantId ?? Guid.Empty, new AuditEntry("BACKUP_RESTORED_UPLOAD", "Backup", run.Id.ToString(), Data: new { file.FileName, run.TableCount, run.RecordCount }), ct);
+            new RestoreBackupRequest(scope ?? "Full", encryptionPassphrase, restoreAuditEvents, confirmMerge, restoreSecuritySettings), null, context.RequireUser(), ct);
+        await audit.AppendActorAsync(context.TenantId ?? Guid.Empty, new AuditEntry("BACKUP_RESTORED_UPLOAD", "Backup", run.Id.ToString(), Data: new { file.FileName, run.TableCount, run.RecordCount, restoreSecuritySettings }), ct);
         return Ok(run);
     }
 }

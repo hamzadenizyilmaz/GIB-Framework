@@ -79,7 +79,7 @@ function gibframework_config(): array
             'formalizeInvoices' => [
                 'FriendlyName' => 'Faturaları Resmileştir',
                 'Type' => 'yesno',
-                'Description' => 'Açıksa aktarılan faturalar panelde otomatik doğrulanır, onaylanır ve imzalama/iletim kuyruğuna alınır.',
+                'Description' => 'Aktarılan faturaların otomatik onaylanıp imzalanmasını ister. Panelde entegrasyonun Resmileştirme isteğini kabul et ayarı ve otomatik onay politikası da açık olmalıdır.',
             ],
             'ignoredPaymentMethods' => [
                 'FriendlyName' => 'Ödeme Yöntemlerini Yoksay',

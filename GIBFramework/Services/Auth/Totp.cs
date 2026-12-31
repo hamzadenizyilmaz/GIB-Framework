@@ -7,9 +7,15 @@ namespace GIBFramework.Services.Auth;
 public static class Totp
 {
     public const int StepSeconds = 30;
+    public const int RecoveryCodeCount = 8;
     private const string Base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
     public static byte[] NewSecret() => RandomNumberGenerator.GetBytes(20);
+
+    public static string NewRecoveryCode() => RandomNumberGenerator.GetString(Base32Alphabet, 12).Insert(8, "-").Insert(4, "-");
+
+    public static string NormalizeRecoveryCode(string code) =>
+        string.Concat((code ?? string.Empty).Where(char.IsAsciiLetterOrDigit)).ToUpperInvariant();
 
     public static long StepAt(DateTimeOffset time) => time.ToUnixTimeSeconds() / StepSeconds;
 

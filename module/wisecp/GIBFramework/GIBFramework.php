@@ -124,7 +124,7 @@ class GIBFramework extends AddonModule
                 'wrap_width'  => 50,
                 'type'        => 'approval',
                 'name'        => 'Faturaları Resmileştir',
-                'description' => 'Açıksa aktarılan faturalar panelde otomatik olarak doğrulanır, onaylanır ve imzalama/iletim kuyruğuna alınır.',
+                'description' => 'Aktarılan faturaların otomatik onaylanıp imzalanmasını ister. Panelde entegrasyonun Resmileştirme isteğini kabul et ayarı ve otomatik onay politikası da açık olmalıdır.',
                 'checked'     => ($merged['formalizeInvoices'] ?? 'off') === 'on' || ($merged['formalizeInvoices'] ?? '') === '1' || ($merged['formalizeInvoices'] ?? false) === true,
             ],
             'invoiceScenario' => [

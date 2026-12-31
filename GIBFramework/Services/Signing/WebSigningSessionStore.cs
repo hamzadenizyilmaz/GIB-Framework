@@ -65,8 +65,10 @@ public sealed record LocalBridgeCertificateRegistration(
 
 public sealed class WebSigningSessionStore(IClock clock) : IDisposable
 {
-    private readonly WindowsSigningProvider windows = new();
+    private readonly ISigningProvider windows = new WindowsSigningProvider();
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(30);
+
+    internal WebSigningSessionStore(IClock clock, ISigningProvider windows) : this(clock) => this.windows = windows;
 
     private sealed class Entry : IDisposable
     {
@@ -179,7 +181,8 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
         string thumbprint,
         string storeLocation,
         bool verifyPrivateKey,
-        string? tenantTaxId)
+        string? tenantTaxId,
+        bool allowForeignOwner = false)
     {
         var cleanThumbprint = NormalizeThumbprint(thumbprint);
         if (cleanThumbprint.Length < 16)
@@ -190,6 +193,10 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
         var normalizedLoc = string.IsNullOrWhiteSpace(storeLocation) ? nameof(StoreLocation.CurrentUser) : storeLocation.Trim();
         using var credential = windows.Open(new SigningKeyReference(SigningMode.WindowsStore, cleanThumbprint, normalizedLoc));
         var cert = credential.Certificate;
+        if (!allowForeignOwner && (string.IsNullOrWhiteSpace(tenantTaxId) || XadesSigner.OwnerTaxId(cert) != tenantTaxId))
+        {
+            throw new ForbiddenOperationException("SIGN_CERT_TAXID_MISMATCH", "Bu sertifika firmanıza ait değil. Firmanızın VKN/TCKN bilgisini taşıyan mali mühür veya e-imza sertifikasını seçin.");
+        }
 
         DateTimeOffset? verifiedAt = null;
         if (verifyPrivateKey)
@@ -365,10 +372,11 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
         }
     }
 
-    public IReadOnlyList<DiscoveredCertificateDto> DiscoverWindowsCertificates(string? tenantTaxId) =>
+    public IReadOnlyList<DiscoveredCertificateDto> DiscoverWindowsCertificates(string? tenantTaxId, bool includeForeignOwners = false) =>
     [
         .. new[] { StoreLocation.CurrentUser, StoreLocation.LocalMachine }
             .SelectMany(location => windows.List(new SigningKeyReference(SigningMode.WindowsStore, string.Empty, location.ToString())).Select(cert => Describe(cert, location.ToString(), tenantTaxId)))
+            .Where(c => includeForeignOwners || c.MatchesTenantTaxId)
             .OrderByDescending(c => c.MatchesTenantTaxId)
             .ThenByDescending(c => c.HasPrivateKey && c.IsValidNow)
             .ThenByDescending(c => c.Category is "Mali Mühür" or "E-İmza (NES)")
@@ -399,6 +407,9 @@ public sealed class WebSigningSessionStore(IClock clock) : IDisposable
                 !string.IsNullOrWhiteSpace(tenantTaxId) && owner == tenantTaxId, Math.Max(0, (int)Math.Floor((validTo - now).TotalDays)));
         }
     }
+
+    internal static bool IsServerCertificateVisible(SigningMode mode, X509Certificate2 certificate, string? tenantTaxId, bool platformAdmin) =>
+        mode == SigningMode.DevSelfSigned || platformAdmin || (tenantTaxId is not null && XadesSigner.OwnerTaxId(certificate) == tenantTaxId);
 
     internal static string ExtractCommonName(string subject)
     {

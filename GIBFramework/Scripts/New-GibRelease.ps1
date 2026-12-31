@@ -9,7 +9,7 @@
     .\GIBFramework\Scripts\New-GibRelease.ps1 -CreateKey -KeyId gib-2027 -PrivateKeyFile D:\Anahtarlar\gib-update.pem
     Yayın anahtarını bir kez üretir ve açık yarısını trusted-keys.json dosyasına ekler.
 .EXAMPLE
-    .\GIBFramework\Scripts\New-GibRelease.ps1 -Tag v7.5.6 -KeyId gib-2027 -PrivateKeyFile D:\Anahtarlar\gib-update.pem
+    .\GIBFramework\Scripts\New-GibRelease.ps1 -Tag v7.5.7 -KeyId gib-2027 -PrivateKeyFile D:\Anahtarlar\gib-update.pem
 #>
 [CmdletBinding(DefaultParameterSetName = 'Release')]
 param(

@@ -20,7 +20,6 @@ public sealed class InvoiceDocumentService(
     JwtOptions jwt,
     SecurityOptions security,
     AppOptions app,
-    ProviderOptions providers,
     IHostEnvironment host)
 {
     internal const string PreviewPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'";
@@ -40,9 +39,7 @@ public sealed class InvoiceDocumentService(
         && (invoice.IssuanceChannel != IssuanceChannel.GibPortal
             || (invoice.PortalEnvironment == GibPortalEnvironment.Production && invoice.PortalEvidenceVerified));
 
-    private bool IsSandboxOrNonProduction =>
-        string.Equals(providers.Active, "Sandbox", StringComparison.OrdinalIgnoreCase)
-        || !host.IsProduction();
+    private bool IsNonProduction => !host.IsProduction();
 
     public bool IsShareableForEnvironment(Invoice invoice)
     {
@@ -51,7 +48,7 @@ public sealed class InvoiceDocumentService(
             return true;
         }
 
-        if (!IsSandboxOrNonProduction)
+        if (!IsNonProduction)
         {
             return false;
         }
@@ -265,7 +262,7 @@ public sealed class InvoiceDocumentService(
 
     public async Task<bool> HasShareableEvidenceAsync(Invoice invoice, CancellationToken ct) =>
         IsShareableForEnvironment(invoice)
-        && (IsSandboxOrNonProduction || await SignedXmlAsync(invoice, ct) is { Length: > 0 });
+        && (IsNonProduction || await SignedXmlAsync(invoice, ct) is { Length: > 0 });
 
     public static string FileBaseName(Invoice invoice)
     {

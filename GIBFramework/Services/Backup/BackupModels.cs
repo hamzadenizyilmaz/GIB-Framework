@@ -62,7 +62,8 @@ public sealed record BackupConfigView(
     DateTimeOffset? LastRunAt,
     string? LastStatus,
     string CreatedBy,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    bool HasEncryptionPassphrase = false);
 
 public sealed record SaveBackupConfigRequest(
     string Name,
@@ -102,7 +103,7 @@ public sealed record BackupRunView(
 
 public sealed record RunBackupRequest(Guid? ConfigId, string Scope, string? EncryptionPassphrase);
 
-public sealed record RestoreBackupRequest(string Scope, string? EncryptionPassphrase, bool RestoreAuditEvents = false, bool ConfirmMerge = false);
+public sealed record RestoreBackupRequest(string Scope, string? EncryptionPassphrase, bool RestoreAuditEvents = false, bool ConfirmMerge = false, bool RestoreSecuritySettings = false);
 
 public static class BackupProviderCatalog
 {

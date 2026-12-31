@@ -12,7 +12,7 @@
 .PARAMETER TaskAccount
     Görevin çalışacağı hesap. Yönetici olmayan, yalnız bu iki dizine yazabilen ayrı bir yerel hesap önerilir. Parola güvenli biçimde sorulur.
 .EXAMPLE
-    .\Install-GibUpdater.ps1 -PackageRoot C:\gecici\GIBFramework-v7.5.5-win-x64 -SiteRoot C:\inetpub\vhosts\example.com\httpdocs -HealthUrl https://panel.example.com -AppPoolAccount "IIS AppPool\panel" -TaskAccount "SUNUCU\gib-updater"
+    .\Install-GibUpdater.ps1 -PackageRoot C:\gecici\GIBFramework-v7.5.7-win-x64 -SiteRoot C:\inetpub\vhosts\example.com\httpdocs -HealthUrl https://panel.example.com -AppPoolAccount "IIS AppPool\panel" -TaskAccount "SUNUCU\gib-updater"
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(

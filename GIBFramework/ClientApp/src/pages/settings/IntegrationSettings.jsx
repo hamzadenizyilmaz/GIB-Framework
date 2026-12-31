@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { api } from '../../api.js';
 import { fmtDate } from '../../format.js';
 import { BusyButton, Card, Empty, ErrorAlert, Modal, Spinner, useDialogs, useLoad, useToast } from '../../components/ui.jsx';
@@ -60,7 +60,7 @@ function IntegrationsHome() {
     const settings = {}, secrets = {};
     required.forEach((x) => { (x.type === 'secret' ? secrets : settings)[x.key] = f['field_' + x.key]; });
     const created = await api.post('/v3/api/integrations', { kind, name: f.name, isActive: false, settings, secrets, events: [] });
-    navigate(`/settings/integrations/${created.id}`);
+    navigate(`/settings/integrations/${created.id}`, { state: { setup: created.setup } });
   };
 
   return (
@@ -144,9 +144,11 @@ function FieldInput({ field, value, onChange, hasSecret, secretValue, onSecret }
   );
 }
 
-function SetupCard({ id, info }) {
+function SetupCard({ id, info, revealed, onRevealed }) {
   const toast = useToast();
-  const { data, loading, error, reload } = useLoad(() => api.get(`/v3/api/integrations/${id}/setup`), [id]);
+  const dialogs = useDialogs();
+  const { data: stored, loading, error } = useLoad(() => api.get(`/v3/api/integrations/${id}/setup`), [id]);
+  const data = revealed || stored;
   const [show, setShow] = useState(false);
   if (loading) return <Card title="Kurulum" icon="tools"><Spinner /></Card>;
   if (error || !data) return <Card title="Kurulum" icon="tools"><ErrorAlert error={error || { message: 'Kurulum bilgileri alınamadı.' }} /></Card>;
@@ -159,22 +161,28 @@ function SetupCard({ id, info }) {
           <button className="btn btn-outline-secondary" type="button" aria-label="Kopyala" onClick={() => copy(data.inboundUrl, toast)}><i className="bi bi-clipboard" /></button>
         </div>
       </>}
-      {!info.inbound && !data.signingSecret && <p className="small text-body-secondary mb-0">Bildirim imza anahtarını oluşturmak için entegrasyonu yeniden kaydedin.</p>}
-      {data.signingSecret && (
+      {!info.inbound && !data.hasSigningSecret && <p className="small text-body-secondary mb-0">Bildirim imza anahtarını oluşturmak için entegrasyonu yeniden kaydedin.</p>}
+      {data.hasSigningSecret && (
         <>
           <label className="form-label small text-body-secondary mb-1" htmlFor="integration-settings-2">İmza anahtarı · {data.signatureHeader}</label>
           <div className="input-group mb-3">
-            <input id="integration-settings-2" className="form-control font-monospace small" readOnly type={show ? 'text' : 'password'} value={data.signingSecret} aria-label="İmza anahtarı" />
-            <button className="btn btn-outline-secondary" type="button" aria-label="Göster" onClick={() => setShow(!show)}><i className={`bi bi-${show ? 'eye-slash' : 'eye'}`} /></button>
-            <button className="btn btn-outline-secondary" type="button" aria-label="Kopyala" onClick={() => copy(data.signingSecret, toast)}><i className="bi bi-clipboard" /></button>
+            <input id="integration-settings-2" className="form-control font-monospace small" readOnly type={show || !data.signingSecret ? 'text' : 'password'} value={data.signingSecret || 'Kayıtlı (gizli)'} aria-label="İmza anahtarı" />
+            {data.signingSecret && <>
+              <button className="btn btn-outline-secondary" type="button" aria-label="Göster" onClick={() => setShow(!show)}><i className={`bi bi-${show ? 'eye-slash' : 'eye'}`} /></button>
+              <button className="btn btn-outline-secondary" type="button" aria-label="Kopyala" onClick={() => copy(data.signingSecret, toast)}><i className="bi bi-clipboard" /></button>
+            </>}
             {(!info.inbound || info.fields.some((f) => f.key === 'signingSecret' && f.type === 'generated')) && (
               <BusyButton className="btn btn-outline-danger" title="Yeni anahtar üret" onClick={async () => {
-                await api.post(`/v3/api/integrations/${id}/rotate-secret`);
+                if (!await dialogs.confirm('Yeni imza anahtarı üret', 'Eski anahtar hemen geçersiz olur. Karşı sisteme yeni anahtarı girene kadar istekler reddedilir.', 'Yeni anahtar üret', 'danger')) return;
+                const rotated = await api.post(`/v3/api/integrations/${id}/rotate-secret`);
+                onRevealed(rotated.setup);
                 toast('Yeni imza anahtarı üretildi; karşı sistemi güncelleyin.', 'warning');
-                await reload();
               }}><i className="bi bi-arrow-repeat" /></BusyButton>
             )}
           </div>
+          <p className="small text-body-secondary">{data.signingSecret
+            ? 'Anahtarı şimdi kopyalayın. Bu sayfadan ayrıldığınızda yeniden gösterilmez.'
+            : 'Anahtar yalnızca oluşturulduğunda gösterilir. Kaybettiyseniz yenisini üretin.'}</p>
         </>
       )}
       {info.inbound && <ol className="small ps-3 mb-0">
@@ -281,8 +289,10 @@ function Deliveries({ id, refreshKey }) {
 function IntegrationEditor() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
   const dialogs = useDialogs();
+  const [revealed, setRevealed] = useState(location.state?.setup || null);
   const { data: catalog, error: catalogError } = useCatalog();
   const { data: item, loading, error, reload } = useLoad(() => api.get(`/v3/api/integrations/${id}`), [id]);
   const [form, setForm] = useState(null);
@@ -292,6 +302,10 @@ function IntegrationEditor() {
   useEffect(() => {
     if (item) setForm({ name: item.name, isActive: item.isActive, settings: { ...item.settings }, secrets: {}, events: [...item.events] });
   }, [item]);
+
+  useEffect(() => {
+    if (location.state?.setup) navigate(location.pathname, { replace: true, state: null });
+  }, [location, navigate]);
 
   if (error || catalogError) return <ErrorAlert error={error || catalogError} />;
   if (loading || !catalog || !form) return <Spinner />;
@@ -303,7 +317,8 @@ function IntegrationEditor() {
   const save = async () => {
     setSaveError(null);
     try {
-      await api.post(`/v3/api/integrations/${id}/update`, { kind: item.kind, ...form });
+      const saved = await api.post(`/v3/api/integrations/${id}/update`, { kind: item.kind, ...form });
+      if (saved?.setup) setRevealed(saved.setup);
       toast('Entegrasyon kaydedildi.');
       await reload();
       setRefresh((x) => x + 1);
@@ -372,7 +387,7 @@ function IntegrationEditor() {
         </div>
         <div className="col-xl-5">
           {!info.inbound && <SyncCard id={id} info={info} item={item} onSynced={async () => { await reload(); setRefresh((x) => x + 1); }} />}
-          {(info.inbound || item.settings?.webhookUrl) && <SetupCard key={refresh} id={id} info={info} />}
+          {(info.inbound || item.settings?.webhookUrl) && <SetupCard key={refresh} id={id} info={info} revealed={revealed} onRevealed={setRevealed} />}
         </div>
         <div className="col-12">
           <Deliveries id={id} refreshKey={refresh} />

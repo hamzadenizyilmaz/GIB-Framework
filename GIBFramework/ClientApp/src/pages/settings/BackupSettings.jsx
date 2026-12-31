@@ -14,11 +14,15 @@ const SCHEDULE_OPTIONS = [
   ['monthly', '30 Günde Bir'],
 ];
 
-const restoreWarning = (scope) => {
-  if (scope === 'Files') return 'Arşivdeki dosyalar mevcut dosyaların üzerine yazılacak.';
-  return 'Mevcut veritabanı kayıtları korunacak. Yalnızca eksik kayıtlar eklenecek.' +
-    (scope === 'Full' ? ' Arşivdeki dosyalar mevcut dosyaların üzerine yazılacak.' : '');
-};
+const restoreWarning = (scope, securitySettings) => [
+  scope !== 'Files' && 'Mevcut veritabanı kayıtları korunacak. Yalnızca eksik kayıtlar eklenecek.',
+  scope !== 'Database' && 'Belge kasasındaki mevcut dosyalar korunacak.',
+  scope !== 'Database' && (securitySettings
+    ? 'IP kuralları, güvenlik kalkanı, dış bağlantı izinleri ve mevzuat onayları yedektekilerle değiştirilecek.'
+    : 'Güvenlik ayarları değiştirilmeyecek.'),
+].filter(Boolean).join(' ');
+
+const MIN_PASSPHRASE = 12;
 
 const EMPTY_SETTINGS = {
   directoryPath: '',
@@ -70,6 +74,7 @@ export function BackupSettings() {
   const [uploadScope, setUploadScope] = useState('Full');
   const [uploadPass, setUploadPass] = useState('');
   const [uploadRestoreAudit, setUploadRestoreAudit] = useState(false);
+  const [uploadSecurity, setUploadSecurity] = useState(false);
 
   const { data, loading, error, reload } = useLoad(async () => {
     const [providers, configs, runs] = await Promise.all([
@@ -81,8 +86,21 @@ export function BackupSettings() {
   }, []);
 
   const runManual = async (configId, scope) => {
+    const run = (encryptionPassphrase) => api.post('/v3/api/backups/runs', { configId: configId || null, scope, encryptionPassphrase }, { timeoutMs: 600000 });
     try {
-      const r = await api.post('/v3/api/backups/runs', { configId: configId || null, scope, encryptionPassphrase: null });
+      let r;
+      try {
+        r = await run(null);
+      } catch (err) {
+        if (err.code !== 'BACKUP_PASSPHRASE_REQUIRED') throw err;
+        const form = await dialogs.form({
+          title: 'Yedek parolası', submitText: 'Yedeği al',
+          body: <p>Bu yedek için bir parola belirleyin. Parola olmadan yedek açılamaz; sunucunun dışında, güvenli bir yerde saklayın. Her seferinde girmemek için yedek profiline kaydedebilirsiniz.</p>,
+          fields: [{ name: 'passphrase', label: 'Yedek parolası', type: 'password', required: true, min: MIN_PASSPHRASE, autocomplete: 'new-password' }],
+        });
+        if (!form) return;
+        r = await run(form.passphrase);
+      }
       toast(`Yedek alındı: ${r.fileName} (${fmtSize(r.sizeBytes)})`);
       await reload();
     } catch (err) {
@@ -94,13 +112,14 @@ export function BackupSettings() {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    if (!await dialogs.confirm('Arşivden Geri Yükleme', `${file.name} · ${restoreWarning(uploadScope)} Devam edilsin mi?`, 'Geri Yükle', 'danger')) return;
+    if (!await dialogs.confirm('Arşivden Geri Yükleme', `${file.name} · ${restoreWarning(uploadScope, uploadSecurity)} Devam edilsin mi?`, 'Geri Yükle', 'danger')) return;
     const fd = new FormData();
     fd.append('file', file);
     fd.append('scope', uploadScope);
     fd.append('confirmMerge', String(uploadScope !== 'Files'));
     if (uploadPass) fd.append('encryptionPassphrase', uploadPass);
     fd.append('restoreAuditEvents', String(uploadRestoreAudit));
+    fd.append('restoreSecuritySettings', String(uploadSecurity));
     try {
       const r = await api.upload('/v3/api/backups/restore/upload', fd);
       toast(`Arşiv uygulandı · ${r.tableCount} tablo, ${r.recordCount} kayıt.`);
@@ -176,6 +195,7 @@ export function BackupSettings() {
                             {c.name}
                             {c.isDefault && <span className="badge text-bg-primary ms-2">Varsayılan</span>}
                             {c.encryptArchive && <span className="badge text-bg-dark ms-1">AES-256</span>}
+                            {c.encryptArchive && !c.hasEncryptionPassphrase && <span className="badge text-bg-danger ms-1">Parola gerekli</span>}
                           </div>
                           <div className="small text-body-secondary">{c.settings?.bucketName || c.settings?.directoryPath || c.settings?.sharePath || c.settings?.host || c.settings?.webDavUrl || 'Varsayılan konum'}</div>
                         </td>
@@ -229,13 +249,16 @@ export function BackupSettings() {
                 </select>
               </div>
               <div className="col-md-3">
-                <label className="form-label small" htmlFor="backup-settings-2">Şifre Çözme Parolası (Şifreliyse)</label>
-                <input id="backup-settings-2" className="form-control" type="password" placeholder="Varsa şifre..." value={uploadPass} onChange={(e) => setUploadPass(e.target.value)} />
+                <label className="form-label small" htmlFor="backup-settings-2">Yedek Parolası</label>
+                <input id="backup-settings-2" className="form-control" type="password" autoComplete="new-password" value={uploadPass} onChange={(e) => setUploadPass(e.target.value)} />
+                <div className="form-text">Şifreli arşivi açar. Yedek profiliniz yoksa işlemden önce alınan yedek de bu parolayla korunur.</div>
               </div>
               <div className="col-md-3 d-flex align-items-center">
                 <div className="form-check">
                   <input className="form-check-input" type="checkbox" id="up-aud" checked={uploadRestoreAudit} onChange={(e) => setUploadRestoreAudit(e.target.checked)} />
                   <label className="form-check-label small" htmlFor="up-aud">Denetim kayıtlarını da geri yükle</label>
+                  <input className="form-check-input" type="checkbox" id="up-sec" checked={uploadSecurity} onChange={(e) => setUploadSecurity(e.target.checked)} />
+                  <label className="form-check-label small" htmlFor="up-sec">Güvenlik ayarlarını da değiştir</label>
                 </div>
               </div>
               <div className="col-md-3">
@@ -361,6 +384,10 @@ function BackupConfigModal({ config, providers, onClose, onSaved }) {
       setError({ message: 'Yedek profil adı zorunludur.' });
       return;
     }
+    if (form.encryptArchive && !config.hasEncryptionPassphrase && !form.encryptionPassphrase) {
+      setError({ message: 'Şifreli yedek için bir yedek parolası girin.' });
+      return;
+    }
     try {
       const payload = {
         ...form,
@@ -468,8 +495,9 @@ function BackupConfigModal({ config, providers, onClose, onSaved }) {
           <div className="col-md-4"><label className="form-label" htmlFor="backup-settings-28">Saklanacak Yedek Sayısı</label>
             <input id="backup-settings-28" className="form-control" type="number" min="1" max="365" value={form.retentionCount} onChange={(e) => setForm((f) => ({ ...f, retentionCount: e.target.value }))} />
           </div>
-          <div className="col-md-4"><label className="form-label" htmlFor="backup-settings-29">Özel Şifreleme Parolası (AES-256)</label>
-            <input id="backup-settings-29" className="form-control" type="password" placeholder="Boşsa sistem anahtarı kullanılır" value={form.encryptionPassphrase} onChange={(e) => setForm((f) => ({ ...f, encryptionPassphrase: e.target.value }))} />
+          <div className="col-md-4"><label className="form-label" htmlFor="backup-settings-29">Yedek Parolası{form.encryptArchive && ' *'}</label>
+            <input id="backup-settings-29" className="form-control" type="password" autoComplete="new-password" minLength={MIN_PASSPHRASE} placeholder={config.hasEncryptionPassphrase ? '•••••••• (kayıtlı)' : `En az ${MIN_PASSPHRASE} karakter`} value={form.encryptionPassphrase} onChange={(e) => setForm((f) => ({ ...f, encryptionPassphrase: e.target.value }))} />
+            <div className="form-text">Parola olmadan yedek açılamaz. Sunucunun dışında saklayın.</div>
           </div>
 
           <div className="col-12 d-flex flex-wrap gap-4 border-top pt-3">
@@ -489,17 +517,19 @@ function RestoreModal({ run, onClose, onDone }) {
   const [scope, setScope] = useState('Full');
   const [pass, setPass] = useState('');
   const [restoreAuditEvents, setRestoreAuditEvents] = useState(false);
+  const [restoreSecuritySettings, setRestoreSecuritySettings] = useState(false);
   const [error, setError] = useState(null);
 
   const dialogs = useDialogs();
   const restore = async () => {
-    if (!await dialogs.confirm('Geri yüklemeyi onayla', restoreWarning(scope), 'Uygula', 'danger')) return;
+    if (!await dialogs.confirm('Geri yüklemeyi onayla', restoreWarning(scope, restoreSecuritySettings), 'Uygula', 'danger')) return;
     setError(null);
     try {
       const res = await api.post(`/v3/api/backups/runs/${run.id}/restore`, {
         scope,
         encryptionPassphrase: pass || null,
         restoreAuditEvents,
+        restoreSecuritySettings,
         confirmMerge: scope !== 'Files',
       });
       await onDone(res);
@@ -537,6 +567,10 @@ function RestoreModal({ run, onClose, onDone }) {
           <input className="form-check-input" type="checkbox" id="rest-aud" checked={restoreAuditEvents} onChange={(e) => setRestoreAuditEvents(e.target.checked)} />
           <label className="form-check-label small" htmlFor="rest-aud">Denetim zinciri kayıtlarını da geri yükle</label>
         </div>
+        {scope !== 'Database' && <div className="form-check">
+          <input className="form-check-input" type="checkbox" id="rest-sec" checked={restoreSecuritySettings} onChange={(e) => setRestoreSecuritySettings(e.target.checked)} />
+          <label className="form-check-label small" htmlFor="rest-sec">Güvenlik ayarlarını da yedektekilerle değiştir</label>
+        </div>}
       </div>
     </Modal>
   );

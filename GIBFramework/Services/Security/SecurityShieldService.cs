@@ -103,7 +103,9 @@ public sealed class SecurityShieldService
         return clamped;
     }
 
-    public bool IsLocalOrLan(IPAddress? ip, bool loopbackOnly)
+    public bool IsLocalOrLan(IPAddress? ip, bool loopbackOnly) => IsPrivateAddress(ip, loopbackOnly);
+
+    public static bool IsPrivateAddress(IPAddress? ip, bool loopbackOnly = false)
     {
         if (ip is null) return false;
         if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();

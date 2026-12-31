@@ -23,12 +23,16 @@ public static class IntegrationCatalog
     public const string WebhookUrl = "webhookUrl";
     public const string AutoSubmit = "autoSubmit";
     public const string SaveCustomer = "saveCustomer";
+    public const string AllowFormalize = "allowFormalize";
 
     private static readonly IntegrationField Outbound = new(WebhookUrl, "Bildirim adresi (webhook URL)", "url", false, null,
         "Seçilen fatura olayları bu adrese imzalı JSON olarak POST edilir. Boş bırakılırsa olay gönderilmez.");
 
     private static readonly IntegrationField Auto = new(AutoSubmit, "Gelen siparişi otomatik onaya gönder", "bool", false, "true",
         "Açıksa sipariş taslak olarak oluşturulup doğrulamadan geçirilir ve onay kuyruğuna düşer.");
+
+    private static readonly IntegrationField Formalize = new(AllowFormalize, "Resmileştirme isteğini kabul et", "bool", false, "false",
+        "Açıksa eklentideki \"Faturaları Resmileştir\" isteği, otomatik onay koşulları sağlandığında faturayı onaylayıp imzalar. Otomatik onay politikası da açık olmalıdır. Yalnızca Genel Müdür / CEO açabilir.");
 
     private static readonly IntegrationField Save = new(SaveCustomer, "Alıcıyı cari kartlara kaydet", "bool", false, "true", null);
 
@@ -103,7 +107,7 @@ public static class IntegrationCatalog
                 new("taxIdMetaKey", "TCKN / VKN sipariş meta anahtarı", "text", false, null, "Ödeme sayfasına eklediğiniz TC kimlik / vergi no alanının meta anahtarı. Boşsa 11111111111 kullanılır."),
                 new("taxOfficeMetaKey", "Vergi dairesi meta anahtarı", "text", false, null, null),
                 new("addOrderNote", "Fatura düzenlenince siparişe müşteri notu ekle", "bool", false, "true", null),
-                Auto, Save, Vat, Outbound,
+                Auto, Formalize, Save, Vat, Outbound,
             ],
             [
                 "Tam WordPress eklentisi için module/woocommerce/gibframework klasörünü wp-content/plugins/gibframework altına yükleyip etkinleştirin; aşağıdaki Gelen adres ve Webhook gizli anahtarını eklentinin Kurulum sekmesine girin.",
@@ -131,7 +135,7 @@ public static class IntegrationCatalog
             [
                 new(SigningSecret, "İmza anahtarı", "generated", true, null, "Kanca dosyasına otomatik eklenir."),
                 new("taxIdField", "TCKN / VKN müşteri özel alanı adı", "text", false, "TC Kimlik / Vergi No", "WHMCS müşteri özel alanının adı; yoksa WHMCS Tax ID alanı kullanılır."),
-                Auto, Save, Vat, Outbound,
+                Auto, Formalize, Save, Vat, Outbound,
             ],
             [
                 "Entegrasyonu etkinleştirip kaydedin. Ardından kanca dosyasını WHMCS kurulumunuzda includes/hooks/gibframework.php olarak kaydedin.",
@@ -143,7 +147,7 @@ public static class IntegrationCatalog
             true, "X-GibFramework-Signature",
             [
                 new(SigningSecret, "İmza anahtarı", "generated", true, null, "WISECP modülüne veya kanca dosyasına eklenir."),
-                Auto, Save, Vat, Outbound,
+                Auto, Formalize, Save, Vat, Outbound,
             ],
             [
                 "Tam eklenti için module/wisecp/GIBFramework klasörünü WISECP kurulumunuzda coremio/modules/Addons/GIBFramework altına yükleyip etkinleştirin.",
@@ -155,7 +159,7 @@ public static class IntegrationCatalog
             true, "X-GibFramework-Signature",
             [
                 new(SigningSecret, "İmza anahtarı", "generated", true, null, "Gelen isteklerin ve giden bildirimlerin HMAC-SHA256 imzası için kullanılır."),
-                Auto, Save, Vat, Outbound,
+                Auto, Formalize, Save, Vat, Outbound,
             ],
             [
                 "Siparişi aşağıdaki gelen adrese JSON olarak POST edin (şema Geliştirici dokümanında).",

@@ -1,10 +1,10 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { MFA_REQUIRED_EVENT, PASSWORD_CHANGE_EVENT } from './api.js';
+import { api, MFA_REQUIRED_EVENT, PASSWORD_CHANGE_EVENT, setReauthentication } from './api.js';
 import { AnnouncementPopup } from './components/AnnouncementPopup.jsx';
 import { Install } from './pages/Install.jsx';
 import { Layout } from './components/Layout.jsx';
-import { ErrorAlert, Spinner, useToast } from './components/ui.jsx';
+import { ErrorAlert, Spinner, useDialogs, useToast } from './components/ui.jsx';
 import { useSession } from './session.jsx';
 import { Account, ChangePassword, Login } from './pages/Auth.jsx';
 import { Dashboard } from './pages/Dashboard.jsx';
@@ -88,6 +88,31 @@ function useIdleLogout() {
   }, [minutes, session.logout, navigate, toast]);
 }
 
+function useReauthentication() {
+  const dialogs = useDialogs();
+  const pending = useRef(null);
+  useEffect(() => {
+    const prompt = async () => {
+      const form = await dialogs.form({
+        title: 'Kimliğinizi doğrulayın', submitText: 'Doğrula',
+        body: <p>Bu işlem için şifrenizi yeniden girin.</p>,
+        fields: [
+          { name: 'password', label: 'Mevcut şifreniz', type: 'password', required: true, autocomplete: 'current-password' },
+          { name: 'totpCode', label: 'Doğrulama veya kurtarma kodu (iki adımlı doğrulama açıksa)', autocomplete: 'one-time-code' },
+        ],
+      });
+      if (!form) return false;
+      await api.post('/v3/api/auth/reauthenticate', { password: form.password, totpCode: form.totpCode?.trim() || null });
+      return true;
+    };
+    setReauthentication(() => {
+      pending.current ??= prompt().finally(() => { pending.current = null; });
+      return pending.current;
+    });
+    return () => setReauthentication(null);
+  }, [dialogs.form]);
+}
+
 function InSettings({ children }) {
   return <SettingsShell>{children}</SettingsShell>;
 }
@@ -121,6 +146,7 @@ export default function App() {
   const afterLogin = typeof from === 'string' && /^\/(?!\/)/.test(from) ? from : '/';
 
   useIdleLogout();
+  useReauthentication();
 
   useEffect(() => {
     const onChange = () => navigate('/change-password');

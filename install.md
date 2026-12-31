@@ -1,4 +1,4 @@
-# GIB Framework 7.5.5 kurulum kılavuzu
+# GIB Framework 7.5.7 kurulum kılavuzu
 
 ## Gereksinimler
 
@@ -79,6 +79,19 @@ Firma, iki hesap ve kurulum kaydı tek SQL işleminde oluşturulur. İşlem tama
 
 Plesk'te betiği çalıştırmadan önce bağlantının hedef veritabanını seçtiğini doğrulayın. Kurulum ve yükseltme hesabında `ALTER ANY SECURITY POLICY` ve betiklerin gerektirdiği DDL yetkileri bulunmalıdır. Uygulama için ayrı bir SQL hesabı veya IIS uygulama havuzu kimliği kullanın. Üretimde SQL sunucusunun TLS sertifikası doğrulanmalıdır.
 
+### Uygulama hesabının yetkisi
+
+Site hesabına `db_owner` vermeyin. Kurulum veya yükseltmeden sonra yetkili bir hesapla [GIBFramework-AppRole.sql](database/GIBFramework-AppRole.sql) betiğini çalıştırın ve hesabı oluşan role ekleyin.
+
+```sql
+ALTER ROLE gibframework_app ADD MEMBER [uygulama_kullanicisi];
+ALTER ROLE db_owner DROP MEMBER [uygulama_kullanicisi];
+```
+
+- Şema yükseltmesini ve panelden güncellemeyi [ayrı bir hesapla](docs/guncelleme.md#veritabanı-yetkisi) yapın.
+- Yedekten veritabanı geri yükleme sınırlı hesapla çalışmaz. Geri yükleme süresince yetkili bir bağlantı kullanın, sonra sınırlı hesaba dönün.
+- Hesap gereğinden yetkiliyse **Ayarlar › Sistem durumu** ekranında uyarı görünür.
+
 Kurulumu kontrol edin.
 
 ```sql
@@ -124,7 +137,7 @@ ORDER BY c.key_ordinal;
 | `Ubl__SchemaDirectory`, `Ubl__SchemaVersion`, `Ubl__SchemaSha256` | Onaylı UBL-TR XSD paketi ve sürüm özeti |
 | `Ubl__SchematronPath`, `Ubl__SchematronSha256` | SVRL çıktısı üreten XSLT 1.0 şematronu ve dosya özeti |
 | `EvidenceVault__RootPath` / `Security__DataProtectionKeysPath` | Kalıcı, yalnızca servis kimliğinin ve yetkili operatörlerin eriştiği dizinler |
-| `ReverseProxy__KnownProxies__0` | TLS sonlandıran veya istemci IP’si aktaran güvenilen ters vekilin doğrudan bağlantı IP adresi. Vekil gelen `X-Forwarded-For` ve `X-Forwarded-Proto` değerlerini kendisi yazmalıdır. |
+| `ReverseProxy__KnownProxies__0` | TLS sonlandıran veya istemci IP’si aktaran güvenilen ters vekilin doğrudan bağlantı IP adresi. Vekil gelen `X-Forwarded-For` ve `X-Forwarded-Proto` değerlerini kendisi yazmalıdır. **Site bir ters vekilin arkasındaysa bu ayar veya `KnownNetworks` zorunludur.** Eksikse salt yerel mod dış ziyaretçileri reddeder ve **Sistem durumu** ekranında uyarı görünür. |
 | `ReverseProxy__KnownNetworks__0` | Güvenilen ters vekillerin CIDR ağı. Diğer ağları ayrı dizi indekslerine ekleyin. |
 | `ReverseProxy__ForwardLimit` | Güvenilen zincirde işlenecek vekil sayısı. Varsayılan 1. Birden fazla vekil varsa zincirdeki her güvenilir vekili ayrıca tanımlayın. |
 | `ReverseProxy__ForwardedForHeaderName` | Varsayılan `X-Forwarded-For`. Cloudflare doğrudan uygulamaya bağlanıyorsa ve yalnızca Cloudflare vekilleri güvenilir olarak tanımlıysa `CF-Connecting-IP` ve `ForwardLimit=1` kullanılabilir. |
@@ -157,7 +170,7 @@ Arka plan işçisi raporu kendisi oluşturur ve gönderir. Kapatmak için `Worke
 
 Mevcut GitHub deposunun temiz bir klonunda çalışma dalı açın ve gözden geçirilmiş kaynak dosyalarını kopyalayın. `git status --short` ile değişiklikleri, `git diff --cached --name-only` ile eklenecek dosyaları doğrulayın. `database/` altına şema ve başlangıç verisi betiklerini alın. Üretim SQL yedeği, uygulama anahtarları, kanıtlar, günlükler, kişisel dosyalar, `publish/` ve `artifacts/` çalışma ortamına aittir.
 
-Proje sürümü `7.5.5`. `v7.5.1` etiketi daha önceki bir commit'i gösterir; bu etiketi taşımayın ve farklı commit'ten üretilen paketi o yayına eklemeyin. Yeni yayın için yeni bir sürüm ve etiket belirleyin ([yayın hazırlama](docs/guncelleme.md#yayın-hazırlama)). Göndermeden önce çözümün Release derlemesini ve birim testlerini çalıştırın:
+Proje sürümü `7.5.7`. `v7.5.1` etiketi daha önceki bir commit'i gösterir; bu etiketi taşımayın ve farklı commit'ten üretilen paketi o yayına eklemeyin. Yeni yayın için yeni bir sürüm ve etiket belirleyin ([yayın hazırlama](docs/guncelleme.md#yayın-hazırlama)). Göndermeden önce çözümün Release derlemesini ve birim testlerini çalıştırın:
 
 ```powershell
 dotnet build GIBFramework.sln -c Release

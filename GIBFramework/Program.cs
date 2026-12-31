@@ -85,6 +85,14 @@ foreach (var range in builder.Configuration.GetSection("ReverseProxy:KnownNetwor
 
     forwarded.KnownIPNetworks.Add(network);
 }
+var proxyMonitor = app.Services.GetRequiredService<UntrustedProxyMonitor>();
+app.Use((context, next) =>
+{
+    proxyMonitor.Inspect(context, peer => forwarded.KnownProxies.Contains(peer)
+        || (peer.IsIPv4MappedToIPv6 && forwarded.KnownProxies.Contains(peer.MapToIPv4()))
+        || forwarded.KnownIPNetworks.Any(network => network.Contains(peer) || (peer.IsIPv4MappedToIPv6 && network.Contains(peer.MapToIPv4()))));
+    return next(context);
+});
 if (forwarded.KnownProxies.Count > 0 || forwarded.KnownIPNetworks.Count > 0)
     app.UseForwardedHeaders(forwarded);
 

@@ -13,6 +13,35 @@ namespace GIBFramework.Services.Backup;
 
 public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostEnvironment env)
 {
+    public void AssertSecureTransport(BackupProviderKind provider, BackupConfigSettings s)
+    {
+        ArgumentNullException.ThrowIfNull(s);
+        if (provider is BackupProviderKind.AmazonS3 or BackupProviderKind.CloudflareR2 or BackupProviderKind.MinIO or BackupProviderKind.BackblazeB2 or BackupProviderKind.Wasabi
+            && !string.IsNullOrWhiteSpace(s.EndpointUrl))
+        {
+            AssertSafeRemoteUri(s.EndpointUrl.Trim(), "Depolama uç nokta adresi geçersiz.");
+        }
+
+        if (provider == BackupProviderKind.WebDav)
+        {
+            WebDavBase(s);
+        }
+
+        if (provider == BackupProviderKind.Ftps || (provider == BackupProviderKind.SftpFtps && IsFtps(s)))
+        {
+            RequireFtpTls(s);
+        }
+    }
+
+    private static string WebDavBase(BackupConfigSettings s) =>
+        AssertSafeRemoteUri(RequireNonEmpty(s.WebDavUrl ?? s.EndpointUrl, "WebDAV URL gereklidir.").Trim(), "WebDAV adresi geçersiz.").AbsoluteUri.TrimEnd('/');
+
+    private static void RequireFtpTls(BackupConfigSettings s)
+    {
+        if (!s.UseSsl)
+            throw new ValidationFailedException("BACKUP_INSECURE_TRANSPORT", "Yedekler şifresiz FTP ile gönderilemez. Profilde TLS kullanımını açın veya SFTP seçin.", []);
+    }
+
     public async Task TestConnectionAsync(BackupProviderKind provider, BackupConfigSettings s, string? secret, CancellationToken ct)
     {
         var probeName = $"_gib-probe-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.txt";
@@ -437,7 +466,7 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
 
     private async Task<string> UploadWebDavAsync(BackupConfigSettings s, string? password, string key, byte[] data, CancellationToken ct)
     {
-        var baseUrl = RequireNonEmpty(s.WebDavUrl ?? s.EndpointUrl, "WebDAV URL gereklidir.").TrimEnd('/');
+        var baseUrl = WebDavBase(s);
         var parts = key.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         using var client = CreateHttp();
         if (parts.Length > 1)
@@ -462,7 +491,7 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
 
     private async Task<byte[]> DownloadWebDavAsync(BackupConfigSettings s, string? password, string key, CancellationToken ct)
     {
-        var baseUrl = RequireNonEmpty(s.WebDavUrl ?? s.EndpointUrl, "WebDAV URL gereklidir.").TrimEnd('/');
+        var baseUrl = WebDavBase(s);
         using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/{key.TrimStart('/')}");
         AttachBasic(req, s.Username, password);
         using var client = CreateHttp();
@@ -473,7 +502,7 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
 
     private async Task DeleteWebDavAsync(BackupConfigSettings s, string? password, string key, CancellationToken ct)
     {
-        var baseUrl = RequireNonEmpty(s.WebDavUrl ?? s.EndpointUrl, "WebDAV URL gereklidir.").TrimEnd('/');
+        var baseUrl = WebDavBase(s);
         using var req = new HttpRequestMessage(HttpMethod.Delete, $"{baseUrl}/{key.TrimStart('/')}");
         AttachBasic(req, s.Username, password);
         using var client = CreateHttp();
@@ -588,6 +617,7 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
 
     private static async Task<string> UploadFtpsAsync(BackupConfigSettings s, string? password, string key, byte[] data, CancellationToken ct)
     {
+        RequireFtpTls(s);
         var host = RequireNonEmpty(s.Host, "FTPS sunucu adresi gereklidir.");
         var port = s.Port ?? 21;
         await WithFtpsSession(host, port, RequireNonEmpty(s.Username, "Kullanıcı adı"), RequireNonEmpty(password, "Şifre"), s.UseSsl, async (ctrl, reader, writer) =>
@@ -617,6 +647,7 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
 
     private static async Task<byte[]> DownloadFtpsAsync(BackupConfigSettings s, string? password, string key, CancellationToken ct)
     {
+        RequireFtpTls(s);
         var host = RequireNonEmpty(s.Host, "FTPS sunucu adresi gereklidir.");
         var port = s.Port ?? 21;
         return await WithFtpsSession(host, port, RequireNonEmpty(s.Username, "Kullanıcı adı"), RequireNonEmpty(password, "Şifre"), s.UseSsl, async (_, reader, writer) =>
@@ -642,6 +673,7 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
 
     private static async Task DeleteFtpsAsync(BackupConfigSettings s, string? password, string key, CancellationToken ct)
     {
+        RequireFtpTls(s);
         var host = RequireNonEmpty(s.Host, "FTPS sunucu adresi gereklidir.");
         var port = s.Port ?? 21;
         await WithFtpsSession<bool>(host, port, RequireNonEmpty(s.Username, "Kullanıcı adı"), RequireNonEmpty(password, "Şifre"), s.UseSsl, async (ctrl, reader, writer) =>
@@ -715,6 +747,8 @@ public sealed class BackupStorageAdapters(IHttpClientFactory httpFactory, IHostE
     {
         if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
             throw new ValidationFailedException("BACKUP_ENDPOINT", errorMessage, []);
+        if (uri.Scheme != Uri.UriSchemeHttps && !uri.IsLoopback)
+            throw new ValidationFailedException("BACKUP_INSECURE_TRANSPORT", "Yedekler şifresiz HTTP ile gönderilemez. https:// ile başlayan bir adres girin.", []);
         var host = uri.Host;
         if (host.Equals("169.254.169.254", StringComparison.OrdinalIgnoreCase)
             || host.Equals("metadata.google.internal", StringComparison.OrdinalIgnoreCase))

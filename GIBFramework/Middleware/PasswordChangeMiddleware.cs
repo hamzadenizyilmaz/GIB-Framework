@@ -4,7 +4,7 @@ namespace GIBFramework.Middleware;
 
 public sealed class PasswordChangeMiddleware(RequestDelegate next)
 {
-    public async Task InvokeAsync(HttpContext context, SecurityPolicyService policies)
+    public async Task InvokeAsync(HttpContext context, SecurityPolicyService policies, DemoOptions demo)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(policies);
@@ -19,22 +19,31 @@ public sealed class PasswordChangeMiddleware(RequestDelegate next)
             return;
         }
 
-        if (guarded && await MfaMissingAsync(context, policies))
+        if (guarded && await MfaMissingAsync(context, policies, demo))
         {
-            await ApiProblem.WriteAsync(context, StatusCodes.Status403Forbidden, "MFA_REQUIRED", "Firma güvenlik politikası gereği iki adımlı doğrulamayı etkinleştirmelisiniz.");
+            await ApiProblem.WriteAsync(context, StatusCodes.Status403Forbidden, "MFA_REQUIRED", "Devam etmeden önce iki adımlı doğrulamayı etkinleştirmelisiniz.");
             return;
         }
 
         await next(context);
     }
 
-    public static async Task<bool> MfaMissingAsync(HttpContext context, SecurityPolicyService policies)
+    public static async Task<bool> MfaMissingAsync(HttpContext context, SecurityPolicyService policies, DemoOptions demo)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(policies);
-        var method = context.User.FindFirst(TokenService.AuthMethodClaim)?.Value;
-        if (method != "pwd"
-            || !Guid.TryParse(context.User.FindFirst(GibFrameworkClaims.TenantId)?.Value, out var tenantId))
+        ArgumentNullException.ThrowIfNull(demo);
+        if (context.User.FindFirst(TokenService.AuthMethodClaim)?.Value != "pwd")
+        {
+            return false;
+        }
+
+        if (!demo.Enabled && (context.User.IsInRole(Roles.PlatformSuperAdmin) || context.User.IsInRole(Roles.TenantOwner)))
+        {
+            return true;
+        }
+
+        if (!Guid.TryParse(context.User.FindFirst(GibFrameworkClaims.TenantId)?.Value, out var tenantId))
         {
             return false;
         }

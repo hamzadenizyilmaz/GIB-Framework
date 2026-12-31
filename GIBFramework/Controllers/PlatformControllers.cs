@@ -58,6 +58,8 @@ public sealed class TenantsController(ITenantRepository tenants, IAuditTrail aud
         var taxId = new string([.. (request.TaxId ?? string.Empty).Where(char.IsAsciiDigit)]);
         if (taxId.Length > 0 && taxId != p.TaxId)
         {
+            if (!User.IsInRole(Roles.PlatformSuperAdmin))
+                throw new ForbiddenOperationException("TENANT_TAX_ID_PLATFORM_ONLY", "VKN/TCKN bilgisini yalnızca platform yöneticisi değiştirebilir.");
             if (!TaxIdentifier.TryParse(taxId, out _, out var taxError))
                 throw new ValidationFailedException(taxError.Code, taxError.Message, []);
             if (await tenants.HasIssuedInvoicesAsync(tenant.Id, ct))
@@ -301,7 +303,7 @@ public sealed class DocumentsController(
         Ok(Enum.GetValues<DocumentStatus>().ToDictionary(s => s.ToString(), DocumentLifecycle.AllowedFrom));
 
     [HttpGet("certificates/current")]
-    public IActionResult Certificate()
+    public async Task<IActionResult> Certificate([FromServices] ITenantRepository tenants, CancellationToken ct)
     {
         try
         {
@@ -328,6 +330,12 @@ public sealed class DocumentsController(
             }
 
             var cert = certificates.GetSigningCertificate();
+            var taxId = context.TenantId is { } current ? (await tenants.GetAsync(current, ct))?.Profile.TaxId : null;
+            if (!Services.Signing.WebSigningSessionStore.IsServerCertificateVisible(certificates.Mode, cert, taxId, User.IsInRole(Roles.PlatformSuperAdmin)))
+            {
+                return Ok(new { configured = false, mode = certificates.Mode, code = "SIGN_CERT_TAXID_MISMATCH", title = "Sunucunun varsayılan sertifikası bu firmaya ait değil." });
+            }
+
             return Ok(new
             {
                 configured = true,

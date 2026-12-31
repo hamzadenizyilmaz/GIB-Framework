@@ -85,7 +85,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** Warning / Information
 - **Bileşen:** AuthService, PasswordChangeMiddleware, DesktopApiClient
 - **Test kimliği:** `QA01_LoginLogoutAndRevokedToken`, `UI_06_ExpiredSessionIsRenewedWithoutLosingTheForm`
-- **Çalışma zamanı kodları:** `UNAUTHORIZED`, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `AUTH_LOGIN_FAILED`, `AUTH_LOGIN_LOCKED`, `AUTH_NO_SUBJECT`, `TOTP_REQUIRED`, `PASSWORD_CHANGE_REQUIRED`, `MFA_REQUIRED`, `PASSWORD_WRONG`, `PASSWORD_POLICY`, `PASSWORD_MISMATCH`, `TOTP_INVALID`, `TOTP_NOT_STARTED`, `TOTP_ALREADY_ENABLED`, `SESSION_CLOSED`, `SESSION_USER_MISMATCH`, `USER_REQUIRED`, `WEBHOOK_INVALID_SECRET`
+- **Çalışma zamanı kodları:** `UNAUTHORIZED`, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, `AUTH_LOGIN_FAILED`, `AUTH_LOGIN_LOCKED`, `AUTH_NO_SUBJECT`, `TOTP_REQUIRED`, `PASSWORD_CHANGE_REQUIRED`, `MFA_REQUIRED`, `REAUTH_REQUIRED`, `PASSWORD_WRONG`, `PASSWORD_POLICY`, `PASSWORD_MISMATCH`, `TOTP_INVALID`, `TOTP_NOT_STARTED`, `TOTP_ALREADY_ENABLED`, `SESSION_CLOSED`, `SESSION_USER_MISMATCH`, `USER_REQUIRED`, `WEBHOOK_INVALID_SECRET`
 
 ### GIBF-AUTHZ-001
 
@@ -100,7 +100,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** Warning / Information
 - **Bileşen:** Yetki politikaları, SecurityShieldMiddleware, IpAccessPolicy
 - **Test kimliği:** `QA02_PlatformEndpointsRejectEveryTenantRole`
-- **Çalışma zamanı kodları:** `ACCESS_DENIED`, `MAKER_CHECKER`, `IP_ACCESS_DENIED`, `TENANT_IP_ACCESS_DENIED`, `IP_ACCESS_ADMIN_REQUIRED`, `SELF_BAN_FORBIDDEN`, `ONLY_LOCAL_LOCKOUT`, `AUDIT_PLATFORM_SCOPE`, `RULE_FOUR_EYES`, `SNAPSHOT_FOUR_EYES`, `FORBIDDEN`, `METHOD_NOT_ALLOWED`, `SCANNER_BLOCKED`, `SCRAPER_BLOCKED`, `WEBCOPY_BLOCKED`, `USER_RANK`, `USER_ROLE_ESCALATION`, `USER_TENANT_SCOPE`, `USER_SELF_DEACTIVATE`, `TOKEN_ROLE`, `API_KEY_ROLES`, `SECURITY_POLICY_MFA_FIRST`, `SNAPSHOT_STATUS`, `ESIGN_DEV_FORBIDDEN`, `ESIGN_SERVER_DEFAULT_FORBIDDEN`
+- **Çalışma zamanı kodları:** `ACCESS_DENIED`, `MAKER_CHECKER`, `IP_ACCESS_DENIED`, `TENANT_IP_ACCESS_DENIED`, `IP_ACCESS_ADMIN_REQUIRED`, `SELF_BAN_FORBIDDEN`, `ONLY_LOCAL_LOCKOUT`, `AUDIT_PLATFORM_SCOPE`, `RULE_FOUR_EYES`, `SNAPSHOT_FOUR_EYES`, `FORBIDDEN`, `METHOD_NOT_ALLOWED`, `SCANNER_BLOCKED`, `SCRAPER_BLOCKED`, `WEBCOPY_BLOCKED`, `USER_RANK`, `USER_ROLE_ESCALATION`, `USER_TENANT_SCOPE`, `USER_SELF_DEACTIVATE`, `USER_SELF_TOTP_RESET`, `TOKEN_ROLE`, `API_KEY_ROLES`, `SECURITY_POLICY_MFA_FIRST`, `SNAPSHOT_STATUS`, `ESIGN_DEV_FORBIDDEN`, `ESIGN_SERVER_DEFAULT_FORBIDDEN`, `INTEGRATION_FORMALIZE_OWNER`, `TENANT_TAX_ID_PLATFORM_ONLY`
 
 ### GIBF-TENANT-001
 
@@ -130,7 +130,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** Medium / Information
 - **Bileşen:** Ayar servisleri, DesktopApiClient
 - **Test kimliği:** `QA05_ProfileCrud_MaskedSecret_Concurrency_And_PortalTypesRejected`
-- **Çalışma zamanı kodları:** `SETTINGS_INVALID`, `SYSTEM_SETTINGS_INVALID`, `GIB_PORTAL_CREDENTIALS`, `EFATURA_PORTAL_CREDENTIALS`, `GIB_DIRECT_ENDPOINT_REQUIRED`, `CARGO_CREDENTIALS_MISSING`, `KARGONOMI_NOT_CONFIGURED`, `KARGONOMI_TOKEN_MISSING`, `NETGSM_NOT_CONFIGURED`, `PROFILE_SECRET_REQUIRED`, `CARGO_DISABLED`, `SECURITY_POLICY_INVALID`, `BACKUP_CONFIG_INVALID`, `BACKUP_SCHEDULE`, `INTEGRATION_NO_WEBHOOK`
+- **Çalışma zamanı kodları:** `SETTINGS_INVALID`, `SYSTEM_SETTINGS_INVALID`, `GIB_PORTAL_CREDENTIALS`, `EFATURA_PORTAL_CREDENTIALS`, `GIB_DIRECT_ENDPOINT_REQUIRED`, `CARGO_CREDENTIALS_MISSING`, `KARGONOMI_NOT_CONFIGURED`, `KARGONOMI_TOKEN_MISSING`, `NETGSM_NOT_CONFIGURED`, `PROFILE_SECRET_REQUIRED`, `CARGO_DISABLED`, `SECURITY_POLICY_INVALID`, `BACKUP_CONFIG_INVALID`, `BACKUP_SCHEDULE`, `INTEGRATION_NO_WEBHOOK`, `BACKUP_PASSPHRASE_REQUIRED`, `BACKUP_PASSPHRASE_WEAK`, `BACKUP_SECRET_UNREADABLE`
 
 ### GIBF-CFG-002
 
@@ -145,7 +145,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** High / Warning
 - **Bileşen:** GibDirectSoapClient, BackupStorageAdapters, DesktopApiClient
 - **Test kimliği:** `TC_GIB_CONN_02_OfficialGibEndpointAllowlistEnforcesEnvironmentAndBlocksSsrf`, `TC_DESK_02_SwitchingHostClearsTokenAndBlocksRedirectTokenLeak`
-- **Çalışma zamanı kodları:** `BACKUP_SSRF_BLOCKED`, `BACKUP_ENDPOINT`, `PROVIDER_ENDPOINT_DISALLOWED`, `PROFILE_HOST_SECRET_RESET_REQUIRED`, `INVALID_URL`, `SERVER_ADDRESS_INVALID`
+- **Çalışma zamanı kodları:** `BACKUP_SSRF_BLOCKED`, `BACKUP_ENDPOINT`, `BACKUP_INSECURE_TRANSPORT`, `PROVIDER_ENDPOINT_DISALLOWED`, `PROFILE_HOST_SECRET_RESET_REQUIRED`, `INVALID_URL`, `SERVER_ADDRESS_INVALID`
 
 ### GIBF-CFG-003
 
@@ -580,7 +580,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Önem ve günlük düzeyi:** High / Warning
 - **Bileşen:** BackupService
 - **Test kimliği:** `QA25_BackupRestoresDeletedRecordsExactly_And_KeepsArchiveFiles`
-- **Çalışma zamanı kodları:** `RESTORE_MERGE_CONFIRMATION`, `RESTORE_SCOPE`, `BACKUP_EMPTY`, `BACKUP_NO_TABLES`
+- **Çalışma zamanı kodları:** `RESTORE_MERGE_CONFIRMATION`, `RESTORE_SCOPE`, `BACKUP_EMPTY`, `BACKUP_NO_TABLES`, `BACKUP_RESTORE_PERMISSION`
 
 ### GIBF-IMPORT-001
 
@@ -777,7 +777,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 - **Test kimliği:** `QA20_ErrorsCarryCatalogCodeAndCorrelation_WithoutInternals`
 - **Çalışma zamanı kodları:** `INTERNAL_ERROR`, `PDF_ENCODING`, `PDF_GLYPH`, `CERTIFICATE_READ_FAILED`
 
-## 3. Çalışma zamanı kodları (384)
+## 3. Çalışma zamanı kodları (391)
 
 | Kod | Kanonik kod | Kaynak |
 |---|---|---|
@@ -794,14 +794,17 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `BACKUP_DECRYPT_FAILED` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_EMPTY` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_ENDPOINT` | `GIBF-CFG-002` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs` |
+| `BACKUP_INSECURE_TRANSPORT` | `GIBF-CFG-002` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs` |
 | `BACKUP_INTEGRITY_FAILED` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_KEY_INVALID` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs` |
 | `BACKUP_MANIFEST_INVALID` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_MANIFEST_MISSING` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_NAME` | `GIBF-VAL-001` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_NO_TABLES` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_PASSPHRASE_WEAK` | `GIBF-CFG-001` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_PATH_TRAVERSAL` | `GIBF-ARCH-002` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_RESTORE_CONFLICT` | `GIBF-DB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
+| `BACKUP_RESTORE_PERMISSION` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_SCHEDULE` | `GIBF-CFG-001` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_SCOPE` | `GIBF-VAL-001` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `BACKUP_SSRF_BLOCKED` | `GIBF-CFG-002` | `GIBFramework/Services/Backup/BackupStorageAdapters.cs` |
@@ -922,6 +925,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `INCOMING_STATE` | `GIBF-INV-003` | `GIBFramework/Services/Incoming/IncomingInvoiceService.cs` |
 | `INCOMING_UUID` | `GIBF-VAL-001` | `GIBFramework/Services/Incoming/IncomingInvoiceService.cs` |
 | `INCOMING_XML` | `GIBF-UBL-001` | `GIBFramework/Services/Incoming/IncomingInvoiceService.cs` |
+| `INTEGRATION_FORMALIZE_OWNER` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Integrations/IntegrationService.cs` |
 | `INTEGRATION_INVALID` | `GIBF-VAL-001` | `GIBFramework/Services/Integrations/IntegrationService.cs` |
 | `INTEGRATION_KIND` | `GIBF-VAL-001` | `GIBFramework/Services/Integrations/IntegrationService.cs` |
 | `INTEGRATION_LEGACY_ORDER` | `GIBF-INV-001` | `GIBFramework/Services/Integrations/IntegrationService.cs` |
@@ -1000,6 +1004,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `PROVIDER_RESULT_AMBIGUOUS` | `GIBF-PRV-003` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
 | `PROVIDER_UNAVAILABLE` | `GIBF-NET-001` | `GIBFramework/Services/Providers/ProviderProfileService.cs` |
 | `QR_NO_NUMBER` | `GIBF-UBL-002` | `GIBFramework/Services/Qr/QrCodeService.cs` |
+| `REAUTH_REQUIRED` | `GIBF-AUTH-001` | `GIBFramework/Middleware/RequireRecentAuthAttribute.cs` |
 | `RESTORE_MERGE_CONFIRMATION` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `RESTORE_SCOPE` | `GIBF-JOB-001` | `GIBFramework/Services/Backup/BackupService.cs` |
 | `RULE_ALREADY_APPROVED` | `GIBF-INV-003` | `GIBFramework/Services/Compliance/RuleReviewStore.cs` |
@@ -1020,7 +1025,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `SIGN_BULK_SIZE` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/SigningQueueService.cs` |
 | `SIGN_CERT_NOT_CONFIGURED` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Providers/GibDirectSoapClient.cs` |
 | `SIGN_CERT_NOT_FOUND` | `GIBF-SIGN-001` | `GIBFramework/Infrastructure/Signing/CertificateProviders.cs` |
-| `SIGN_CERT_TAXID_MISMATCH` | `GIBF-SIGN-003` | `GIBFramework/Services/Invoices/InvoiceService.ClientSign.cs` |
+| `SIGN_CERT_TAXID_MISMATCH` | `GIBF-SIGN-003` | `GIBFramework/Controllers/ESignController.cs` |
 | `SIGN_DEVICE_INVALID` | `GIBF-SIGN-002` | `GIBFramework/Services/Signing/SigningDeviceService.cs` |
 | `SIGN_DEVICE_REVOKED` | `GIBF-SIGN-005` | `GIBFramework/Services/Signing/SigningDeviceService.cs` |
 | `SIGN_KEY_UNSUPPORTED` | `GIBF-SIGN-001` | `GIBFramework/Services/Signing/SigningAlgorithms.cs` |
@@ -1079,6 +1084,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `TENANT_REQUIRED` | `GIBF-TENANT-001` | `GIBFramework/Contracts/ITenantContext.cs` |
 | `TENANT_TAX_ID` | `GIBF-VAL-001` | `GIBFramework/Controllers/PlatformControllers.cs` |
 | `TENANT_TAX_ID_LOCKED` | `GIBF-INV-003` | `GIBFramework/Controllers/PlatformControllers.cs` |
+| `TENANT_TAX_ID_PLATFORM_ONLY` | `GIBF-AUTHZ-001` | `GIBFramework/Controllers/PlatformControllers.cs` |
 | `TOKEN_ROLE` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/TokenService.cs` |
 | `TOTP_ALREADY_ENABLED` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
 | `TOTP_INVALID` | `GIBF-AUTH-001` | `GIBFramework/Services/Auth/AuthService.cs` |
@@ -1155,6 +1161,7 @@ Katalogda bulunmayan bir kod, HTTP durumuna uygun genel kayda bağlanır; ham d�
 | `USER_ROLE_ESCALATION` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
 | `USER_ROLE_SCOPE` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
 | `USER_SELF_DEACTIVATE` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
+| `USER_SELF_TOTP_RESET` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
 | `USER_TENANT` | `GIBF-VAL-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
 | `USER_TENANT_SCOPE` | `GIBF-AUTHZ-001` | `GIBFramework/Services/Auth/UserAdminService.cs` |
 | `VKN_CHECKSUM` | `GIBF-VAL-001` | `GIBFramework/Models/Taxpayers/TaxIdentifier.cs` |

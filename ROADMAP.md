@@ -1,9 +1,9 @@
 # GIB Framework Yol Haritası (Roadmap)
 
-Bu belge, **GIB Framework** platformunun **v7.5.5** sonrasında planlanan ürün, masaüstü uygulaması, mevzuat, entegrasyon ve altyapı gelişim aşamalarını hedef sürümler ve takvimlerle birlikte tanımlar.
+Bu belge, **GIB Framework** platformunun **v7.5.7** sonrasında planlanan ürün, masaüstü uygulaması, mevzuat, entegrasyon ve altyapı gelişim aşamalarını hedef sürümler ve takvimlerle birlikte tanımlar.
 
-> **Son güncelleme:** 24 Aralık 2026  
-> **Güncel kararlı sürüm:** `v7.5.5` (Şema 12)\
+> **Son güncelleme:** 1 Ocak 2027  
+> **Güncel kararlı sürüm:** `v7.5.7` (Şema 12)\
 > **Planlama dönemi:** Ocak 2027 – Mart 2028
 
 ---
@@ -23,6 +23,9 @@ Bu belge, **GIB Framework** platformunun **v7.5.5** sonrasında planlanan ürün
 ---
 
 ## Tamamlanan Temel Sürüm
+
+### v7.5.7 — 1 Ocak 2027
+- Güvenlik incelemesindeki 2 yüksek ve 7 orta önemli bulgunun giderilmesi.
 
 ### v7.5.5 — 28 Aralık 2026
 - EC 384 mali mühür, PKCS#11 / HSM imzası, kalıcı imza kuyruğu ve toplu imza.

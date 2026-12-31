@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using GIBFramework.Middleware;
 using GIBFramework.Services.Auth;
 
 namespace GIBFramework.Controllers;
@@ -16,6 +17,7 @@ public sealed class ApiKeysController(ApiKeyService keys) : ControllerBase
     public IReadOnlyList<string> Roles() => ApiKeyService.AssignableRoles;
 
     [HttpPost]
+    [RequireRecentAuth]
     public async Task<ActionResult<CreatedApiKey>> Create([FromBody] CreateApiKeyRequest request, CancellationToken ct) =>
         Ok(await keys.CreateAsync(request, ct));
 

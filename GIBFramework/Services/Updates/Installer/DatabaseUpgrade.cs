@@ -57,7 +57,7 @@ public sealed partial class SqlDatabaseUpgrade(string? connectionString, string?
                 SELECT STRING_AGG(p.name, ', ') FROM (VALUES ('ALTER'), ('ALTER ANY SECURITY POLICY'), ('CREATE TABLE'), ('CREATE FUNCTION'), ('BACKUP DATABASE')) AS p(name)
                  WHERE ISNULL(HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', p.name), 0) = 0;
                 """, ct) as string;
-            return missing is null ? null : $"Veritabanı hesabında eksik yetki var: {missing}. Hesaba db_owner rolü verin veya updater.json içinde databaseConnection tanımlayın.";
+            return missing is null ? null : $"Veritabanı hesabında eksik yetki var: {missing}. updater.json içinde güncellemeye özel, db_owner yetkili bir databaseConnection tanımlayın; sitenin kendi hesabına db_owner rolü vermeyin.";
         }
         catch (UpdateException ex)
         {

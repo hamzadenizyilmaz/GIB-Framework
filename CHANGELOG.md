@@ -3,6 +3,43 @@
 Bu dosya [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) biçimini ve [Anlamsal Sürümleme](https://semver.org/lang/tr/)
 kurallarını izler.
 
+## **[7.5.7] - 2027-01-01**
+
+7.5.6 ve önceki sürümleri kullananlar yükseltmelidir. Bu sürüm [GHSA-v7h4-899v-xhqq](https://github.com/hamzadenizyilmaz/GIB-Framework/security/advisories/GHSA-v7h4-899v-xhqq) duyurusundaki dokuz bulguyu giderir. Veritabanı şeması değişmez.
+
+### Yükseltmeden önce okuyun
+
+- **Ters vekil:** Site bir ters vekilin arkasındaysa `ReverseProxy:KnownProxies` veya `ReverseProxy:KnownNetworks` ayarını yapın. Eksikse varsayılan olarak açık gelen salt yerel mod, dış ziyaretçileri reddeder.
+- **Yedekler:** Yedek parolası olmayan şifreli profillerin zamanlanmış yedekleri durur. **Ayarlar › Yedekleme** ekranında "Parola gerekli" görünen her profile parola tanımlayın. `http://` ve TLS'siz FTP hedefleri de çalışmaz.
+- **İki adımlı doğrulama:** Platform yöneticisi ve Genel Müdür / CEO hesapları ilk girişte 2FA kurmadan devam edemez. Masaüstü uygulamasını kullanan yöneticiler 2FA'yı önce panelden kurmalıdır.
+- **Faturaları Resmileştir:** WHMCS, WISECP, WooCommerce ve webhook entegrasyonlarında bu seçeneği kullanıyorsanız Genel Müdür / CEO hesabıyla entegrasyonun **Resmileştirme isteğini kabul et** ayarını ve otomatik onay politikasını açın. Açmazsanız faturalar onay bekler.
+- **Masaüstü 7.5.5:** Girişten 10 dakika sonra kullanıcı, API anahtarı, yedek ve sistem ayarı işlemleri reddedilir; çıkış yapıp yeniden girin veya işlemi panelde yapın. Entegrasyon imza anahtarını masaüstünden değil panelden yenileyin, çünkü masaüstü yeni anahtarı göstermez.
+- **SQL hesabı:** Site hesabı `db_owner` ise [GIBFramework-AppRole.sql](database/GIBFramework-AppRole.sql) betiğindeki sınırlı role geçirin. Panelden güncelleme için `updater.json` içinde ayrı bir `databaseConnection` tanımlayın.
+
+### Güvenlik
+
+- **Webhook onayı:** `formalize` alanı onay politikasını, tutar sınırını, ödeme ve mükerrer denetimini artık atlayamaz. İzin varsayılan olarak kapalıdır ve yalnız Genel Müdür / CEO açabilir. İmza anahtarı yalnız oluşturulduğunda ve yenilendiğinde gösterilir.
+- **PDF dönüştürücü:** Belgeler `file://` yerine tek kullanımlık yerel bir adresten açılır. İçerik ilkesi HTTP başlığıyla uygulanır ve Chrome sandbox açıktır. Belge, sunucudaki dosyalara ve yerel servislere ulaşamaz.
+- **İmza sertifikaları:** Kullanıcılar yalnız kendi firmalarının VKN/TCKN bilgisini taşıyan sunucu sertifikalarını görür ve bağlar. Firmanın VKN/TCKN bilgisini yalnız platform yöneticisi değiştirir.
+- **Fatura paylaşımı:** Üretimde imzalanmamış veya GİB'e iletilmemiş fatura, sağlayıcı ayarından bağımsız olarak paylaşılamaz.
+- **İki adımlı doğrulama:** Platform yöneticisi ve Genel Müdür / CEO için zorunludur. Kurulum şifre ister. Tek kullanımlık kurtarma kodları, cihaz değiştirme ve yönetici sıfırlaması eklendi.
+- **Yeniden doğrulama:** Yedek, kullanıcı, API anahtarı, sunucu imza anahtarı, sistem ve güvenlik ayarı işlemleri son 10 dakikada şifre girilmediyse şifreyi yeniden ister.
+- **Ters vekil:** Tanımlanmamış vekilden gelen istekler yerel sayılmaz ve tek bir istek bütün kullanıcıları yasaklatmaz. Durum günlüğe yazılır ve **Sistem durumu** ekranında görünür.
+- **Yedekleme:** Yedekler JWT anahtarından bağımsız bir parola ister. Anahtar türetme 600.000 yinelemeye çıktı, eski yedekler açılmaya devam eder. Geri yükleme, güvenlik ayarlarını yalnız ayrıca seçilirse değiştirir.
+- **SQL yetkisi:** Uygulama hesabı için sınırlı rol betiği eklendi. Hesap gereğinden yetkiliyse **Sistem durumu** ekranında uyarı görünür.
+
+### Düzeltilenler
+
+- **Yedek profili:** Profilde yalnız bir parola değiştirildiğinde diğer kayıtlı parola artık silinmez.
+
+### Yükseltme
+
+1. Veritabanını, `keys`, `evidence` ve `App_Data` dizinlerini yedekleyin.
+2. 7.5.5 veya 7.5.6'dan geçerken SQL betiği gerekmez. Daha eski sürümlerde `database/GIBFramework-Update-v7.5.5.sql` betiğini çalıştırın.
+3. Yukarıdaki "Yükseltmeden önce okuyun" maddelerini uygulayın, ardından sunucu dosyalarını değiştirin.
+
+---
+
 ## **[7.5.5] - 2026-12-28**
 
 Bu sürüm yeni EC 384 mali mühürleri destekler, onaylı faturaları kalıcı bir imza kuyruğuna alır ve bilgisayar kapalıyken HSM ile imza atabilir. Veritabanı şeması 12'ye yükselir. [E-İmza kılavuzu](docs/e-imza.md)

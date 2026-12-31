@@ -4,8 +4,9 @@
 
 | Sürüm | Güvenlik güncellemesi |
 |---|---|
-| 7.5.5 | Güncel güvenlik düzeltmeleri |
-| 7.5.1 ve öncesi | 7.5.5'e yükseltin ve güncel `GIBFramework-Update-v7.5.5.sql` betiğini uygulayın |
+| 7.5.7 | Güncel güvenlik düzeltmeleri |
+| 7.5.5 ve 7.5.6 | 7.5.7'ye yükseltin, SQL betiği gerekmez |
+| 7.5.1 ve öncesi | 7.5.7'ye yükseltin ve güncel `GIBFramework-Update-v7.5.5.sql` betiğini uygulayın |
 
 ## Açık bildirimi
 
